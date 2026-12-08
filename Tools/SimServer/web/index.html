@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BldcMtrDrv SIL Studio — Real-Time 6-Step BLDC Driver Simulator</title>
+  <meta name="theme-color" content="#111113" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header / Telemetry & Playback Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <g stroke="currentColor" stroke-linecap="round" opacity="0.97">
+              <circle cx="12" cy="12" r="9.2" stroke-width="2.0" />
+              <line x1="12" y1="2.8" x2="12" y2="5.9" stroke-width="2.2" />
+              <line x1="12" y1="21.2" x2="12" y2="18.1" stroke-width="2.2" />
+              <line x1="20.0" y1="7.4" x2="17.3" y2="9.0" stroke-width="2.2" />
+              <line x1="20.0" y1="16.6" x2="17.3" y2="15.0" stroke-width="2.2" />
+              <line x1="4.0" y1="7.4" x2="6.7" y2="9.0" stroke-width="2.2" />
+              <line x1="4.0" y1="16.6" x2="6.7" y2="15.0" stroke-width="2.2" />
+              <circle cx="12" cy="12" r="3.2" stroke-width="2.1" />
+            </g>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>BldcMtrDrv SIL Studio</h1>
+          <span class="brand-sub">Maxon EC-i 40 · TLE9563 SBC · 6-PWM Sensorless BEMF</span>
+        </div>
+      </div>
+
+      <!-- Live Telemetry HUD -->
+      <div class="hud-strip">
+        <div class="hud-pill hud-state" id="hudStatePill">
+          <span class="hud-dot" id="hudStateDot"></span>
+          <span class="hud-label">STATE</span>
+          <span class="hud-val" id="hudState">STANDSTILL</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">SPEED</span>
+          <span class="hud-val mono" id="hudRpm">0 <small>RPM</small></span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">SECTOR</span>
+          <span class="hud-val mono" id="hudSector">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">I<sub>DC</sub></span>
+          <span class="hud-val mono" id="hudIdc">0.00 <small>A</small></span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">V<sub>BAT</sub></span>
+          <span class="hud-val mono" id="hudVbus">18.0 <small>V</small></span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">TORQUE</span>
+          <span class="hud-val mono" id="hudTorque">0.000 <small>N·m</small></span>
+        </div>
+        <div class="hud-pill hud-fps" title="Render frame rate &amp; hardware acceleration status">
+          <span class="hud-label" id="hudAccelTag">GPU</span>
+          <span class="hud-val mono" id="hudFps">60</span>
+        </div>
+      </div>
+
+      <!-- Time Scale, Transport & Theme Switch -->
+      <div class="top-actions">
+        <div class="seg-group" id="timeScaleGroup" title="Simulation time scale">
+          <button class="seg-btn active" data-scale="1">1&times;</button>
+          <button class="seg-btn" data-scale="0.1">0.1&times;</button>
+          <button class="seg-btn" data-scale="0.02">0.02&times;</button>
+          <button class="seg-btn" data-scale="0.005">0.005&times;</button>
+          <button class="seg-btn" data-scale="0.001">0.001&times;</button>
+        </div>
+
+        <button class="icon-btn" id="btnPlayPause" title="Pause / Resume simulation">
+          <svg id="iconPause" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="4" width="4.5" height="16" rx="1"/>
+            <rect x="13.5" y="4" width="4.5" height="16" rx="1"/>
+          </svg>
+          <svg id="iconPlay" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style="display:none">
+            <polygon points="6,4 20,12 6,20"/>
+          </svg>
+        </button>
+
+        <button class="icon-btn" id="btnReset" title="Reset simulator">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+        </button>
+
+        <button class="btn-fault hidden" id="btnClearFault" title="Clear latched fault">
+          Clear Fault
+        </button>
+
+        <button class="icon-btn theme-btn" id="btnTheme" title="Toggle Dark / Light theme">
+          <svg id="iconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4.5"/>
+            <path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/>
+          </svg>
+          <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace" id="workspace">
+      <!-- LEFT PANE: Animated BLDC Driver Circuit & Motor + Controls -->
+      <section class="pane pane-left" id="paneLeft">
+        <div class="pane-header">
+          <div class="sector-banner" id="sectorBanner">
+            <span class="sector-chip" id="sectorChip">Sector 0</span>
+            <span class="sector-detail" id="sectorDetail">A⁺ &rarr; B⁻, C floating</span>
+          </div>
+          <div class="pwm-pill" id="pwmPill">
+            <span class="pwm-duty-lbl mono" id="pwmDutyLbl">PWM D = 0.0%</span>
+            <span class="pwm-stage" id="pwmHs">HS ON</span>
+            <span class="pwm-stage" id="pwmDt">DEAD TIME</span>
+            <span class="pwm-stage" id="pwmLs">LS ON</span>
+          </div>
+        </div>
+
+        <div class="canvas-wrap schematic-wrap">
+          <canvas id="schematicCanvas"></canvas>
+          <div class="fault-toast hidden" id="faultBanner">
+            <span class="fault-icon">!</span>
+            <span id="faultText">FAULT ACTIVE</span>
+          </div>
+        </div>
+
+        <!-- Real-Time Interactive Control Dock -->
+        <div class="control-dock">
+          <div class="duty-hero">
+            <div class="duty-header">
+              <div class="duty-title-wrap">
+                <label for="dutySlider" class="ctrl-title">DUTY CYCLE COMMAND</label>
+                <span class="ctrl-sub mono" id="appliedDutySub">Applied: 0.0%</span>
+              </div>
+              <div class="duty-right">
+                <div class="preset-row" id="dutyPresets">
+                  <button class="chip-btn chip-stop" data-duty="0">STOP</button>
+                  <button class="chip-btn" data-duty="15">15%</button>
+                  <button class="chip-btn" data-duty="25">25%</button>
+                  <button class="chip-btn" data-duty="40">40%</button>
+                  <button class="chip-btn" data-duty="60">60%</button>
+                  <button class="chip-btn" data-duty="85">85%</button>
+                </div>
+                <div class="duty-readout mono" id="dutyReadout">0.0%</div>
+              </div>
+            </div>
+            <input type="range" id="dutySlider" class="slider slider-duty" min="0" max="100" step="0.1" value="0" />
+          </div>
+
+          <div class="ctrl-grid">
+            <div class="ctrl-card">
+              <div class="ctrl-row">
+                <label for="vbusSlider" class="ctrl-lbl">V<sub>bat</sub> Rail</label>
+                <span class="ctrl-num mono" id="vbusReadout">18.0 V</span>
+              </div>
+              <input type="range" id="vbusSlider" class="slider" min="10" max="28" step="0.1" value="18.0" />
+            </div>
+
+            <div class="ctrl-card">
+              <div class="ctrl-row">
+                <label for="loadSlider" class="ctrl-lbl">Load Torque</label>
+                <span class="ctrl-num mono" id="loadReadout">0.00 N·m</span>
+              </div>
+              <input type="range" id="loadSlider" class="slider" min="0" max="0.40" step="0.005" value="0" />
+            </div>
+
+            <div class="ctrl-card">
+              <div class="ctrl-row">
+                <label for="advSlider" class="ctrl-lbl">Comp Lag / Adv</label>
+                <span class="ctrl-num mono" id="advReadout">15.0&deg;e</span>
+              </div>
+              <input type="range" id="advSlider" class="slider" min="0" max="30" step="0.5" value="15" />
+            </div>
+
+            <div class="ctrl-card ctrl-toggles">
+              <div class="toggle-pair">
+                <span class="ctrl-lbl">Direction</span>
+                <div class="seg-group seg-sm" id="dirGroup">
+                  <button class="seg-btn active" data-dir="0">FWD</button>
+                  <button class="seg-btn" data-dir="1">REV</button>
+                </div>
+              </div>
+              <div class="toggle-pair" title="BEMF zero-crossing pin sampling: External Pin IRQ (async) vs 16 kHz Master PWM Period ISR (sync)">
+                <span class="ctrl-lbl">BEMF ZC</span>
+                <div class="seg-group seg-sm" id="bemfSampleGroup">
+                  <button class="seg-btn active" data-sample="0" title="Asynchronous external GPIO edge interrupt (sub-us tick capture)">IRQ</button>
+                  <button class="seg-btn" data-sample="1" title="Synchronous digital pin sampling in 16 kHz master PWM period ISR">16kHz</button>
+                </div>
+              </div>
+              <label class="switch-row" title="Gentle upward duty slew prevents false overcurrent trips during rapid slider moves">
+                <input type="checkbox" id="chkSoftRamp" checked />
+                <span>Soft Ramp</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Resizable Divider -->
+      <div class="splitter" id="splitter" title="Drag to resize panels"></div>
+
+      <!-- RIGHT PANE: Real-Time 60 FPS Multi-Channel Oscilloscope -->
+      <section class="pane pane-right" id="paneRight">
+        <div class="pane-header scope-header">
+          <div class="scope-controls">
+            <div class="seg-group seg-sm" id="scopeModeGroup">
+              <button class="seg-btn active" data-mode="triggered" title="Triggered oscilloscope mode (phase-locked to 0°e)">Trig</button>
+              <button class="seg-btn" data-mode="rolling" title="Free-running rolling oscilloscope mode">Roll</button>
+            </div>
+            <div class="seg-group seg-sm" id="cyclesGroup" title="Electrical cycles in Triggered mode (1C=360°e .. 4C=1440°e)">
+              <button class="seg-btn active" data-cycles="1">1C</button>
+              <button class="seg-btn" data-cycles="2">2C</button>
+              <button class="seg-btn" data-cycles="3">3C</button>
+              <button class="seg-btn" data-cycles="4">4C</button>
+            </div>
+            <div class="seg-group seg-sm hidden" id="windowGroup" title="Rolling oscilloscope time window">
+              <button class="seg-btn" data-win="2">2 ms</button>
+              <button class="seg-btn active" data-win="6">6 ms</button>
+              <button class="seg-btn" data-win="18">18 ms</button>
+              <button class="seg-btn" data-win="45">45 ms</button>
+            </div>
+            <button class="chip-btn" id="btnZoomPwm" title="Zoom into ~3 crisp 16 kHz PWM cycles (~190 µs)">PWM</button>
+            <button class="chip-btn" id="btnZoomEdge" title="Zoom into nanosecond NVMFWS2D9N04XM turn-off / 250 ns dead-time / LC ringing (~1.0 µs)">Edge</button>
+            <button class="chip-btn hidden" id="btnScopeZoomReset" title="Reset oscilloscope zoom (or double-click chart)">1.0&times; &#8634;</button>
+          </div>
+
+          <div class="scope-options">
+            <label class="switch-row" title="Show realistic 16 kHz PWM switching + LC overshoots">
+              <input type="checkbox" id="chkPwmOverlay" checked />
+              <span>PWM</span>
+            </label>
+            <label class="switch-row" title="Highlight body-diode demagnetization intervals">
+              <input type="checkbox" id="chkDemag" checked />
+              <span>Demag</span>
+            </label>
+            <span class="scope-badge mono" id="scopeTimebase" title="Horizontal oscilloscope timebase">—/div</span>
+            <span class="scope-badge mono is-trig" id="scopeBadge">360°e</span>
+          </div>
+        </div>
+
+        <div class="canvas-wrap charts-wrap">
+          <canvas id="chartsGlCanvas" class="gl-underlay"></canvas>
+          <canvas id="chartsCanvas"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="schematic.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

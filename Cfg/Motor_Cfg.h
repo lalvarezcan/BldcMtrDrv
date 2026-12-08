@@ -1,0 +1,83 @@
+/**
+ * @file    Cfg/Motor_Cfg.h
+ * @brief   Pure sensorless BLDC motor, phase-advance, stall, and protection
+ *          configuration parameters.
+ *          Hardware-agnostic: integer/Q15-only, zero MCU or SBC symbols.
+ */
+
+#ifndef CFG_MOTOR_CFG_H
+#define CFG_MOTOR_CFG_H
+
+#include <stdint.h>
+
+/* --------------------------------------------------------------------------
+ * Motor electromechanical parameters — Maxon EC-i 40 (P/N 339243, 18 V, 70 W)
+ * -------------------------------------------------------------------------- */
+#define MOTOR_CFG_POLE_PAIRS                (7U)     /**< EC-i 40: 7 pole pairs */
+#define MOTOR_CFG_RATED_RPM                 (8400U)  /**< Nominal speed @ 18 V  */
+#define MOTOR_CFG_PWM_DEAD_TIME_NS          (250U)   /**< Complementary DT (ns) */
+#define MOTOR_CFG_DEFAULT_PWM_MODE          (HAL_PWM_MODE_6PWM)
+
+/* Q15 IIR smoothing factor for sector tick period (alpha = 0.875 -> 28672) */
+#define MOTOR_CFG_PERIOD_IIR_ALPHA_Q15      (28672)
+
+/* --------------------------------------------------------------------------
+ * Comparator phase-shift compensation & BEMF XOR blanking (Q15 / 0.1 deg)
+ *   - Comparator phase shift range: 0.0 deg .. 30.0 deg electrical (0..300).
+ *   - Commutation delay = (30.0 deg - phaseAdvance) converted to CPU ticks.
+ * -------------------------------------------------------------------------- */
+#define MOTOR_CFG_PHASE_ADV_MAX_DEG_X10     (300U)   /**< 30.0 electrical deg */
+#define MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10 (0U)     /**< 0.0 deg default     */
+
+/** Demagnetization blanking fraction of a 60 deg sector in Q15 (0.15 = 4915). */
+#define MOTOR_CFG_ZC_BLANKING_FRAC_Q15      (4915)
+
+/** Minimum blanking window in microseconds regardless of speed. */
+#define MOTOR_CFG_ZC_BLANKING_MIN_US        (25U)
+
+/* --------------------------------------------------------------------------
+ * Duty thresholds (0..1000 scale, 0.1% resolution)
+ *   - Duty < 20 (< 2.0%) is considered stop command and resets STALL -> STANDSTILL.
+ * -------------------------------------------------------------------------- */
+#define MOTOR_CFG_STALL_RESET_DUTY          (20U)    /**< 2.0% threshold      */
+#define MOTOR_CFG_MIN_RUN_DUTY              (20U)    /**< 2.0% start trigger  */
+
+/* --------------------------------------------------------------------------
+ * Stall detection (RUNNING -> STALL)
+ *   Triggered if no valid ZC occurs within STALL_TIMEOUT_MS or after
+ *   STALL_MISS_COUNT consecutive missed sector periods.
+ * -------------------------------------------------------------------------- */
+#define MOTOR_CFG_STALL_TIMEOUT_MS          (250U)
+#define MOTOR_CFG_STALL_MISS_COUNT          (6U)
+
+/* --------------------------------------------------------------------------
+ * Electrical protection thresholds (Operating DC Bus: 13.5 V .. 24.0 V)
+ * -------------------------------------------------------------------------- */
+#define MOTOR_CFG_VBUS_NOM_MV               (18000U) /**< Nominal bus (18.0 V)  */
+#define MOTOR_CFG_VBUS_MIN_OP_MV            (13500U) /**< Min operating (13.5 V)*/
+#define MOTOR_CFG_VBUS_MAX_OP_MV            (24000U) /**< Max operating (24.0 V)*/
+#define MOTOR_CFG_VBUS_OV_THRESH_MV         (26000U) /**< Over-voltage (26.0 V) */
+#define MOTOR_CFG_VBUS_UV_THRESH_MV         (12000U) /**< Under-voltage (12.0 V)*/
+#define MOTOR_CFG_OC_THRESH_MA              (15000)  /**< Overcurrent (15.0 A)  */
+
+/* --------------------------------------------------------------------------
+ * Startup & coast-to-stop timeouts
+ * -------------------------------------------------------------------------- */
+#define MOTOR_CFG_START_TIMEOUT_MS          (2000U)
+#define MOTOR_CFG_COAST_STOP_RPM            (50U)
+
+/* --------------------------------------------------------------------------
+ * Generic fault bitmasks (uint16_t, silicon-independent)
+ * -------------------------------------------------------------------------- */
+#define MTR_FAULT_NONE                      (0U)
+#define MTR_FAULT_OVERCURRENT               (1U << 0U)  /**< Fast ISR / main OC trip        */
+#define MTR_FAULT_STALL                     (1U << 1U)  /**< Loss of ZC sync / rotor stall  */
+#define MTR_FAULT_IPD_INCONCLUSIVE          (1U << 2U)  /**< IPD fell back to forced Align  */
+#define MTR_FAULT_GATEDRV_INIT              (1U << 3U)  /**< Gate-driver / SBC init failure */
+#define MTR_FAULT_GATEDRV_HW                (1U << 4U)  /**< External gate-driver fault IRQ */
+#define MTR_FAULT_VBUS_OV                   (1U << 5U)  /**< Bus over-voltage               */
+#define MTR_FAULT_VBUS_UV                   (1U << 6U)  /**< Bus under-voltage              */
+#define MTR_FAULT_OTWARN                    (1U << 7U)  /**< Over-temperature warning       */
+#define MTR_FAULT_START_TIMEOUT             (1U << 8U)  /**< Open-loop ZC lock timeout      */
+
+#endif /* CFG_MOTOR_CFG_H */

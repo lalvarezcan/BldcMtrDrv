@@ -1,0 +1,28 @@
+# Generated CMake build directories
+/build/
+/build_ra4m1/
+/build_*/
+
+# Compiled objects & host binaries (keep vendored Ports/ra4m1_fsp/fsp/libs/libfsp.a)
+*.o
+*.obj
+*.d
+*.exe
+*.elf
+*.bin
+*.hex
+*.srec
+*.map
+*.out
+*.pdb
+*.ilk
+
+# IDE / Editor / OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

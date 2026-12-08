@@ -1,0 +1,156 @@
+sequenceDiagram
+    autonumber
+    %% =========================================================================
+    %% DYNAMIC ARCHITECTURE — BldcMtrDrv (Sensorless 6-PWM/3-PWM + Q15 + SIL)
+    %% Full TLE9563 Init, States 0..5 + 6:FAULT, 3-Pin Sector Lock, Coast-Stop
+    %% Rev 2026-12-07: 16 kHz sample-token detect/rollback (RejectZcEdge),
+    %% half-PWM latency compensation, quantized-poll "already commutated" guard
+    %% =========================================================================
+
+    participant App as App / RTE / SimServer<br/>(Autosar / Web SIL)
+    participant Mtr as Core/Mtr<br/>(FSM 0..5 + FAULT)
+    participant Ipd as Core/Ipd<br/>(IPD & Align)
+    participant Strt as Core/Strt<br/>(Open-Loop Ramp)
+    participant Ctn as Core/Ctn<br/>(Half-Bridge + Q15)
+    participant Gate as GateDrv_If_t<br/>(TLE9563 / Discrete)
+    participant Telem as Core/Telemetry<br/>(Non-Blocking UART)
+    participant Hal as Ports/MCU or SIL<br/>(HAL + ISRs)
+    participant HW as Hardware / Plant<br/>(6×MOSFET · EC-i 40)
+
+    %% =========================================================================
+    %% PHASE 1: FULL SBC & SYSTEM INITIALIZATION (STATE 0: STANDSTILL)
+    %% =========================================================================
+    rect rgb(235, 245, 255)
+        Note over App,HW: PHASE 1 — Full SBC Init, 6-PWM/3-PWM & Dead-Time Config (State 0: STANDSTILL)
+        App->>Hal: Bsp_Init(&gatedrv, &cal) [BEMF Mode (HW/SW_XOR) · Sample (EXT_IRQ or PWM_16KHZ) · TMR · PWM · ADC]
+        App->>Telem: Telemetry_Init() → Hal_Uart_Init() [TX ring buffer]
+        App->>Mtr: Mtr_Init(&mtr, &gatedrv, &cal)
+        Mtr->>Hal: Hal_Pwm_SetDeadTimeNs(250) + Hal_Pwm_SetMode(HAL_PWM_MODE_6PWM)
+        Mtr->>Hal: Register ISRs: ADC EOC · BEMF_XOR ZC · Comm Countdown · Fault INTN
+        Mtr->>Gate: gatedrv.init() → TLE9563 SPI Init (Charge Pump · CSA 20V/V · Pre-Chg/Chg/Dischg/Static I)
+        Gate->>HW: SPI Write: VDS HS/LS 800mV · 6-PWM Mode · Clear DSOV + SUP/THERM/DEV/BUS/HS Status
+        Mtr->>Hal: Hal_Gpio_EnableFaultIrq(INTN)
+        opt Optional Standstill Mode Switch (for Future FOC)
+            App->>Mtr: Mtr_SetPwmMode(HAL_PWM_MODE_3PWM or HAL_PWM_MODE_6PWM)
+            Mtr->>Hal: Hal_Pwm_SetMode(mode) + gatedrv.set_pwm_mode(mode)
+        end
+        Note over Mtr: State = 0 (MTR_STATE_STANDSTILL — All Half-Bridges HAL_HB_FLOAT, Stage Disabled)
+    end
+
+    %% =========================================================================
+    %% PHASE 2: SENSORLESS STARTUP SEQUENCE (0 → 1 → [2] → 3 → 4)
+    %% =========================================================================
+    rect rgb(254, 249, 231)
+        Note over App,HW: PHASE 2 — Sensorless Startup (0:STANDSTILL → 1:IPD → [2:ALIGN] → 3:OPEN_LOOP → 4:RUNNING)
+        App->>Mtr: Mtr_SetCommand(duty >= 20 [>= 2.0%], dir) + Mtr_Step()
+        Mtr->>Gate: gatedrv.set_stage_enable(1)
+        Mtr->>Ipd: Ipd_Init() [Enter State 1: MTR_STATE_INDUCTANCE_SENSE]
+
+        loop 6 Diagnostic Vectors (0..5)
+            Ipd->>Ctn: Ctn_IpdStartCapture() + Ctn_ForceSector(vec, 25% pulse)
+            HW-->>Hal: ADC EOC IRQ → Ctn_OnAdcCompleteIsr() records peak |I| (saliency saturation)
+            Ipd->>Hal: Hal_Pwm_AllOff() [All HAL_HB_FLOAT] + settle decay
+        end
+
+        alt IPD Peak Contrast OK (max_I >= 500 mA and Δ >= 200 mA)
+            Ipd-->>Mtr: IPD_RESULT_OK (detected_sector 0..5)
+            Note over Mtr: Skip State 2 → Transition 1 (IPD) → 3 (OPEN_LOOP)
+        else IPD Inconclusive (low contrast)
+            Ipd-->>Mtr: IPD_RESULT_FAIL
+            Mtr->>Ipd: Align_Init(FIXED or RANDOM xorshift32 sector 0..5)
+            Note over Mtr: Fallback 1 (IPD) → 2 (MTR_STATE_ALIGN)
+            Ipd->>Ctn: Ctn_ForceSector(target_sector, 18% hold for 150 ms)
+            Ipd-->>Mtr: Align_Step() == 1 (aligned_sector)
+            Note over Mtr: Transition 2 (ALIGN) → 3 (OPEN_LOOP)
+        end
+
+        Mtr->>Strt: Strt_Init(initial_sector, dir) → Ctn_ResetZcTracker() + Enable ZC IRQ
+        loop Open-Loop Acceleration Ramp (State 3: MTR_STATE_OPEN_LOOP)
+            Strt->>Ctn: Ctn_ForceSector(next_sector, duty 100→350, dwell 5000→600 µs)
+            HW-->>Hal: BEMF_XOR alternating Rising/Falling edges → Ctn_OnBemfZcIsr()
+            opt valid_zc_count >= 6 and speed_rpm >= 200 RPM
+                Strt-->>Mtr: return 1 (BEMF ZCs locked!)
+                Mtr->>Ctn: Ctn_SetDuty(cmd_duty) + Ctn_SetClosedLoop(1)
+                opt SW_XOR_3PIN Mode Active
+                    Ctn->>Hal: Read COMP_A/B/C → LUT Immediate Sector Sync (NextSectorFwd/Rev)
+                end
+                Note over Mtr: Transition 3 (OPEN_LOOP) → 4 (MTR_STATE_RUNNING)
+            end
+        end
+    end
+
+    %% =========================================================================
+    %% PHASE 3: CLOSED-LOOP RUNNING (4) — COMPLEMENTARY 6-PWM + Q15 COUNTDOWN
+    %% =========================================================================
+    rect rgb(236, 253, 245)
+        Note over Ctn,HW: PHASE 3 — Hard Real-Time Closed-Loop (State 4: RUNNING · 13.5–24.0 V Bus · Q15 Countdown)
+        alt EXT_IRQ (default)
+            HW-->>Hal: External pin edge IRQ → XOR level changed since last sample
+        else PWM_16KHZ (synchronous)
+            HW-->>Hal: 16 kHz master PWM period ISR → read sample token (3-bit COMP code or XOR level)
+            Note over Hal: Token changed? → save rollback = prev token, prev = token (mid-period glitches never sampled)
+        end
+        Hal->>Ctn: Ctn_OnBemfZcIsr(edge, timestamp_ticks)
+        Ctn->>Ctn: 1. Demag blanking (fixed min open-loop · Q15 15% capped <= 300 µs closed-loop)
+        opt Edge inside blanking window OR invalid 3-pin code (0 / 7)
+            Ctn->>Hal: Hal_Gpio_RejectZcEdge() → PWM_16KHZ: prev token = rollback (re-evaluate next PWM period)
+        end
+        opt SW_XOR_3PIN Mode Active
+            Ctn->>Hal: Read COMP_A/B/C → FWD/REV sequence check (wrong-way: reset OL count · skipped ZC: resync, period = Δ/2)
+        end
+        Ctn->>Ctn: 2. Alternating edge check + Q15 IIR on 60° sector_period_ticks + integer RPM
+        opt SW_XOR_3PIN Mode Active
+            alt sector == ZcSector ± 1 (countdown already fired before quantized 16 kHz poll)
+                Ctn->>Hal: Hal_Tmr_StopCommCountdown() + return (never roll sector backwards)
+            else sector != ZcSector
+                Ctn->>Hal: Direct Sector Lock (ZcSectorFwd/Rev — prevents transient slip)
+            end
+        end
+        Ctn->>Ctn: 3. Q15 delay: countdown_ticks = sector_ticks × ((30° − phaseAdv) / 60°)
+        opt PWM_16KHZ Sample Mode
+            Ctn->>Ctn: countdown_ticks −= ½ PWM period (31.25 µs mean sampling latency, floor 0)
+        end
+
+        alt phaseAdvance == 30.0° (countdown_ticks == 0)
+            Ctn->>Hal: Immediate commutation: sector = (sector ± 1) % 6
+        else 0.0° <= phaseAdvance < 30.0° (countdown_ticks > 0)
+            Ctn->>Hal: Hal_Tmr_StartCommCountdownTicks(countdown_ticks) [HW one-shot down-counter]
+            HW-->>Hal: Down-counter reaches 0 → Commutation Timer IRQ
+            Hal->>Ctn: Ctn_OnCommTimerIsr()
+        end
+
+        Ctn->>Hal: Hal_Pwm_SetHalfBridge(flt→FLOAT, low→LOW/GND, pwm→PWM [HS=duty, LS=1−duty + 250ns DT])
+        Hal->>HW: 6×NVMFWS2D9N04XM Inverter Drive → Maxon EC-i 40 (339243)
+
+        HW-->>Hal: PWM-Triggered ADC EOC IRQ (zero spin-wait in ISR)
+        Hal->>Ctn: Ctn_OnAdcCompleteIsr(raw_i, raw_vbus) → Sense conversion + Fast ISR OC check
+    end
+
+    %% =========================================================================
+    %% PHASE 4: COAST-STOP, STALL (4→5), DUTY < 20 RECOVERY (5→0), & FAULTS
+    %% =========================================================================
+    rect rgb(254, 242, 242)
+        Note over App,HW: PHASE 4 — Coast-to-Stop, Stall Watchdog (4→5), Duty < 20 Recovery (5→0), & HW Faults (6)
+        loop 1 ms Cyclic Task (R_BldcMtrDrv_Cyclic_1ms) / 250 µs SIL Tick
+            App->>Mtr: Mtr_Step() checks coast-stop, Ctn_ConsumeZcSeen() stall counter & VBUS OV/UV
+            opt State == 4 and (cmd_duty < 20 or dir change)
+                Mtr->>Ctn: Coast at duty = 0 until speed <= COAST_STOP_RPM or ZC inactivity >= 40 ms
+                Note over Mtr: Clean Stop → Transition 4 (RUNNING) → 0 (MTR_STATE_STANDSTILL)
+            end
+            opt Missing ZC counter >= STALL_MISS_COUNT or ZC timeout >= 250 ms
+                Mtr->>Hal: Hal_Tmr_StopCommCountdown() + Hal_Pwm_AllOff() + Disable ZC IRQ
+                Mtr->>Gate: gatedrv.set_stage_enable(0)
+                Note over Mtr: Transition 4 (RUNNING) → 5 (MTR_STATE_STALL)
+            end
+            opt State == 5 (STALL) and cmd_duty < 20 (< 2.0% on 0..1000 scale)
+                Note over Mtr: Automatic Recovery: 5 (STALL) → 0 (MTR_STATE_STANDSTILL)
+            end
+            App->>Gate: Mtr_ServiceGateDriver() + Mtr_ServiceWatchdog()
+            App->>Telem: Telemetry_SendAll(..., sector) → Hal_Uart_Write() [non-blocking ring]
+            App->>Hal: Hal_Wdog_Refresh()
+        end
+
+        HW-->>Hal: Async INTN Fault IRQ (VDS > 800mV / DSOV / Shoot-Through) or Fast ISR OC
+        Hal->>Mtr: Mtr_NotifyExternalFault() → Hal_Pwm_AllOff() + StopCountdown
+        Note over Mtr: State = 6 (MTR_STATE_FAULT — requires Mtr_ClearFault() with duty < 20)
+    end

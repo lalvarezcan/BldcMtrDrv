@@ -1,0 +1,124 @@
+flowchart TB
+    %% =========================================================================
+    %% PORTABILITY & MIGRATION MAP — BldcMtrDrv (Color-Coded by Hardware Coupling)
+    %% Guides file/folder selection when porting to a DIFFERENT MCU & SBC
+    %% Rev 2026-12-07: hal_gpio.h adds Hal_Gpio_RejectZcEdge() (port obligation)
+    %% =========================================================================
+
+    classDef tierGreen fill:#dcfce7,stroke:#16a34a,stroke-width:2.4px,color:#14532d
+    classDef tierAmber fill:#fef3c7,stroke:#d97706,stroke-width:2.4px,color:#78350f
+    classDef tierBlue  fill:#dbeafe,stroke:#2563eb,stroke-width:2.4px,color:#1e3a8a
+    classDef tierRed   fill:#fee2e2,stroke:#dc2626,stroke-width:2.4px,color:#7f1d1d
+    classDef tierSlate fill:#f1f5f9,stroke:#64748b,stroke-width:2.0px,color:#1e293b
+    classDef stepNode  fill:#0f172a,stroke:#0284c7,stroke-width:2.0px,color:#f8fafc
+
+    %% =========================================================================
+    %% ROW 1: COLOR LEGEND
+    %% =========================================================================
+    subgraph LEGEND ["COLOR LEGEND — Porting Action for a Different MCU & Different SBC"]
+        direction LR
+        LegG["<b>GREEN · 100% PORTABLE</b><br/>Copy As-Is (0 Edits)<br/>Pure ISO C99 · Q15"]
+        LegA["<b>AMBER · CONFIG / APP</b><br/>Copy &amp; Tune Motor<br/>or Adapt OS/RTE Entry"]
+        LegB["<b>BLUE · SBC-SPECIFIC</b><br/>Keep if Same SBC<br/>Replace if New SBC"]
+        LegR["<b>RED · MCU / PCB HW</b><br/>Do NOT Copy Old HW<br/>Write New for Target"]
+        LegS["<b>SLATE · HOST SIL / CI</b><br/>Optional PC Sim Only<br/>Never Flashed to MCU"]
+        LegG ~~~ LegA ~~~ LegB ~~~ LegR ~~~ LegS
+    end
+
+    %% =========================================================================
+    %% ROW 2: AMBER — CONFIG & APPLICATION ENTRY
+    %% =========================================================================
+    subgraph Z_AMBER ["TIER 2 (AMBER) — Motor Parameters & Application Entry · COPY & TUNE"]
+        direction LR
+        A_CFG["<b>Cfg/</b> (3 headers · Copy &amp; Tune)<br/>• Motor_Cfg.h (pole pairs, VBUS UV/OV,<br/>  dead-time, 6/3-PWM, phase adv, OC/stall)<br/>• Start_Cfg.h (IPD, Align, Open-Loop ramp)<br/>• Telemetry_Cfg.h (frame IDs, STX/ETX)"]
+        A_APP["<b>App/</b> (Copy for AUTOSAR or Adapt)<br/>• App/BldcMtrDrv_Autosar.c<br/>  (AUTOSAR SW-C: R_BldcMtrDrv_Init / Cyclic)<br/>• Bare-metal / RTOS: replace with main()<br/>  calling Bsp_Init(), Mtr_Init(), Mtr_Step()"]
+    end
+
+    %% =========================================================================
+    %% ROW 3: GREEN — 100% PORTABLE CORE & INTERFACES
+    %% =========================================================================
+    subgraph Z_GREEN ["TIER 1 (GREEN) — 100% Portable Core & Contracts · COPY ENTIRE FOLDERS AS-IS (Zero MCU / SBC Symbols)"]
+        direction LR
+        G_CORE1["<b>Core/ — Control &amp; Startup</b><br/>• Core/Mtr/ (Mtr.h, Mtr.c)<br/>• Core/Ctn/ (Ctn.h, Ctn.c)<br/>• Core/Ipd/ (Ipd.h, Ipd.c)<br/>• Core/Strt/ (Strt.h, Strt.c)"]
+        G_CORE2["<b>Core/ — Math, Sense &amp; Telemetry</b><br/>• Core/Math/ (Q15.h)<br/>• Core/Sense/ (Sense.h, Sense.c)<br/>• Core/Telemetry/ (Telemetry.h, Telemetry.c)<br/>• Bsp/Bsp_Board.h (generic board API)"]
+        G_IF["<b>Interfaces/</b> (10 C99 contracts)<br/>• hal_types.h · gatedrv_if.h<br/>• hal_pwm.h · hal_adc.h · hal_gpio.h<br/>• hal_tmr.h · hal_spi.h · hal_uart.h<br/>• hal_irq.h · hal_wdog.h"]
+    end
+
+    %% =========================================================================
+    %% ROW 4: BLUE (SBC) & RED (MCU / PCB)
+    %% =========================================================================
+    subgraph Z_HW_LAYERS ["HARDWARE-COUPLED ADAPTERS — Swap Blue for New SBC · Rewrite Red for New MCU & PCB"]
+        direction LR
+
+        subgraph Z_BLUE ["TIER 3 (BLUE) — SBC / Gate-Driver (MCU-Agnostic · Swap if New SBC)"]
+            direction TB
+            B_TLE["<b>Drivers/GateDrv/tle9563/</b><br/>• TLE9563_Adapter.h/.c (GateDrv_Ops_t)<br/>• TLE9563*.h/.c (Infineon vendor stack)<br/>• Calls ONLY Interfaces/hal_spi.h<br/>→ Keep if target uses TLE9563; drop if not"]
+            B_DISC["<b>Drivers/GateDrv/discrete/</b><br/>• Discrete_GateDrv.h/.c (GateDrv_Ops_t)<br/>• Calls ONLY Interfaces/hal_gpio.h (no SPI)<br/>→ Reference template for DRV83xx / discrete"]
+        end
+
+        subgraph Z_RED ["TIER 4 (RED) — MCU Peripherals & PCB Wiring (DO NOT COPY · Write New)"]
+            direction TB
+            R_PORTS["<b>Ports/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Ports/ra4m1_fsp/ (Ra4m1_Hal.c, Ra4m1_Main.c,<br/>  ra_gen/, fsp/libfsp.a, linker/ra4m1_standalone.ld)<br/>• Ports/rh850_f1k/Rh850_Hal.c (RH850 iodefine)<br/>→ Write Ports/&lt;new_mcu&gt;/&lt;Mcu&gt;_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, SPI, UART)"]
+            R_BSP["<b>Bsp/&lt;board&gt;/</b> (PCB Pinout, Clocks &amp; Cal)<br/>• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br/>• Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)<br/>→ Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br/>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC"]
+        end
+    end
+
+    %% =========================================================================
+    %% ROW 5: SLATE — OPTIONAL HOST SIL & CI TOOLING
+    %% =========================================================================
+    subgraph Z_SLATE ["TIER 5 (SLATE) — Host-PC SIL Simulator, Unit Tests & Build · OPTIONAL DEV / CI ONLY"]
+        direction LR
+        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Ports/host_sim/ (HostSim_Hal, MotorPlant_Sim)<br/>• Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (12 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
+        S_TOOLS["<b>BldcMtrDrv Studio &amp; Build System</b><br/>• BldcMtrDrv_Studio.cmd · DesktopLauncher_Win32.c/.rc<br/>• Tools/SimServer/ (SimServer_Main.c [PhysicsThread],<br/>  run_sim_ui.ps1, .ico, web/sim_worker.js, WebGL2 charts.js,<br/>  schematic.js, app.js, index.html, manifest.json, icon.svg)<br/>• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)"]
+    end
+
+    %% =========================================================================
+    %% ROW 6: 4-STEP INTEGRATION PLAYBOOK
+    %% =========================================================================
+    subgraph PLAYBOOK ["4-STEP PORTING PLAYBOOK — Integrating BldcMtrDrv into a New Project (New MCU + New SBC)"]
+        direction LR
+        P1["<b>1. Copy GREEN As-Is</b><br/>Interfaces/, Core/,<br/>Bsp/Bsp_Board.h<br/>(0 lines edited)"]
+        P2["<b>2. Copy &amp; Tune AMBER</b><br/>Cfg/*.h for target motor<br/>&amp; VBUS; adapt App/ for<br/>AUTOSAR / RTOS / main()"]
+        P3["<b>3. Swap BLUE for SBC</b><br/>Create Drivers/GateDrv/&lt;sbc&gt;/<br/>implementing GateDrv_Ops_t<br/>over hal_spi / hal_gpio"]
+        P4["<b>4. Write RED for MCU/PCB</b><br/>Create Ports/&lt;mcu&gt;/*_Hal.c<br/>+ Bsp/&lt;board&gt;/Bsp_Init()<br/>&amp; add to build system"]
+        P1 --> P2 --> P3 --> P4
+    end
+
+    %% =========================================================================
+    %% CLEAN VERTICAL FLOW & DEPENDENCY ARROWS
+    %% =========================================================================
+    LEGEND ~~~ Z_AMBER
+
+    A_APP -->|"calls Mtr / Telemetry"| G_CORE1
+    A_CFG -.->|"compile-time params"| G_CORE1
+    A_CFG -.->|"compile-time params"| G_CORE2
+    G_CORE1 --> G_IF
+    G_CORE2 --> G_IF
+
+    G_IF -.->|"implemented by (hal_spi / hal_gpio)"| Z_BLUE
+    G_IF -.->|"implemented by (MCU peripherals)"| Z_RED
+    R_BSP -->|"binds SBC"| B_TLE
+    R_BSP -->|"configures HAL"| R_PORTS
+
+    Z_HW_LAYERS ~~~ Z_SLATE
+    S_TOOLS -->|"drives Core + Plant"| S_SIM
+    Z_SLATE ~~~ PLAYBOOK
+
+    %% =========================================================================
+    %% SUBGRAPH & NODE STYLING
+    %% =========================================================================
+    style LEGEND fill:#ffffff,stroke:#94a3b8,stroke-width:1.8px,color:#0f172a
+    style Z_AMBER fill:#fffbeb,stroke:#d97706,stroke-width:2.4px,color:#78350f
+    style Z_GREEN fill:#f0fdf4,stroke:#16a34a,stroke-width:2.6px,color:#14532d
+    style Z_HW_LAYERS fill:#fafafa,stroke:#cbd5e1,stroke-width:1.5px,color:#334155
+    style Z_BLUE fill:#eff6ff,stroke:#2563eb,stroke-width:2.4px,color:#1e3a8a
+    style Z_RED fill:#fef2f2,stroke:#dc2626,stroke-width:2.4px,color:#7f1d1d
+    style Z_SLATE fill:#f8fafc,stroke:#64748b,stroke-width:2.0px,color:#334155
+    style PLAYBOOK fill:#e0f2fe,stroke:#0284c7,stroke-width:2.2px,color:#0c4a6e
+
+    class LegG,G_IF,G_CORE1,G_CORE2 tierGreen
+    class LegA,A_CFG,A_APP tierAmber
+    class LegB,B_TLE,B_DISC tierBlue
+    class LegR,R_PORTS,R_BSP tierRed
+    class LegS,S_SIM,S_TOOLS tierSlate
+    class P1,P2,P3,P4 stepNode

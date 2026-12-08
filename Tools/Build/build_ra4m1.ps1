@@ -1,0 +1,79 @@
+<#
+.SYNOPSIS
+    Cross-compile BldcMtrDrv for Arduino UNO R4 Minima (Renesas RA4M1)
+    as a standalone bare-metal image linked at flash 0x00000000 (no bootloader).
+
+.PARAMETER BuildType
+    CMake build type: Debug | Release | RelWithDebInfo (default: Release).
+
+.PARAMETER Clean
+    Remove build_ra4m1 directory before configuring.
+
+.PARAMETER RunHostTests
+    Also build and execute the host SIL unit & integration test suite.
+#>
+param(
+    [ValidateSet("Debug", "Release", "RelWithDebInfo")]
+    [string]$BuildType = "Release",
+    [switch]$Clean,
+    [switch]$RunHostTests
+)
+
+$ErrorActionPreference = "Stop"
+
+$RepoRoot  = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$BuildDir  = Join-Path $RepoRoot "build_ra4m1"
+$Toolchain = Join-Path $PSScriptRoot "arm-none-eabi-ra4m1.cmake"
+
+Write-Host "=== BldcMtrDrv Standalone RA4M1 Build (Arduino UNO R4 Minima) ===" -ForegroundColor Cyan
+Write-Host "Repo Root : $RepoRoot"
+Write-Host "Build Dir : $BuildDir"
+Write-Host "Build Type: $BuildType"
+
+if ($Clean -and (Test-Path $BuildDir)) {
+    Write-Host "Cleaning $BuildDir ..."
+    Remove-Item -Recurse -Force $BuildDir
+}
+
+# Verify required tools
+foreach ($tool in @("cmake", "ninja", "arm-none-eabi-gcc")) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        throw "Required tool '$tool' was not found in PATH."
+    }
+}
+
+# Configure CMake for RA4M1 standalone (3-pin SW_XOR + 16 kHz synchronous BEMF sampling)
+& cmake -S $RepoRoot -B $BuildDir -G Ninja `
+    "-DCMAKE_TOOLCHAIN_FILE=$Toolchain" `
+    "-DCMAKE_BUILD_TYPE=$BuildType" `
+    "-DBLDCMTRDRV_PORT=ra4m1_fsp" `
+    "-DBLDCMTRDRV_GATEDRV=tle9563" `
+    "-DBLDCMTRDRV_BEMF_MODE=sw_xor" `
+    "-DBLDCMTRDRV_BEMF_SAMPLE=pwm_16khz"
+if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)." }
+
+# Build ELF + .bin + .hex + .srec
+& cmake --build $BuildDir
+if ($LASTEXITCODE -ne 0) { throw "CMake build failed ($LASTEXITCODE)." }
+
+Write-Host ""
+Write-Host "Generated firmware artifacts:" -ForegroundColor Green
+foreach ($ext in @("elf", "hex", "srec", "bin", "map")) {
+    $f = Join-Path $BuildDir "bldcmtrdrv_ra4m1.$ext"
+    if (Test-Path $f) {
+        $size = (Get-Item $f).Length
+        Write-Host ("  {0,-32} ({1,8} bytes)" -f $f, $size)
+    }
+}
+
+if ($RunHostTests) {
+    Write-Host ""
+    Write-Host "=== Running Host SIL Unit & Integration Tests ===" -ForegroundColor Cyan
+    $HostBuildDir = Join-Path $RepoRoot "build"
+    & cmake -S $RepoRoot -B $HostBuildDir -G Ninja "-DBLDCMTRDRV_PORT=host_sim"
+    if ($LASTEXITCODE -ne 0) { throw "Host CMake configure failed." }
+    & cmake --build $HostBuildDir --target bldcmtrdrv_tests
+    if ($LASTEXITCODE -ne 0) { throw "Host test build failed." }
+    & ctest --test-dir $HostBuildDir --output-on-failure
+    if ($LASTEXITCODE -ne 0) { throw "Host unit tests failed." }
+}
