@@ -22,7 +22,7 @@ flowchart TB
     %% =========================================================================
     subgraph L_APP ["1. Application Adapter Layer (App/) & Host SIL Workbench (Tools/)"]
         direction LR
-        AppSwc["<b>App/BldcMtrDrv_Autosar.c</b><br/>Thin AUTOSAR SW-C (DCFPDrv)<br/>R_BldcMtrDrv_Init() · Cyclic_1ms() · Cyclic()<br/>Zero direct registers · Zero SBC headers"]
+        AppSwc["<b>App/BldcMtrDrv_Autosar.c</b><br/>Thin AUTOSAR SW-C (BldcMtrDrv)<br/>R_BldcMtrDrv_Init() · Cyclic_1ms() · Cyclic()<br/>Zero direct registers · Zero SBC headers"]
         ToolSim["<b>Tools/SimServer/ (Studio + Concurrent SimServer)</b><br/>bldcmtrdrv_studio (Win32 App) · BldcMtrDrv_Studio.cmd<br/>SimServer (PhysicsThread · 32768 Ring @ 5µs · /api/frame)<br/>Rotor-Angle-Locked Scope Trigger · EXT_IRQ / 16 kHz ZC Toggle<br/>sim_worker.js (Web Worker ODE) · WebGL2 charts.js · schematic.js"]
     end
 
