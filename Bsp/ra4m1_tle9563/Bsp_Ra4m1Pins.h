@@ -7,11 +7,11 @@
  *
  * Arduino UNO R4 Minima <-> Infineon BLDC Shield TLE9563-3QX Signal Map:
  *  - D3  (P104 / GPT1 GTIOC1B) -> PWM1 (HS1, Phase U high-side)
- *  - D0  (P301 / GPT4 GTIOC4B) -> PWM2 (LS1, Phase U low-side)
+ *  - D0  (P301 / GPT4 GTIOC4B) -> PWM6 (LS3, Phase W low-side)
  *  - D9  (P303 / GPT7 GTIOC7B) -> PWM3 (HS2, Phase V high-side)
  *  - D1  (P302 / GPT4 GTIOC4A) -> PWM4 (LS2, Phase V low-side)
  *  - D10 (P112 / GPT3 GTIOC3B) -> PWM5 (HS3, Phase W high-side)
- *  - D4  (P103 / GPT2 GTIOC2A) -> PWM6 (LS3, Phase W low-side)
+ *  - D4  (P103 / GPT2 GTIOC2A) -> PWM2 (LS1, Phase U low-side)
  *  - D5  (P102 / GPIO input)   -> BEMF_U_IO (active-low LM339 comparator)
  *  - D6  (P106 / GPIO input)   -> BEMF_V_IO (active-low LM339 comparator)
  *  - D7  (P107 / GPIO input)   -> BEMF_W_IO (active-low LM339 comparator)
@@ -43,18 +43,18 @@
 #define BSP_ADC_REF_MV              (5000)    /**< UNO R4 Minima AVCC0 = 5.0 V  */
 #define BSP_ADC_COUNTS_MAX          (4095U)   /**< 12-bit ADC0 full-scale       */
 #define BSP_ADC_CH_CSA              (22U)     /**< A5 = P100 = ADC0 AN022 (CSO) */
-#define BSP_ADC_CH_VBUS             (16U)     /**< P500 = ADC0 AN016 (VIN/8.33) */
+#define BSP_ADC_CH_VBUS             (16U)     /**< P500 = ADC0 AN016 (5V AVCC)  */
+#define BSP_HAS_VBUS_ADC            (0U)      /**< TLE956x shield has no VBUS ADC pin (TLE9563 supervises VS internally) */
+#define BSP_NOMINAL_VBUS_RAW        (1770U)   /**< 18.0 V nominal raw count when BSP_HAS_VBUS_ADC == 0 */
 #define BSP_VBUS_DIV_NUM            (833U)    /**< UNO R4 Minima AVCC factor    */
 #define BSP_VBUS_DIV_DEN            (100U)
 #define BSP_TLE9563_VCC1_MV         (5000)    /**< TLE9563 5 V SBC rail (VCC1)  */
 #define BSP_SHUNT_MOHM              (5)       /**< BLDC Shield R33 = 5 mOhm/2W  */
 #define BSP_CSA_VOS_MV              (0)
-#define BSP_CSA_INIT_GAIN_VV        (20U)
+#define BSP_CSA_INIT_GAIN_VV        (40U)     /**< Match bldc-legacy CSA_gain_40vv */
 
-/* BEMF comparator polarity on Infineon BLDC Shield TLE956x (LM339QT):
- * Phase voltage feeds IN- and BEMF_REF feeds IN+, so BEMF_x_IO is LOW when
- * V_phase > V_neutral. Invert in HAL so Core receives non-inverted logic. */
-#define BSP_BEMF_COMP_INVERTED      (1U)
+/* BEMF comparator polarity: match bldc-legacy CtnHwAb_getBemfPinLevel (non-inverted). */
+#define BSP_BEMF_COMP_INVERTED      (0U)
 
 /* GPIO pin mapping (RA4M1 port & pin indices for Arduino UNO R4 Minima) */
 #define BSP_BEMF_XOR_PORT           (1U)  /**< D5 = P102 (fallback HW_XOR)      */

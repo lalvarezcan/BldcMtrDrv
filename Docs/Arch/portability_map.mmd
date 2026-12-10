@@ -68,7 +68,7 @@ flowchart TB
     %% =========================================================================
     subgraph Z_SLATE ["TIER 5 (SLATE) — Host-PC SIL Simulator, Unit Tests & Build · OPTIONAL DEV / CI ONLY"]
         direction LR
-        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Ports/host_sim/ (HostSim_Hal, MotorPlant_Sim)<br/>• Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (12 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
+        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Ports/host_sim/ (HostSim_Hal, MotorPlant_Sim)<br/>• Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (13 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
         S_TOOLS["<b>BldcMtrDrv Studio &amp; Build System</b><br/>• BldcMtrDrv_Studio.cmd · DesktopLauncher_Win32.c/.rc<br/>• Tools/SimServer/ (SimServer_Main.c [PhysicsThread],<br/>  run_sim_ui.ps1, .ico, web/sim_worker.js, WebGL2 charts.js,<br/>  schematic.js, app.js, index.html, manifest.json, icon.svg)<br/>• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)"]
     end
 

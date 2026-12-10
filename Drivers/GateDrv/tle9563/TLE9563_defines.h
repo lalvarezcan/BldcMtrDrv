@@ -39,31 +39,33 @@
 
 /** \brief CCP_BLK_BNK0 Register initalization value.
 */
-#define TLE9563_CCP_BLK_BNK0 (0x7000)
+#define TLE9563_CCP_BLK_BNK0 (0x7700)
 
 /** \brief CCP_BLK_BNK1 Register initalization value.
 */
-#define TLE9563_CCP_BLK_BNK1 (0x7001)
+#define TLE9563_CCP_BLK_BNK1 (0x7701)
 
 /** \brief CCP_BLK_BNK2 Register initalization value.
 */
-#define TLE9563_CCP_BLK_BNK2 (0x7002)
+#define TLE9563_CCP_BLK_BNK2 (0x7702)
 
 /** \brief CCP_BLK_BNK4 Register initalization value.
 */
-#define TLE9563_CCP_BLK_BNK4 (0x7004)
+#define TLE9563_CCP_BLK_BNK4 (0x7704)
 
 /** \brief CCP_BLK_BNK5 Register initalization value.
 */
-#define TLE9563_CCP_BLK_BNK5 (0x7005)
+#define TLE9563_CCP_BLK_BNK5 (0x7705)
 
 /** \brief CCP_BLK_BNK6 Register initalization value.
 */
-#define TLE9563_CCP_BLK_BNK6 (0x7006)
+#define TLE9563_CCP_BLK_BNK6 (0x7706)
 
-/** \brief Enable/Disable CRC.
+/** \brief Enable/Disable CRC (0 = static MOSI pattern 0xA5 / MISO 0x5A).
 */
+#ifndef TLE9563_CRC_EN
 #define TLE9563_CRC_EN (0x1)
+#endif
 
 /** \brief Enable/Disable CRC-recovery during Initalization.
 */
@@ -285,9 +287,10 @@
 */
 #define TLE9563_TPRECHG_BNK1 (0x1)
 
-/** \brief WD_CTRL Register initalization value.
-*/
-#define TLE9563_WD_CTRL (0x15)
+/** \brief WD_CTRL Register initialization value (even parity: bit 15 CHECKSUM=1,
+ *         Time-Out Watchdog, 500 ms period -> 0x8015 has 4 set bits = even parity).
+ */
+#define TLE9563_WD_CTRL (0x8015)
 
 /** \brief WK_CTRL_BNK3 Register initalization value.
 */

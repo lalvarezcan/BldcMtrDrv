@@ -76,6 +76,13 @@ void HostSim_StepPlantClosedLoop(MotorPlant_t *p_plant,
                                  uint32_t step_us);
 
 /** Inspect commutation countdown timer state. */
+/** Test knob: invert all three plant comparator outputs (wrong BSP polarity). */
+void HostSim_SetPlantCompInverted(uint8_t inverted);
+
+/** Test knob: driven phases read as driven (HS PWM = 1, LS = 0), only the
+ *  floating phase reports its BEMF sign, as on the real shield. */
+void HostSim_SetPlantCompTerminalModel(uint8_t enabled);
+
 uint32_t HostSim_GetLastCountdownTicks(void);
 uint8_t  HostSim_IsCountdownArmed(void);
 

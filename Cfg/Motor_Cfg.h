@@ -27,7 +27,9 @@
  *   - Commutation delay = (30.0 deg - phaseAdvance) converted to CPU ticks.
  * -------------------------------------------------------------------------- */
 #define MOTOR_CFG_PHASE_ADV_MAX_DEG_X10     (300U)   /**< 30.0 electrical deg */
+#ifndef MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10
 #define MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10 (0U)     /**< 0.0 deg default     */
+#endif
 
 /** Demagnetization blanking fraction of a 60 deg sector in Q15 (0.15 = 4915). */
 #define MOTOR_CFG_ZC_BLANKING_FRAC_Q15      (4915)
@@ -48,7 +50,9 @@
  *   STALL_MISS_COUNT consecutive missed sector periods.
  * -------------------------------------------------------------------------- */
 #define MOTOR_CFG_STALL_TIMEOUT_MS          (250U)
+#ifndef MOTOR_CFG_STALL_MISS_COUNT
 #define MOTOR_CFG_STALL_MISS_COUNT          (6U)
+#endif
 
 /* --------------------------------------------------------------------------
  * Electrical protection thresholds (Operating DC Bus: 13.5 V .. 24.0 V)
@@ -61,9 +65,27 @@
 #define MOTOR_CFG_OC_THRESH_MA              (15000)  /**< Overcurrent (15.0 A)  */
 
 /* --------------------------------------------------------------------------
+ * Cycle-by-cycle integral current limiter (evaluated on every 16 kHz ADC EOC)
+ *   Above the limit the applied duty drops by STEP_DOWN per sample; below it
+ *   the applied duty climbs back toward the commanded duty by STEP_UP per
+ *   sample (1 permille/sample = 1.6 %/ms at 16 kHz, also acting as a slew limit).
+ * -------------------------------------------------------------------------- */
+#ifndef MOTOR_CFG_RUN_CURRENT_LIMIT_MA
+#define MOTOR_CFG_RUN_CURRENT_LIMIT_MA      (12000)  /**< 12.0 A in RUNNING     */
+#endif
+#ifndef MOTOR_CFG_ILIM_STEP_UP_PERMILLE
+#define MOTOR_CFG_ILIM_STEP_UP_PERMILLE     (1U)
+#endif
+#ifndef MOTOR_CFG_ILIM_STEP_DOWN_PERMILLE
+#define MOTOR_CFG_ILIM_STEP_DOWN_PERMILLE   (8U)
+#endif
+
+/* --------------------------------------------------------------------------
  * Startup & coast-to-stop timeouts
  * -------------------------------------------------------------------------- */
+#ifndef MOTOR_CFG_START_TIMEOUT_MS
 #define MOTOR_CFG_START_TIMEOUT_MS          (2000U)
+#endif
 #define MOTOR_CFG_COAST_STOP_RPM            (50U)
 
 /* --------------------------------------------------------------------------

@@ -12,7 +12,8 @@ DATA_FLASH_START           = 0x40100000;
 DATA_FLASH_LENGTH          = 0x00002000;  /* 8 KB Data Flash */
 ID_CODE_START              = 0x01010018;
 ID_CODE_LENGTH             = 0x00000020;  /* OSIS ID Code (unlocked for E2 Lite) */
-BSP_CFG_STACK_MAIN_BYTES   = 0x00000800;  /* 2 KB Main Stack */
+FSP_LIB_STACK_SECTION_SIZE = 0x00000400;  /* Size of g_main_stack in libfsp.a startup.o */
+BSP_CFG_STACK_MAIN_BYTES   = 0x00003000;  /* 12 KB Main Stack window for R_MPU_SPMON */
 
 MEMORY
 {
@@ -157,13 +158,16 @@ SECTIONS
         KEEP(*(.heap))
     } > RAM
 
-    __StackTop = ORIGIN(RAM) + LENGTH(RAM);
+    __StackTop   = ORIGIN(RAM) + LENGTH(RAM);
+    __StackLimit = __StackTop - BSP_CFG_STACK_MAIN_BYTES;
+    __HeapLimit  = __StackLimit;
 
-    .stack_dummy ABSOLUTE(__StackTop - BSP_CFG_STACK_MAIN_BYTES) (NOLOAD) :
+    /* Place libfsp.a startup.o's 0x400-byte .stack right at the top of SRAM so
+     * Initial SP (.fixed_vectors[0]) equals 0x20008000 while R_MPU_SPMON allows
+     * the full 12 KB [__StackLimit (0x20005000) .. __StackTop (0x20008000)]. */
+    .stack_dummy ABSOLUTE(__StackTop - FSP_LIB_STACK_SECTION_SIZE) (NOLOAD) :
     {
         . = ALIGN(8);
-        __HeapLimit = .;
-        __StackLimit = .;
         KEEP(*(.stack))
         KEEP(*(.stack*))
         __StackTopAll = .;

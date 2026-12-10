@@ -20,7 +20,7 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] =
                     (uint32_t) IOPORT_CFG_PERIPHERAL_PIN |
                     (uint32_t) IOPORT_PERIPHERAL_GPT1)
     },
-    /* D0  = P301 -> PWM2 (LS1 / Phase U) = GPT4 GTIOC4B */
+    /* D0  = P301 -> PWM6 (LS3 / Phase W) = GPT4 GTIOC4B */
     {
         .pin     = BSP_IO_PORT_03_PIN_01,
         .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID |
@@ -48,7 +48,7 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] =
                     (uint32_t) IOPORT_CFG_PERIPHERAL_PIN |
                     (uint32_t) IOPORT_PERIPHERAL_GPT1)
     },
-    /* D4  = P103 -> PWM6 (LS3 / Phase W) = GPT2 GTIOC2A */
+    /* D4  = P103 -> PWM2 (LS1 / Phase U) = GPT2 GTIOC2A */
     {
         .pin     = BSP_IO_PORT_01_PIN_03,
         .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID |

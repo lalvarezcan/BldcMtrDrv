@@ -147,6 +147,33 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
     else()
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_PWM_16KHZ_BEMF_SAMPLE)
     endif()
+    target_compile_definitions(tle9563_vendor PUBLIC
+        TLE9563_CRC_EN=0
+    )
+    target_compile_definitions(bldcmtrdrv_port PRIVATE
+        CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U
+    )
+    target_compile_definitions(bldcmtrdrv_core PRIVATE
+        START_CFG_SKIP_IPD=1
+        START_CFG_SKIP_ALIGN=1U
+        CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U
+        START_CFG_ZC_SYNC_OPEN_LOOP=0U
+        ALIGN_CFG_DUTY=150U
+        ALIGN_CFG_DURATION_MS=250U
+        ALIGN_CFG_CURRENT_LIMIT_MA=2500
+        START_CFG_DUTY_START=150U
+        START_CFG_DUTY_MAX=300U
+        START_CFG_DUTY_STEP=5U
+        START_CFG_CURRENT_LIMIT_MA=3500
+        START_CFG_DWELL_INIT_US=5333U
+        START_CFG_DWELL_MIN_US=5333U
+        START_CFG_DWELL_STEP_US=0U
+        START_CFG_ZC_HANDOFF_COUNT=4U
+        START_CFG_HANDOFF_MIN_RPM=0U
+        MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10=300U
+        MOTOR_CFG_STALL_MISS_COUNT=50U
+        MOTOR_CFG_START_TIMEOUT_MS=2000U
+    )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core gatedrv_tle9563)
     target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)
 
@@ -197,6 +224,33 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
     if(BLDCMTRDRV_BEMF_SAMPLE STREQUAL "pwm_16khz")
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_PWM_16KHZ_BEMF_SAMPLE)
     endif()
+    target_compile_definitions(tle9563_vendor PUBLIC
+        TLE9563_CRC_EN=0
+    )
+    target_compile_definitions(bldcmtrdrv_port PRIVATE
+        CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U
+    )
+    target_compile_definitions(bldcmtrdrv_core PRIVATE
+        START_CFG_SKIP_IPD=1
+        START_CFG_SKIP_ALIGN=1U
+        CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U
+        START_CFG_ZC_SYNC_OPEN_LOOP=0U
+        ALIGN_CFG_DUTY=150U
+        ALIGN_CFG_DURATION_MS=250U
+        ALIGN_CFG_CURRENT_LIMIT_MA=2500
+        START_CFG_DUTY_START=150U
+        START_CFG_DUTY_MAX=300U
+        START_CFG_DUTY_STEP=5U
+        START_CFG_CURRENT_LIMIT_MA=3500
+        START_CFG_DWELL_INIT_US=5333U
+        START_CFG_DWELL_MIN_US=5333U
+        START_CFG_DWELL_STEP_US=0U
+        START_CFG_ZC_HANDOFF_COUNT=4U
+        START_CFG_HANDOFF_MIN_RPM=0U
+        MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10=300U
+        MOTOR_CFG_STALL_MISS_COUNT=50U
+        MOTOR_CFG_START_TIMEOUT_MS=2000U
+    )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core gatedrv_tle9563)
 
 else()

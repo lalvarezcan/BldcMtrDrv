@@ -22,14 +22,14 @@ flowchart TB
     %% =========================================================================
     subgraph L_APP ["1. Application Adapter Layer (App/) & Host SIL Workbench (Tools/)"]
         direction LR
-        AppSwc["<b>App/BldcMtrDrv_Autosar.c</b><br/>Thin AUTOSAR SW-C (BldcMtrDrv)<br/>R_BldcMtrDrv_Init() · Cyclic_1ms() · Cyclic()<br/>Zero direct registers · Zero SBC headers"]
+        AppSwc["<b>App/BldcMtrDrv_Autosar.c</b><br/>Thin AUTOSAR SW-C (BldcMtrDrv)<br/>Init() · FastStep(50µs) · Cyclic_1ms() · Cyclic()<br/>e2 studio Live-Watch (g_cmd_* / g_mon_* / diag)"]
         ToolSim["<b>Tools/SimServer/ (Studio + Concurrent SimServer)</b><br/>bldcmtrdrv_studio (Win32 App) · BldcMtrDrv_Studio.cmd<br/>SimServer (PhysicsThread · 32768 Ring @ 5µs · /api/frame)<br/>Rotor-Angle-Locked Scope Trigger · EXT_IRQ / 16 kHz ZC Toggle<br/>sim_worker.js (Web Worker ODE) · WebGL2 charts.js · schematic.js"]
     end
 
     subgraph L_CFG ["Pure Motor & Startup Config (Cfg/) — Integer/Q15 Only · Zero MCU/SBC Symbols"]
         direction LR
-        CfgMtr["<b>Cfg/Motor_Cfg.h</b><br/>Maxon EC-i 40 (7 Pole Pairs · 8400 RPM)<br/>VBUS 13.5–24.0 V (UV 12V / OV 26V) · Duty 0..1000<br/>6-PWM Default / 3-PWM FOC · Dead-Time 250 ns<br/>Phase Adv 0..30° · Q15 Blanking · Stall &lt;20"]
-        CfgStrt["<b>Cfg/Start_Cfg.h</b><br/>IPD Pulse/Contrast · Align Fixed/Random<br/>Open-Loop Ramp (Duty/Dwell)<br/>ZC Handoff Count (6) · Min RPM"]
+        CfgMtr["<b>Cfg/Motor_Cfg.h</b><br/>Maxon EC-i 40 (7 Pole Pairs · 8400 RPM)<br/>VBUS 13.5–24.0 V (UV 12V / OV 26V) · Duty 0..1000<br/>6/3-PWM · Dead-Time 250 ns · 16 kHz I-Lim (12A)<br/>Phase Adv 0..30° · Q15 Blanking · Stall &lt;20"]
+        CfgStrt["<b>Cfg/Start_Cfg.h</b><br/>IPD / Align (Optional Skip) · I-Lim (6A / 8A)<br/>ZC-Sync Open-Loop (Q15 Blanking) or Blind Ramp<br/>Legacy Debounced XOR Opt · Handoff (6 ZCs)"]
         CfgTelem["<b>Cfg/Telemetry_Cfg.h</b><br/>STX 0x02 · ETX 0x03<br/>Frame IDs 0x01–0x07 (Sector)"]
     end
 
@@ -38,10 +38,10 @@ flowchart TB
     %% =========================================================================
     subgraph L_CORE ["2. Portable Sensorless Motor Control Core (Core/) — ISO C99 · Q15 Fixed-Point · Handle-Based"]
         direction LR
-        CoreMtr["<b>Core/Mtr (Mtr_t)</b><br/>FSM: 0:STANDSTILL → 1:IPD → 2:ALIGN<br/>→ 3:OPEN_LOOP → 4:RUNNING → 5:STALL (+6:FAULT)<br/>Coast-to-Stop (40 ms ZC Inactivity) · Stall &lt;20<br/>Mtr_SetPwmMode(6PWM/3PWM) · Mtr_ClearFault()"]
+        CoreMtr["<b>Core/Mtr (Mtr_t)</b><br/>FSM: 0:STANDSTILL → 1:IPD → 2:ALIGN<br/>→ 3:OPEN_LOOP → 4:RUNNING → 5:STALL (+6:FAULT)<br/>Per-State I-Lim · Coast-to-Stop (40 ms ZC)<br/>Mtr_SetPwmMode() · Mtr_GetStartupDiag()"]
         CoreIpd["<b>Core/Ipd (Ipd_t + Align_t)</b><br/>1: Inductance Sense (6-Vector Peak I)<br/>2: Forced Align (Fixed or Xorshift32<br/>Pseudo-Random Sector 0..5)"]
-        CoreStrt["<b>Core/Strt (Strt_t)</b><br/>3: Open-Loop Ramp from Known Sector<br/>Monitors Alternating BEMF ZCs<br/>Closed-Loop Handoff Strategy"]
-        CoreCtn["<b>Core/Ctn (Ctn_t)</b><br/>6-Step Half-Bridge Control (PWM/LOW/FLOAT)<br/>BEMF XOR ZC ISR + 3-Pin FWD/REV Lock &amp; Resync<br/>Capped 300µs Blanking · Q15 Countdown · ADC OC<br/>16 kHz: −½ PWM Latency Comp · Quantized-Poll Guard<br/>Blanked/Invalid Edge → Hal_Gpio_RejectZcEdge()"]
+        CoreStrt["<b>Core/Strt (Strt_t)</b><br/>3: ZC-Sync Open-Loop (3-Pin SW_XOR)<br/>or Blind Dwell Ramp Fallback (HW_XOR)<br/>Consecutive ZC-Driven Handoff"]
+        CoreCtn["<b>Core/Ctn (Ctn_t)</b><br/>6-Step Half-Bridge · 16 kHz Integral I-Limiter<br/>ZC-Sync Startup + 6-Bin Polarity Self-Check<br/>3-Pin FWD/REV Lock · −½ PWM Comp · Poll Guard<br/>RejectZcEdge() · Legacy Debounced XOR Opt"]
         CoreMath["<b>Core/Math/Q15.h + Core/Sense</b><br/>Q15 Fixed-Point Math (Zero Float)<br/>Q15 IIR · Phase Delay Fraction<br/>Linear Integer CSA &amp; VBUS Scaling"]
         CoreTelem["<b>Core/Telemetry (Telemetry_t)</b><br/>Non-Blocking Binary Framing<br/>[STX][LEN][ID][DATA][CRC8][ETX]<br/>Telemetry_SendAll() · SendSector()"]
     end
@@ -88,7 +88,7 @@ flowchart TB
         direction LR
         PortRa4["<b>Ports/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Main.c + ra_gen/ + fsp/libfsp.a + .ld<br/>GPT1/2/3/4/7 6-PWM · GPT1 16kHz→GPT5→ADC0<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf/.bin/.hex/.srec"]
         PortRh850["<b>Ports/rh850_f1k/ (Rh850_Hal.c)</b><br/>TAUD0 6/3-PWM + DT · TAUD0 16kHz BEMF Poll Opt<br/>OSTM0 80MHz · OSTM1 Countdown<br/>INTP EXT_IRQ HW/SW XOR &amp; INTN · CSIH0 · RLIN30<br/>16 kHz Sample-Token Change Detect + Rollback"]
-        PortSim["<b>Ports/host_sim/ (HostSim_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + Token Rollback<br/>Tests/test_bldcmtrdrv.c (12 Automated SIL Suites)"]
+        PortSim["<b>Ports/host_sim/ (HostSim_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + Token Rollback<br/>Tests/test_bldcmtrdrv.c (13 Automated SIL Suites)"]
     end
 
     %% =========================================================================

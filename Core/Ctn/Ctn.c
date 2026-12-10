@@ -7,6 +7,7 @@
 #include "Ctn.h"
 #include "../Math/Q15.h"
 #include "../../Cfg/Motor_Cfg.h"
+#include "../../Cfg/Start_Cfg.h"
 #include "../../Interfaces/hal_gpio.h"
 #include "../../Interfaces/hal_irq.h"
 #include "../../Interfaces/hal_pwm.h"
@@ -115,7 +116,19 @@ static void Ctn_AdvanceSectorAndApply(Ctn_t *p_ctx)
 
     p_ctx->sector          = next_sector;
     p_ctx->last_comm_ticks = Hal_Tmr_GetTicks();
-    Ctn_ApplySector(next_sector, p_ctx->duty);
+    p_ctx->comm_count++;
+    Ctn_ApplySector(next_sector, p_ctx->duty_out);
+}
+
+/* Duty actually applied: equals the commanded duty when the current limiter is
+ * disabled, otherwise never exceeds it (the limiter ramps it back up). */
+static void Ctn_UpdateDutyOut(Ctn_t *p_ctx, uint16_t duty_permille)
+{
+    p_ctx->duty = duty_permille;
+    if ((p_ctx->ilim_mA <= 0) || (p_ctx->duty_out > duty_permille))
+    {
+        p_ctx->duty_out = duty_permille;
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -128,6 +141,8 @@ Hal_Status_t Ctn_Init(Ctn_t *p_ctx,
                       Ctn_FaultCb_t fault_cb,
                       void *p_fault_ctx)
 {
+    uint8_t i;
+
     if ((p_ctx == NULL) || (p_sense == NULL))
     {
         return HAL_ERR_PARAM;
@@ -165,6 +180,21 @@ Hal_Status_t Ctn_Init(Ctn_t *p_ctx,
     p_ctx->ipd_capture_en       = 0U;
     p_ctx->ipd_peak_mA          = 0;
 
+    p_ctx->startup_sync_en      = 0U;
+    p_ctx->step_zc_pending      = 0U;
+    p_ctx->startup_ref_ticks    = 0U;
+    p_ctx->comm_count           = 0U;
+    p_ctx->ilim_mA              = 0;
+    p_ctx->duty_out             = 0U;
+    for (i = 0U; i < 6U; i++)
+    {
+        p_ctx->diag_hist[i] = 0U;
+    }
+    p_ctx->diag_forced_steps     = 0U;
+    p_ctx->diag_zc_steps         = 0U;
+    p_ctx->diag_floating_rejects = 0U;
+    p_ctx->diag_last_code        = 0U;
+
     return HAL_OK;
 }
 
@@ -193,7 +223,6 @@ void Ctn_SetDuty(Ctn_t *p_ctx, uint16_t duty_permille)
 {
     Hal_IrqState_t irq_state;
     uint8_t active_sector;
-    uint8_t cl_en;
 
     if (p_ctx == NULL)
     {
@@ -204,18 +233,19 @@ void Ctn_SetDuty(Ctn_t *p_ctx, uint16_t duty_permille)
         duty_permille = HAL_PWM_DUTY_MAX;
     }
 
+    /* Read sector and re-apply inside one critical section so a commutation
+     * ISR cannot move the active high-side phase in between. */
     irq_state = Hal_Irq_EnterCritical();
-    p_ctx->duty   = duty_permille;
+    Ctn_UpdateDutyOut(p_ctx, duty_permille);
     active_sector = p_ctx->sector;
-    cl_en         = p_ctx->closed_loop_en;
-    Hal_Irq_ExitCritical(irq_state);
-
-    if ((cl_en != 0U) && (active_sector < 6U))
+    if (((p_ctx->closed_loop_en != 0U) || (p_ctx->startup_sync_en != 0U)) &&
+        (active_sector < 6U))
     {
         Hal_Pwm_SetHalfBridge(k_Ctn_SectorTable[active_sector].hs,
                               HAL_HB_PWM,
-                              duty_permille);
+                              p_ctx->duty_out);
     }
+    Hal_Irq_ExitCritical(irq_state);
 }
 
 void Ctn_SetDirection(Ctn_t *p_ctx, Ctn_Direction_t dir)
@@ -340,6 +370,28 @@ void Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)
     if (enabled == 0U)
     {
         Hal_Tmr_StopCommCountdown();
+        irq_state = Hal_Irq_EnterCritical();
+        p_ctx->startup_sync_en = 0U;
+        p_ctx->step_zc_pending = 0U;
+        Hal_Irq_ExitCritical(irq_state);
+    }
+    else if (p_ctx->startup_sync_en != 0U)
+    {
+        /* Handoff from the ZC-synchronized open loop: the active sector is
+         * already locked to the rotor and a countdown may be pending, so keep
+         * both untouched (no code-based resync, which would skip a sector).
+         * Edge polarity relocks on the first closed-loop ZC. */
+        irq_state = Hal_Irq_EnterCritical();
+        p_ctx->startup_sync_en = 0U;
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE == 0U)
+        p_ctx->step_zc_pending = 0U;
+#endif
+        p_ctx->edge_locked     = 0U;
+        p_ctx->closed_loop_en  = 1U;
+        p_ctx->last_zc_us      = Hal_Tmr_GetUs();
+        p_ctx->zc_seen_flag    = 0U;
+        Hal_Irq_ExitCritical(irq_state);
+        return;
     }
     else if (Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN)
     {
@@ -358,7 +410,8 @@ void Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)
         if (synced_sector < 6U)
         {
             p_ctx->sector = synced_sector;
-            active_duty   = p_ctx->duty;
+            p_ctx->comm_count++;
+            active_duty   = p_ctx->duty_out;
         }
     }
     Hal_Irq_ExitCritical(irq_state);
@@ -433,6 +486,8 @@ uint32_t Ctn_GetLastZcUs(const Ctn_t *p_ctx)
 
 void Ctn_ForceSector(Ctn_t *p_ctx, uint8_t sector, uint16_t duty_permille)
 {
+    Hal_IrqState_t irq_state;
+
     if ((p_ctx == NULL) || (sector >= 6U))
     {
         return;
@@ -442,10 +497,191 @@ void Ctn_ForceSector(Ctn_t *p_ctx, uint8_t sector, uint16_t duty_permille)
         duty_permille = HAL_PWM_DUTY_MAX;
     }
 
+    irq_state = Hal_Irq_EnterCritical();
     p_ctx->sector          = sector;
-    p_ctx->duty            = duty_permille;
+    Ctn_UpdateDutyOut(p_ctx, duty_permille);
     p_ctx->last_comm_ticks = Hal_Tmr_GetTicks();
-    Ctn_ApplySector(sector, duty_permille);
+    p_ctx->comm_count++;
+    Ctn_ApplySector(sector, p_ctx->duty_out);
+    Hal_Irq_ExitCritical(irq_state);
+}
+
+/* --------------------------------------------------------------------------
+ * ZC-synchronized open-loop startup & current limiter
+ * -------------------------------------------------------------------------- */
+
+void Ctn_StartupBegin(Ctn_t *p_ctx, uint8_t aligned_sector, uint16_t duty_permille)
+{
+    Hal_IrqState_t irq_state;
+    uint8_t        first_sector;
+    uint8_t        i;
+
+    if ((p_ctx == NULL) || (aligned_sector >= 6U))
+    {
+        return;
+    }
+    if (duty_permille > HAL_PWM_DUTY_MAX)
+    {
+        duty_permille = HAL_PWM_DUTY_MAX;
+    }
+
+    /* The rotor rests on the aligned sector's field (zero torque): start one
+     * step ahead in the commanded direction for maximum initial torque. */
+    first_sector = (p_ctx->direction == CTN_DIR_REVERSE)
+                 ? (uint8_t)((aligned_sector + 5U) % 6U)
+                 : (uint8_t)((aligned_sector + 1U) % 6U);
+
+    Hal_Tmr_StopCommCountdown();
+
+    irq_state = Hal_Irq_EnterCritical();
+    for (i = 0U; i < 6U; i++)
+    {
+        p_ctx->diag_hist[i] = 0U;
+    }
+    p_ctx->diag_forced_steps     = 1U; /* The initial step is a forced one */
+    p_ctx->diag_zc_steps         = 0U;
+    p_ctx->diag_floating_rejects = 0U;
+    p_ctx->diag_last_code        = 0U;
+
+    p_ctx->valid_zc_count   = 0U;
+    p_ctx->last_zc_ticks    = 0U;
+    p_ctx->step_zc_pending  = 0U;
+    p_ctx->prev_comp_code   = 0U;
+    p_ctx->edge_locked      = 0U;
+    p_ctx->closed_loop_en   = 0U;
+    p_ctx->startup_sync_en  = 1U;
+    Hal_Irq_ExitCritical(irq_state);
+
+    Ctn_ForceSector(p_ctx, first_sector, duty_permille);
+
+    irq_state = Hal_Irq_EnterCritical();
+    p_ctx->startup_ref_ticks = p_ctx->sector_period_ticks;
+    Hal_Irq_ExitCritical(irq_state);
+
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+    /* Start exact bldc-legacy fixed open-loop commutation timer (5.33 ms). */
+    {
+        uint32_t ticks_per_us = Hal_Tmr_GetTickFreqHz() / 1000000U;
+        Hal_Tmr_StartCommCountdownTicks((uint32_t)START_CFG_DWELL_INIT_US * ticks_per_us);
+    }
+#endif
+
+    Ctn_SetZcMonitoring(p_ctx, 1U);
+}
+
+uint8_t Ctn_StartupForceStepIfDue(Ctn_t *p_ctx, uint32_t timeout_ticks)
+{
+    Hal_IrqState_t irq_state;
+    uint8_t        forced = 0U;
+    uint32_t       elapsed;
+
+    if (p_ctx == NULL)
+    {
+        return 0U;
+    }
+
+    irq_state = Hal_Irq_EnterCritical();
+    if ((p_ctx->startup_sync_en != 0U) &&
+        (p_ctx->closed_loop_en == 0U) &&
+        (p_ctx->step_zc_pending == 0U))
+    {
+        elapsed = Hal_Tmr_GetTicks() - p_ctx->last_comm_ticks;
+        if (elapsed >= timeout_ticks)
+        {
+            /* No ZC in this sector: break the ZC chain and force a step. */
+            p_ctx->valid_zc_count    = 0U;
+            p_ctx->last_zc_ticks     = 0U;
+            p_ctx->startup_ref_ticks = elapsed;
+            if (p_ctx->diag_forced_steps < 0xFFFFU)
+            {
+                p_ctx->diag_forced_steps++;
+            }
+            Ctn_AdvanceSectorAndApply(p_ctx);
+            forced = 1U;
+        }
+    }
+    Hal_Irq_ExitCritical(irq_state);
+    return forced;
+}
+
+uint16_t Ctn_GetCommCount(const Ctn_t *p_ctx)
+{
+    return (p_ctx != NULL) ? p_ctx->comm_count : 0U;
+}
+
+void Ctn_GetStartupDiag(const Ctn_t *p_ctx, Ctn_StartupDiag_t *p_out)
+{
+    Hal_IrqState_t irq_state;
+    uint32_t       good;
+    uint32_t       inverted;
+    uint8_t        i;
+
+    if ((p_ctx == NULL) || (p_out == NULL))
+    {
+        return;
+    }
+
+    irq_state = Hal_Irq_EnterCritical();
+    for (i = 0U; i < 6U; i++)
+    {
+        p_out->sector_offset_hist[i] = p_ctx->diag_hist[i];
+    }
+    p_out->forced_steps     = p_ctx->diag_forced_steps;
+    p_out->zc_steps         = p_ctx->diag_zc_steps;
+    p_out->floating_rejects = p_ctx->diag_floating_rejects;
+    Hal_Irq_ExitCritical(irq_state);
+
+    /* Healthy: ZC decoded in the active sector (0) or one step behind (5) /
+     * ahead (1). Inverted comparators shift every decode by 3 sectors. */
+    good     = (uint32_t)p_out->sector_offset_hist[5] +
+               (uint32_t)p_out->sector_offset_hist[0] +
+               (uint32_t)p_out->sector_offset_hist[1];
+    inverted = (uint32_t)p_out->sector_offset_hist[2] +
+               (uint32_t)p_out->sector_offset_hist[3] +
+               (uint32_t)p_out->sector_offset_hist[4];
+
+    if ((good + inverted) < 12U)
+    {
+        p_out->polarity = CTN_POLARITY_UNKNOWN;
+    }
+    else if (good > (2U * inverted))
+    {
+        p_out->polarity = CTN_POLARITY_OK;
+    }
+    else if (inverted > (2U * good))
+    {
+        p_out->polarity = CTN_POLARITY_INVERTED;
+    }
+    else
+    {
+        p_out->polarity = CTN_POLARITY_UNCLEAR;
+    }
+}
+
+void Ctn_SetCurrentLimit(Ctn_t *p_ctx, int32_t limit_mA)
+{
+    Hal_IrqState_t irq_state;
+
+    if (p_ctx == NULL)
+    {
+        return;
+    }
+    if (limit_mA < 0)
+    {
+        limit_mA = 0;
+    }
+
+    irq_state = Hal_Irq_EnterCritical();
+    if (limit_mA == 0)
+    {
+        p_ctx->duty_out = p_ctx->duty;
+    }
+    else if (p_ctx->ilim_mA <= 0)
+    {
+        p_ctx->duty_out = 0U; /* Soft start from zero applied duty */
+    }
+    p_ctx->ilim_mA = limit_mA;
+    Hal_Irq_ExitCritical(irq_state);
 }
 
 void Ctn_IpdStartCapture(Ctn_t *p_ctx)
@@ -478,6 +714,162 @@ int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx)
     peak                  = p_ctx->ipd_peak_mA;
     Hal_Irq_ExitCritical(irq_state);
     return peak;
+}
+
+/**
+ * ZC-synchronized open-loop event handler (3-pin SW_XOR, called from ISR).
+ *
+ * In open loop the forced commutation itself changes the 3-bit code (the
+ * driven phases flip), which looks exactly like a valid ZC to a code-sequence
+ * check. A ZC is therefore accepted only when, after a blanking window
+ * proportional to the last step, the FULL 3-pin code decodes (code table) to
+ * the forced sector (offset 0) or to the next one along the commanded
+ * direction (offset +1, rotor leading the forced step). This implies that the
+ * floating-phase comparator sits at its post-crossing level:
+ *   forward: even sectors fall (expect 0), odd sectors rise (expect 1)
+ *   reverse: the opposite,
+ * and that the driven-phase comparators agree with the applied pattern.
+ * Inverted comparators decode 3 sectors off and are never accepted.
+ * Rejected events are rolled back in the HAL so that, in 16 kHz sampling mode,
+ * the level keeps being re-evaluated every PWM period until it is valid.
+ * Each accepted ZC schedules the next commutation on the countdown timer.
+ */
+static void Ctn_OnStartupZcEvent(Ctn_t *p_ctx,
+                                 Hal_Gpio_Edge_t edge,
+                                 uint32_t timestamp_ticks)
+{
+    uint8_t  code        = Ctn_ReadCompCode3Pin();
+    uint8_t  sector      = p_ctx->sector;
+    uint8_t  is_rev      = (p_ctx->direction == CTN_DIR_REVERSE) ? 1U : 0U;
+    uint32_t tick_hz     = Hal_Tmr_GetTickFreqHz();
+    uint32_t elapsed     = timestamp_ticks - p_ctx->last_comm_ticks;
+    uint32_t blank_ticks;
+    uint32_t min_blank;
+    uint32_t countdown_ticks;
+    uint8_t  is_new_code;
+    uint8_t  zc_sec;
+    uint8_t  offset;
+
+    if ((code == 0U) || (code >= 7U) || (sector >= 6U))
+    {
+        Hal_Gpio_RejectZcEdge();
+        return;
+    }
+
+    zc_sec = (is_rev != 0U) ? k_Ctn_CompToZcSectorRev[code]
+                            : k_Ctn_CompToZcSectorFwd[code];
+    if (zc_sec >= 6U)
+    {
+        Hal_Gpio_RejectZcEdge();
+        return;
+    }
+    /* Position of the decoded ZC relative to the forced sector, counted along
+     * the commanded direction (0 = this sector, 1 = rotor one step ahead). */
+    offset = (is_rev != 0U) ? (uint8_t)((sector + 6U - zc_sec) % 6U)
+                            : (uint8_t)((zc_sec + 6U - sector) % 6U);
+
+    /* 1. Blanking: commutation artifacts and demagnetization after each step. */
+    blank_ticks = Q15_MulU32(p_ctx->startup_ref_ticks, START_CFG_ZC_BLANK_FRAC_Q15);
+    min_blank   = (uint32_t)START_CFG_ZC_BLANK_MIN_US * (tick_hz / 1000000U);
+    if (blank_ticks < min_blank)
+    {
+        blank_ticks = min_blank;
+    }
+    if (elapsed < blank_ticks)
+    {
+        Hal_Gpio_RejectZcEdge();
+        return;
+    }
+
+    /* 2. Polarity diagnostic: where does the code-table decode place this ZC
+     *    relative to the forced sector? (each distinct code counted once). */
+    is_new_code = (code != p_ctx->diag_last_code) ? 1U : 0U;
+    if (is_new_code != 0U)
+    {
+        if (p_ctx->diag_hist[offset] < 0xFFFFU)
+        {
+            p_ctx->diag_hist[offset]++;
+        }
+        p_ctx->diag_last_code = code;
+    }
+
+    if (p_ctx->step_zc_pending != 0U)
+    {
+        return; /* ZC already accepted in this sector; commutation is armed */
+    }
+
+    /* 3. Position check: only offset 0 (ZC of the forced sector) or +1 (rotor
+     *    leading) is consistent with the rotor following the forced field.
+     *    Offset 5 is the pre-crossing state (rotor lagging, wait); offsets 2..4
+     *    are what inverted comparators produce. */
+    if (offset > 1U)
+    {
+        if ((is_new_code != 0U) && (p_ctx->diag_floating_rejects < 0xFFFFU))
+        {
+            p_ctx->diag_floating_rejects++;
+        }
+        Hal_Gpio_RejectZcEdge();
+        return;
+    }
+
+    /* 4. Valid ZC: measure the sector period if the previous step was also
+     *    ZC-driven, then schedule the commutation. */
+    if (p_ctx->last_zc_ticks != 0U)
+    {
+        uint32_t delta_ticks = timestamp_ticks - p_ctx->last_zc_ticks;
+        if (delta_ticks > 0U)
+        {
+            p_ctx->sector_period_ticks = delta_ticks;
+            p_ctx->startup_ref_ticks   = delta_ticks;
+            p_ctx->speed_rpm           = Ctn_ComputeRpmFromTicks(delta_ticks);
+        }
+        countdown_ticks = Q15_MulU32(p_ctx->sector_period_ticks, p_ctx->delay_frac_q15);
+    }
+    else
+    {
+        /* First ZC of a chain: no period yet, commutate early. */
+        countdown_ticks = Q15_MulU32(elapsed, START_CFG_FIRST_ZC_DELAY_FRAC_Q15);
+    }
+
+    if (Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ)
+    {
+        uint32_t half_pwm_ticks = tick_hz / 32000U;
+        countdown_ticks = (countdown_ticks > half_pwm_ticks)
+                        ? (countdown_ticks - half_pwm_ticks)
+                        : 0U;
+    }
+    if (offset != 0U)
+    {
+        countdown_ticks = 0U; /* rotor already leads the forced step: catch up now */
+    }
+
+    p_ctx->last_zc_ticks        = (timestamp_ticks != 0U) ? timestamp_ticks : 1U;
+    p_ctx->last_zc_us           = Hal_Tmr_GetUs();
+    p_ctx->zc_seen_flag         = 1U;
+    p_ctx->prev_comp_code       = code;
+    p_ctx->edge_locked          = 1U;
+    p_ctx->expected_edge        = (edge == HAL_GPIO_EDGE_RISING)
+                                ? HAL_GPIO_EDGE_FALLING
+                                : HAL_GPIO_EDGE_RISING;
+    p_ctx->last_countdown_ticks = countdown_ticks;
+    if (p_ctx->valid_zc_count < 0xFFFFU)
+    {
+        p_ctx->valid_zc_count++;
+    }
+
+    if (countdown_ticks == 0U)
+    {
+        if (p_ctx->diag_zc_steps < 0xFFFFU)
+        {
+            p_ctx->diag_zc_steps++;
+        }
+        Ctn_AdvanceSectorAndApply(p_ctx);
+    }
+    else
+    {
+        p_ctx->step_zc_pending = 1U;
+        Hal_Tmr_StartCommCountdownTicks(countdown_ticks);
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -517,11 +909,51 @@ void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
     {
         Hal_Tmr_StopCommCountdown();
         Hal_Pwm_AllOff();
-        p_ctx->closed_loop_en = 0U;
+        p_ctx->closed_loop_en  = 0U;
+        p_ctx->startup_sync_en = 0U;
+        p_ctx->ilim_mA         = 0; /* Limiter must never re-enable PWM after a trip */
         if (p_ctx->fault_cb != NULL)
         {
             p_ctx->fault_cb(MTR_FAULT_OVERCURRENT, p_ctx->p_fault_ctx);
         }
+        return;
+    }
+
+    /* 4. Cycle-by-cycle integral current limiter (Align / Open-Loop / Running).
+     *    The sample is taken at the centre of the high-side ON pulse, where the
+     *    single low-side shunt carries the full phase current. */
+    if (p_ctx->ilim_mA > 0)
+    {
+        Hal_IrqState_t irq_state = Hal_Irq_EnterCritical();
+        uint16_t       prev_out  = p_ctx->duty_out;
+        uint16_t       new_out   = prev_out;
+        uint8_t        sec       = p_ctx->sector;
+
+        if (abs_i_mA > p_ctx->ilim_mA)
+        {
+            new_out = (prev_out > MOTOR_CFG_ILIM_STEP_DOWN_PERMILLE)
+                    ? (uint16_t)(prev_out - MOTOR_CFG_ILIM_STEP_DOWN_PERMILLE)
+                    : 0U;
+        }
+        else if (prev_out < p_ctx->duty)
+        {
+            new_out = (uint16_t)(prev_out + MOTOR_CFG_ILIM_STEP_UP_PERMILLE);
+            if (new_out > p_ctx->duty)
+            {
+                new_out = p_ctx->duty;
+            }
+        }
+        else if (prev_out > p_ctx->duty)
+        {
+            new_out = p_ctx->duty;
+        }
+
+        if ((new_out != prev_out) && (p_ctx->ilim_mA > 0) && (sec < 6U))
+        {
+            p_ctx->duty_out = new_out;
+            Hal_Pwm_SetHalfBridge(k_Ctn_SectorTable[sec].hs, HAL_HB_PWM, new_out);
+        }
+        Hal_Irq_ExitCritical(irq_state);
     }
 }
 
@@ -542,6 +974,122 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
         return;
     }
 
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+    /* Exact bldc-legacy CtnCheckZeroCrossingTimeout() + CtnZeroCrossing():
+     * 16 kHz debounced XOR level check against expected = (sector & 1) FWD. */
+    {
+        uint8_t  xor_lvl      = (edge == HAL_GPIO_EDGE_RISING) ? 1U : 0U;
+        uint8_t  expected     = (p_ctx->direction == CTN_DIR_REVERSE)
+                              ? (uint8_t)(((p_ctx->sector & 1U) == 0U) ? 1U : 0U)
+                              : (uint8_t)(((p_ctx->sector & 1U) != 0U) ? 1U : 0U);
+        uint32_t ticks_per_us = Hal_Tmr_GetTickFreqHz() / 1000000U;
+        uint32_t elapsed      = timestamp_ticks - p_ctx->last_comm_ticks;
+
+        if (p_ctx->step_zc_pending != 0U)
+        {
+            return;
+        }
+
+        if (p_ctx->closed_loop_en == 0U)
+        {
+            /* MTR_STARTUP: 20% blanking of 5.33 ms (~1.066 ms), 800 us comm delay. */
+            uint32_t blank_ticks = ((uint32_t)START_CFG_DWELL_INIT_US / 5U) * ticks_per_us;
+            uint32_t delay_ticks = 800U * ticks_per_us;
+
+            if ((elapsed > blank_ticks) && (xor_lvl == expected))
+            {
+                p_ctx->step_zc_pending     = 1U;
+                p_ctx->zc_seen_flag        = 1U;
+                p_ctx->last_zc_ticks       = timestamp_ticks;
+                p_ctx->last_zc_us          = Hal_Tmr_GetUs();
+                p_ctx->sector_period_ticks = elapsed + delay_ticks;
+                p_ctx->speed_rpm           = Ctn_ComputeRpmFromTicks(p_ctx->sector_period_ticks);
+                if (p_ctx->valid_zc_count < 0xFFFFU)
+                {
+                    p_ctx->valid_zc_count++;
+                }
+                Hal_Tmr_StartCommCountdownTicks(delay_ticks);
+            }
+            return;
+        }
+        else
+        {
+            /* Exact bldc-legacy MTR_MOTOR_RUNNING (CtnMgr.c:621-728):
+             * - Uses p_ctx->delay_frac_q15 (30.0 deg phase advance = 0 delay
+             *   when the board's BEMF RC filters already introduce 30 deg lag)
+             * - Commutation-to-commutation phase time (elapsed + countdown)
+             * - 30% filter re-init threshold so rapid acceleration never lags */
+            uint32_t min_blank = 60U * ticks_per_us;
+            uint32_t max_blank = 300U * ticks_per_us;
+            uint32_t blank_t   = p_ctx->sector_period_ticks >> 2U;
+            if (blank_t < min_blank) { blank_t = min_blank; }
+            if (blank_t > max_blank) { blank_t = max_blank; }
+
+            if ((elapsed > blank_t) && (xor_lvl == expected))
+            {
+                uint32_t phase_t;
+                uint32_t diff_t;
+
+                p_ctx->zc_seen_flag  = 1U;
+                p_ctx->last_zc_us    = Hal_Tmr_GetUs();
+                p_ctx->last_zc_ticks = timestamp_ticks;
+                if (p_ctx->valid_zc_count < 0xFFFFU)
+                {
+                    p_ctx->valid_zc_count++;
+                }
+
+                countdown_ticks = Q15_MulU32(p_ctx->sector_period_ticks,
+                                             p_ctx->delay_frac_q15);
+                p_ctx->last_countdown_ticks = countdown_ticks;
+
+                /* Commutation-to-commutation period (elapsed + countdown). */
+                phase_t = elapsed + countdown_ticks;
+                if (phase_t > 0U)
+                {
+                    diff_t = (phase_t > p_ctx->sector_period_ticks)
+                           ? (phase_t - p_ctx->sector_period_ticks)
+                           : (p_ctx->sector_period_ticks - phase_t);
+                    if ((p_ctx->sector_period_ticks == 0U) ||
+                        ((diff_t * 100U) > (p_ctx->sector_period_ticks * 30U)))
+                    {
+                        /* bldc-legacy ctnRpmFilterReInitThreshold_u8 = 30% */
+                        p_ctx->sector_period_ticks = phase_t;
+                    }
+                    else
+                    {
+                        p_ctx->sector_period_ticks =
+                            ((p_ctx->sector_period_ticks * 3U) + phase_t) >> 2U;
+                    }
+                    p_ctx->speed_rpm = Ctn_ComputeRpmFromTicks(p_ctx->sector_period_ticks);
+                }
+
+                if (countdown_ticks == 0U)
+                {
+                    /* 30.0 deg phase advance: commutate immediately on ZC. */
+                    p_ctx->step_zc_pending = 0U;
+                    if (p_ctx->diag_zc_steps < 0xFFFFU) { p_ctx->diag_zc_steps++; }
+                    Ctn_AdvanceSectorAndApply(p_ctx);
+                    Hal_Tmr_StartCommCountdownTicks(6400U * ticks_per_us);
+                }
+                else
+                {
+                    p_ctx->step_zc_pending = 1U;
+                    Hal_Tmr_StartCommCountdownTicks(countdown_ticks);
+                }
+            }
+            return;
+        }
+    }
+#endif
+
+    /* 0. ZC-synchronized open-loop startup (3-pin SW_XOR) has its own path. */
+    if ((p_ctx->startup_sync_en != 0U) && (p_ctx->closed_loop_en == 0U) &&
+        (Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
+    {
+        Ctn_OnStartupZcEvent(p_ctx, edge, timestamp_ticks);
+        return;
+    }
+
     /* 1. Demagnetization blanking window after the previous commutation.
      *    In open-loop (closed_loop_en == 0), use the fixed minimum blanking
      *    window so a stale/slow initial period cannot mask fast ramp ZCs.
@@ -551,10 +1099,11 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
     if (p_ctx->last_comm_ticks != 0U)
     {
         uint32_t max_blank_ticks;
+        uint32_t ticks_per_us;
         tick_hz          = Hal_Tmr_GetTickFreqHz();
-        min_blank_ticks  = (uint32_t)(((uint64_t)MOTOR_CFG_ZC_BLANKING_MIN_US *
-                                       (uint64_t)tick_hz) / 1000000ULL);
-        max_blank_ticks  = (uint32_t)((300ULL * (uint64_t)tick_hz) / 1000000ULL);
+        ticks_per_us     = tick_hz / 1000000U;
+        min_blank_ticks  = (uint32_t)MOTOR_CFG_ZC_BLANKING_MIN_US * ticks_per_us;
+        max_blank_ticks  = 300U * ticks_per_us;
         if (p_ctx->closed_loop_en != 0U)
         {
             frac_blank_ticks = Q15_MulU32(p_ctx->sector_period_ticks,
@@ -747,10 +1296,66 @@ void Ctn_OnCommTimerIsr(void *p_user_ctx)
 {
     Ctn_t *p_ctx = (Ctn_t *)p_user_ctx;
 
-    if ((p_ctx == NULL) || (p_ctx->closed_loop_en == 0U))
+    if (p_ctx == NULL)
     {
         return;
     }
 
-    Ctn_AdvanceSectorAndApply(p_ctx);
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+    {
+        uint32_t ticks_per_us = Hal_Tmr_GetTickFreqHz() / 1000000U;
+        if (p_ctx->closed_loop_en != 0U)
+        {
+            if (p_ctx->step_zc_pending == 0U)
+            {
+                if (p_ctx->diag_forced_steps < 0xFFFFU) { p_ctx->diag_forced_steps++; }
+            }
+            else
+            {
+                if (p_ctx->diag_zc_steps < 0xFFFFU) { p_ctx->diag_zc_steps++; }
+            }
+            p_ctx->step_zc_pending = 0U;
+            Ctn_AdvanceSectorAndApply(p_ctx);
+            /* Reload bldc-legacy commutation timeout (4000 ticks * 1.6 us = 6.4 ms). */
+            Hal_Tmr_StartCommCountdownTicks(6400U * ticks_per_us);
+        }
+        else if (p_ctx->startup_sync_en != 0U)
+        {
+            if (p_ctx->step_zc_pending == 0U)
+            {
+                /* Missed ZC during open-loop step: reset consecutive counter. */
+                p_ctx->valid_zc_count = 0U;
+                if (p_ctx->diag_forced_steps < 0xFFFFU) { p_ctx->diag_forced_steps++; }
+            }
+            else
+            {
+                if (p_ctx->diag_zc_steps < 0xFFFFU) { p_ctx->diag_zc_steps++; }
+            }
+            p_ctx->step_zc_pending = 0U;
+            Ctn_AdvanceSectorAndApply(p_ctx);
+            /* Reload bldc-legacy fixed startup commutation period (5.33 ms). */
+            Hal_Tmr_StartCommCountdownTicks((uint32_t)START_CFG_DWELL_INIT_US * ticks_per_us);
+        }
+        return;
+    }
+#endif
+
+    if (p_ctx->closed_loop_en != 0U)
+    {
+        Ctn_AdvanceSectorAndApply(p_ctx);
+    }
+    else if ((p_ctx->startup_sync_en != 0U) && (p_ctx->step_zc_pending != 0U))
+    {
+        /* ZC-scheduled open-loop commutation. */
+        p_ctx->step_zc_pending = 0U;
+        if (p_ctx->diag_zc_steps < 0xFFFFU)
+        {
+            p_ctx->diag_zc_steps++;
+        }
+        Ctn_AdvanceSectorAndApply(p_ctx);
+    }
+    else
+    {
+        /* Stale expiry after mode change: ignore. */
+    }
 }

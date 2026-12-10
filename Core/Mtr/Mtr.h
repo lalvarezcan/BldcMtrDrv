@@ -87,6 +87,9 @@ uint16_t    Mtr_GetFaultFlags(const Mtr_t *p_ctx);
 uint16_t    Mtr_GetCommandDuty(const Mtr_t *p_ctx);
 void        Mtr_GetMeasurements(const Mtr_t *p_ctx, Ctn_Measurements_t *p_out);
 
+/** Open-loop startup diagnostics of the last start (comparator polarity check). */
+void        Mtr_GetStartupDiag(const Mtr_t *p_ctx, Ctn_StartupDiag_t *p_out);
+
 /** Request immediate transition to FAULT state with given generic fault mask. */
 void Mtr_RequestFault(Mtr_t *p_ctx, uint16_t fault_flags);
 

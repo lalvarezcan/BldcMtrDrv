@@ -513,14 +513,24 @@ static void test_sw_xor_3pin_mode_identical_behavior(void)
     DriveIpdSequence(&mtr, ipd_raws);
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_OPEN_LOOP);
 
-    /* Drive only raw 3-phase comparator pins -> HAL SW XOR locks ZCs -> RUNNING */
-    for (i = 0U; i < 12U && Mtr_GetState(&mtr) != MTR_STATE_RUNNING; i++)
+    /* Drive only raw 3-phase comparator pins like a rotor in sync with the
+     * ZC-synchronized open loop: k_comp[s] is the post-ZC code of sector s.
+     * Each ZC schedules the commutation, which then advances the sector. */
+    for (i = 0U; i < 24U && Mtr_GetState(&mtr) != MTR_STATE_RUNNING; i++)
     {
-        uint8_t idx = (uint8_t)(i % 6U);
-        HostSim_AdvanceTimeUs(2000U);
+        uint8_t idx = mtr.ctn.sector;
+        uint8_t pre = (uint8_t)((idx + 5U) % 6U);
+        /* Right after commutation a synced rotor still shows the previous
+         * sector's post-ZC code (inside the blanking window -> ignored). */
+        HostSim_SetBemfComparators(k_comp[pre][0], k_comp[pre][1], k_comp[pre][2]);
+        HostSim_TriggerPwm16kHzIsr();
+        HostSim_AdvanceTimeUs(2000U); /* past the open-loop blanking window */
         HostSim_SetBemfComparators(k_comp[idx][0], k_comp[idx][1], k_comp[idx][2]);
+        HostSim_TriggerPwm16kHzIsr();  /* sample pins when in 16 kHz mode */
         ASSERT_TRUE(Hal_Gpio_Read(HAL_PIN_BEMF_XOR) ==
                     (uint8_t)(k_comp[idx][0] ^ k_comp[idx][1] ^ k_comp[idx][2]));
+        HostSim_AdvanceTimeUs(2000U); /* ZC-scheduled countdown expires */
+        ASSERT_TRUE(mtr.ctn.sector == (uint8_t)((idx + 1U) % 6U));
         Mtr_Step(&mtr);
     }
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_RUNNING);
@@ -533,10 +543,11 @@ static void test_sw_xor_3pin_mode_identical_behavior(void)
     /* Feed next 3-pin comparator transition -> triggers SW XOR edge -> arms countdown */
     HostSim_AdvanceTimeUs(2000U);
     {
-        uint8_t next_idx = (uint8_t)(i % 6U);
+        uint8_t next_idx = mtr.ctn.sector;
         HostSim_SetBemfComparators(k_comp[next_idx][0],
                                    k_comp[next_idx][1],
                                    k_comp[next_idx][2]);
+        HostSim_TriggerPwm16kHzIsr();
     }
     Mtr_GetMeasurements(&mtr, &meas);
     expected_ticks = Q15_MulU32(meas.sector_period_ticks,
@@ -1058,6 +1069,116 @@ static void test_pwm_16khz_bemf_sampling_mode(void)
     }
 }
 
+/* --------------------------------------------------------------------------
+ * 13. RA4M1 board configuration (SW_XOR 3-pin + 16 kHz PWM sampling) with a
+ *     terminal-voltage comparator model: driven phases read their applied
+ *     level, so every forced commutation changes the code like on the real
+ *     shield. Checks the ZC-synchronized startup, the current limiter and the
+ *     comparator polarity diagnostic (normal vs. inverted comparators).
+ * -------------------------------------------------------------------------- */
+static uint8_t Test_RunRa4m1Startup(uint8_t comp_inverted,
+                                    uint32_t run_ms,
+                                    Ctn_StartupDiag_t *p_diag,
+                                    double *p_peak_A,
+                                    uint8_t *p_saw_timeout,
+                                    double *p_rpm)
+{
+    Mtr_t               mtr;
+    GateDrv_If_t        gatedrv;
+    Sense_Cal_t         cal;
+    MotorPlant_t        plant;
+    MotorPlant_Params_t params;
+    uint32_t            q;
+    uint8_t             saw_running = 0U;
+
+    HostSim_Reset();
+    HostSim_SetPlantCompTerminalModel(1U);
+    HostSim_SetPlantCompInverted(comp_inverted);
+    if (Bsp_Init(&gatedrv, &cal) != HAL_OK) { return 0xFFU; }
+    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+    if (Mtr_Init(&mtr, &gatedrv, &cal) != HAL_OK) { return 0xFFU; }
+    MotorPlant_GetDefaultParams(&params);
+    params.vbus_V               = 18.0;
+    params.comp_phase_shift_deg = 15.0;
+    MotorPlant_Init(&plant, &params, 100.0);
+    Mtr_SetPhaseAdvanceDegX10(&mtr, 150U);
+    HostSim_StepPlantClosedLoop(&plant, &cal, 0U, 250U, 5U);
+
+    *p_peak_A      = 0.0;
+    *p_saw_timeout = 0U;
+    Mtr_SetCommand(&mtr, 250U, CTN_DIR_FORWARD);
+    for (q = 0U; q < (run_ms * 4U); q++) /* 250 us control tick */
+    {
+        Mtr_State_t st = Mtr_GetState(&mtr);
+        uint8_t stage_en = (st != MTR_STATE_STANDSTILL &&
+                            st != MTR_STATE_STALL &&
+                            st != MTR_STATE_FAULT) ? 1U : 0U;
+        Mtr_Step(&mtr);
+        HostSim_StepPlantClosedLoop(&plant, &cal, stage_en, 250U, 5U);
+        st = Mtr_GetState(&mtr);
+        if (st == MTR_STATE_RUNNING) { saw_running = 1U; }
+        if ((st == MTR_STATE_ALIGN) || (st == MTR_STATE_OPEN_LOOP))
+        {
+            double i_abs = (plant.i_shunt_A < 0.0) ? -plant.i_shunt_A : plant.i_shunt_A;
+            if (i_abs > *p_peak_A) { *p_peak_A = i_abs; }
+            /* Snapshot the diagnostic while the startup attempt is live. */
+            Mtr_GetStartupDiag(&mtr, p_diag);
+        }
+        if ((Mtr_GetFaultFlags(&mtr) & MTR_FAULT_START_TIMEOUT) != 0U)
+        {
+            *p_saw_timeout = 1U;
+        }
+    }
+    *p_rpm = plant.speed_rpm;
+    return (uint8_t)((saw_running != 0U) &&
+                     (Mtr_GetState(&mtr) == MTR_STATE_RUNNING));
+}
+
+static void test_ra4m1_zc_sync_startup_and_polarity_diag(void)
+{
+    Ctn_StartupDiag_t diag;
+    double            peak_A;
+    double            rpm;
+    uint8_t           timeout;
+    uint8_t           running;
+
+    /* (a) Normal comparator polarity: ZC-driven startup reaches RUNNING. */
+    memset(&diag, 0, sizeof(diag));
+    running = Test_RunRa4m1Startup(0U, 1500U, &diag, &peak_A, &timeout, &rpm);
+    printf("    [RA4M1 SIL] normal polarity: running=%u rpm=%.0f peak=%.2f A "
+           "forced=%u zc=%u rej=%u hist=[%u %u %u %u %u %u] verdict=%d\n",
+           (unsigned)running, rpm, peak_A,
+           (unsigned)diag.forced_steps, (unsigned)diag.zc_steps,
+           (unsigned)diag.floating_rejects,
+           (unsigned)diag.sector_offset_hist[0], (unsigned)diag.sector_offset_hist[1],
+           (unsigned)diag.sector_offset_hist[2], (unsigned)diag.sector_offset_hist[3],
+           (unsigned)diag.sector_offset_hist[4], (unsigned)diag.sector_offset_hist[5],
+           (int)diag.polarity);
+    ASSERT_TRUE(running == 1U);
+    ASSERT_TRUE(timeout == 0U);
+    ASSERT_TRUE(diag.zc_steps > 0U);
+    ASSERT_TRUE(diag.polarity != CTN_POLARITY_INVERTED);
+    ASSERT_TRUE(peak_A < ((double)MOTOR_CFG_OC_THRESH_MA / 1000.0));
+
+    /* (b) Inverted comparators: decoded ZCs land 3 sectors off, are never
+     *     accepted, the start times out and the diagnostic flags INVERTED. */
+    memset(&diag, 0, sizeof(diag));
+    running = Test_RunRa4m1Startup(1U, 3000U, &diag, &peak_A, &timeout, &rpm);
+    printf("    [RA4M1 SIL] inverted comparators: running=%u timeout=%u peak=%.2f A "
+           "forced=%u zc=%u rej=%u hist=[%u %u %u %u %u %u] verdict=%d\n",
+           (unsigned)running, (unsigned)timeout, peak_A,
+           (unsigned)diag.forced_steps, (unsigned)diag.zc_steps,
+           (unsigned)diag.floating_rejects,
+           (unsigned)diag.sector_offset_hist[0], (unsigned)diag.sector_offset_hist[1],
+           (unsigned)diag.sector_offset_hist[2], (unsigned)diag.sector_offset_hist[3],
+           (unsigned)diag.sector_offset_hist[4], (unsigned)diag.sector_offset_hist[5],
+           (int)diag.polarity);
+    ASSERT_TRUE(running == 0U);
+    ASSERT_TRUE(timeout == 1U);
+    ASSERT_TRUE(diag.polarity == CTN_POLARITY_INVERTED);
+}
+
 int main(void)
 {
     printf("Running BldcMtrDrv sensorless Q15 + 6-MOSFET SIL test suite...\n");
@@ -1073,6 +1194,7 @@ int main(void)
     RUN_TEST(test_closed_loop_sil_maxon_eci40);
     RUN_TEST(test_closed_loop_sil_reverse_and_reversal);
     RUN_TEST(test_pwm_16khz_bemf_sampling_mode);
+    RUN_TEST(test_ra4m1_zc_sync_startup_and_polarity_diag);
     printf("ALL %d SENSORLESS & SIL TEST SUITES PASSED!\n", g_tests_run);
     return 0;
 }

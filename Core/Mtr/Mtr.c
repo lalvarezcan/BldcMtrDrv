@@ -37,6 +37,7 @@ static void Mtr_OnGpioFaultIsr(void *p_user_ctx)
 
 static void Mtr_DisablePowerStage(Mtr_t *p_ctx)
 {
+    Ctn_SetCurrentLimit(&p_ctx->ctn, 0);
     Ctn_SetClosedLoop(&p_ctx->ctn, 0U);
     Ctn_SetZcMonitoring(&p_ctx->ctn, 0U);
     Hal_Tmr_StopCommCountdown();
@@ -56,6 +57,7 @@ static void Mtr_EnterStandstill(Mtr_t *p_ctx)
     p_ctx->state              = MTR_STATE_STANDSTILL;
 }
 
+#if (START_CFG_SKIP_IPD == 0U)
 static void Mtr_EnterInductanceSense(Mtr_t *p_ctx, Ctn_Direction_t dir)
 {
     if ((p_ctx->gatedrv.p_ops != NULL) &&
@@ -68,14 +70,23 @@ static void Mtr_EnterInductanceSense(Mtr_t *p_ctx, Ctn_Direction_t dir)
     Ctn_SetDirection(&p_ctx->ctn, dir);
     Ctn_SetClosedLoop(&p_ctx->ctn, 0U);
     Ctn_SetZcMonitoring(&p_ctx->ctn, 0U);
+    Ctn_SetCurrentLimit(&p_ctx->ctn, 0); /* IPD needs exact pulse duty */
     (void)Ipd_Init(&p_ctx->ipd, &p_ctx->ctn);
     p_ctx->state = MTR_STATE_INDUCTANCE_SENSE;
 }
+#endif
 
 static void Mtr_EnterAlign(Mtr_t *p_ctx)
 {
+    if ((p_ctx->gatedrv.p_ops != NULL) &&
+        (p_ctx->gatedrv.p_ops->set_stage_enable != NULL))
+    {
+        (void)p_ctx->gatedrv.p_ops->set_stage_enable(p_ctx->gatedrv.p_ctx, 1U);
+    }
+
     Ctn_SetClosedLoop(&p_ctx->ctn, 0U);
     Ctn_SetZcMonitoring(&p_ctx->ctn, 0U);
+    Ctn_SetCurrentLimit(&p_ctx->ctn, ALIGN_CFG_CURRENT_LIMIT_MA);
     (void)Align_Init(&p_ctx->align,
                      &p_ctx->ctn,
                      p_ctx->align_mode,
@@ -87,6 +98,7 @@ static void Mtr_EnterOpenLoop(Mtr_t *p_ctx, uint8_t initial_sector)
 {
     Ctn_SetDirection(&p_ctx->ctn, p_ctx->active_dir);
     Ctn_SetClosedLoop(&p_ctx->ctn, 0U);
+    Ctn_SetCurrentLimit(&p_ctx->ctn, START_CFG_CURRENT_LIMIT_MA);
     (void)Strt_Init(&p_ctx->strt, &p_ctx->ctn, initial_sector, p_ctx->active_dir);
     p_ctx->open_loop_start_us = Hal_Tmr_GetUs();
     p_ctx->state              = MTR_STATE_OPEN_LOOP;
@@ -95,6 +107,7 @@ static void Mtr_EnterOpenLoop(Mtr_t *p_ctx, uint8_t initial_sector)
 static void Mtr_EnterRunning(Mtr_t *p_ctx, uint16_t initial_duty)
 {
     Ctn_SetDirection(&p_ctx->ctn, p_ctx->active_dir);
+    Ctn_SetCurrentLimit(&p_ctx->ctn, MOTOR_CFG_RUN_CURRENT_LIMIT_MA);
     Ctn_SetDuty(&p_ctx->ctn, initial_duty);
     Ctn_SetZcMonitoring(&p_ctx->ctn, 1U);
     Ctn_SetClosedLoop(&p_ctx->ctn, 1U);
@@ -191,12 +204,9 @@ Hal_Status_t Mtr_Init(Mtr_t *p_ctx,
         return st;
     }
 
-    /* Register all event-driven callbacks into HAL (dependency inversion). */
-    Hal_Adc_RegisterEocCb(Ctn_OnAdcCompleteIsr, &p_ctx->ctn);
-    Hal_Gpio_RegisterZcCb(HAL_PIN_BEMF_XOR, Ctn_OnBemfZcIsr, &p_ctx->ctn);
-    Hal_Tmr_RegisterCommCb(Ctn_OnCommTimerIsr, &p_ctx->ctn);
-    Hal_Gpio_RegisterFaultCb(HAL_PIN_GATEDRV_FAULT, Mtr_OnGpioFaultIsr, p_ctx);
-
+    /* Initialize gate driver / SBC FIRST (configures CSA direction & bias)
+     * before arming the 16 kHz ADC overcurrent callback so POR CSA bias
+     * (e.g. VCC1/2 = 2.5 V before switching to VCC1/5 = 1.0 V) cannot false-trip. */
     if (p_ctx->gatedrv.p_ops->init != NULL)
     {
         st = p_ctx->gatedrv.p_ops->init(p_ctx->gatedrv.p_ctx);
@@ -207,6 +217,16 @@ Hal_Status_t Mtr_Init(Mtr_t *p_ctx,
             return st;
         }
     }
+
+    /* Allow CSA output filter capacitor to settle to configured bias (~200 us). */
+    Hal_Tmr_DelayNs(200000U);
+    p_ctx->isr_fault_pending = MTR_FAULT_NONE;
+
+    /* Register all event-driven callbacks into HAL (dependency inversion). */
+    Hal_Adc_RegisterEocCb(Ctn_OnAdcCompleteIsr, &p_ctx->ctn);
+    Hal_Gpio_RegisterZcCb(HAL_PIN_BEMF_XOR, Ctn_OnBemfZcIsr, &p_ctx->ctn);
+    Hal_Tmr_RegisterCommCb(Ctn_OnCommTimerIsr, &p_ctx->ctn);
+    Hal_Gpio_RegisterFaultCb(HAL_PIN_GATEDRV_FAULT, Mtr_OnGpioFaultIsr, p_ctx);
 
     Hal_Gpio_EnableFaultIrq(HAL_PIN_GATEDRV_FAULT);
     Mtr_EnterStandstill(p_ctx);
@@ -248,7 +268,22 @@ void Mtr_Step(Mtr_t *p_ctx)
         case MTR_STATE_STANDSTILL: /* State 0 */
             if (cmd_duty >= MOTOR_CFG_MIN_RUN_DUTY)
             {
+#if (START_CFG_SKIP_IPD != 0U)
+                p_ctx->active_dir = cmd_dir;
+                Ctn_SetDirection(&p_ctx->ctn, cmd_dir);
+#if (START_CFG_SKIP_ALIGN != 0U)
+                if ((p_ctx->gatedrv.p_ops != NULL) &&
+                    (p_ctx->gatedrv.p_ops->set_stage_enable != NULL))
+                {
+                    (void)p_ctx->gatedrv.p_ops->set_stage_enable(p_ctx->gatedrv.p_ctx, 1U);
+                }
+                Mtr_EnterOpenLoop(p_ctx, ALIGN_CFG_FIXED_SECTOR);
+#else
+                Mtr_EnterAlign(p_ctx);
+#endif
+#else
                 Mtr_EnterInductanceSense(p_ctx, cmd_dir);
+#endif
             }
             break;
 
@@ -337,7 +372,8 @@ void Mtr_Step(Mtr_t *p_ctx)
              * because meas.speed_rpm only refreshes on ZC edges. */
             if ((cmd_duty < MOTOR_CFG_STALL_RESET_DUTY) || (cmd_dir != p_ctx->active_dir))
             {
-                uint32_t coast_since_zc_us = Hal_Tmr_GetUs() - Ctn_GetLastZcUs(&p_ctx->ctn);
+                uint32_t last_zc_us = Ctn_GetLastZcUs(&p_ctx->ctn);
+                uint32_t coast_since_zc_us = Hal_Tmr_GetUs() - last_zc_us;
                 if ((meas.speed_rpm <= MOTOR_CFG_COAST_STOP_RPM) ||
                     (coast_since_zc_us >= 40000UL))
                 {
@@ -354,21 +390,25 @@ void Mtr_Step(Mtr_t *p_ctx)
             Ctn_SetDuty(&p_ctx->ctn, cmd_duty);
 
             /* Zero-crossing stall watchdog counter:
-             * If no valid ZC is observed before stall counter/timeout expires -> STALL (5). */
-            now_us = Hal_Tmr_GetUs();
+             * If no valid ZC is observed before stall counter/timeout expires -> STALL (5).
+             * Read last_zc_us BEFORE now_us so a ZC ISR firing in between cannot
+             * make last_zc_us > now_us and cause unsigned underflow. */
             if (Ctn_ConsumeZcSeen(&p_ctx->ctn) != 0U)
             {
                 p_ctx->stall_miss_counter  = 0U;
-                p_ctx->stall_last_check_us = now_us;
+                p_ctx->stall_last_check_us = Hal_Tmr_GetUs();
             }
             else
             {
-                uint32_t since_zc_us = now_us - Ctn_GetLastZcUs(&p_ctx->ctn);
+                uint32_t last_zc_us  = Ctn_GetLastZcUs(&p_ctx->ctn);
+                uint32_t since_zc_us;
                 uint32_t tick_hz     = Hal_Tmr_GetTickFreqHz();
                 uint32_t exp_sec_us  = (tick_hz > 0U && meas.sector_period_ticks > 0U)
                                      ? (uint32_t)(((uint64_t)meas.sector_period_ticks * 1000000ULL) /
                                                   (uint64_t)tick_hz)
                                      : 5000U;
+                now_us      = Hal_Tmr_GetUs();
+                since_zc_us = now_us - last_zc_us;
                 if (exp_sec_us < 1000U)
                 {
                     exp_sec_us = 1000U;
@@ -522,6 +562,15 @@ void Mtr_GetMeasurements(const Mtr_t *p_ctx, Ctn_Measurements_t *p_out)
     Ctn_GetMeasurements(&p_ctx->ctn, p_out);
 }
 
+void Mtr_GetStartupDiag(const Mtr_t *p_ctx, Ctn_StartupDiag_t *p_out)
+{
+    if ((p_ctx == NULL) || (p_out == NULL))
+    {
+        return;
+    }
+    Ctn_GetStartupDiag(&p_ctx->ctn, p_out);
+}
+
 void Mtr_RequestFault(Mtr_t *p_ctx, uint16_t fault_flags)
 {
     if (p_ctx == NULL)
@@ -539,7 +588,9 @@ void Mtr_NotifyExternalFault(Mtr_t *p_ctx)
 
     if (p_ctx != NULL)
     {
-        p_ctx->ctn.closed_loop_en = 0U;
+        p_ctx->ctn.closed_loop_en  = 0U;
+        p_ctx->ctn.startup_sync_en = 0U;
+        p_ctx->ctn.ilim_mA         = 0;
         p_ctx->isr_fault_pending  = (uint16_t)(p_ctx->isr_fault_pending | MTR_FAULT_GATEDRV_HW);
     }
 }

@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* ISR prototypes */
-void gpt1_pwm_underflow_isr(void);
+void gpt1_pwm_crest_isr(void);
 void gpt5_blanking_overflow_isr(void);
 void gpt0_comm_compare_a_isr(void);
 void adc_scan_end_isr(void);
@@ -32,8 +32,8 @@ void sci_uart_tei_isr(void);
 void sci_uart_eri_isr(void);
 
 /* Vector table slot allocations (IELSR0..IELSR12) */
-#define VECTOR_NUMBER_GPT1_COUNTER_UNDERFLOW  ((IRQn_Type) 0)
-#define GPT1_COUNTER_UNDERFLOW_IRQn           ((IRQn_Type) 0)
+#define VECTOR_NUMBER_GPT1_COUNTER_OVERFLOW   ((IRQn_Type) 0)
+#define GPT1_COUNTER_OVERFLOW_IRQn            ((IRQn_Type) 0)
 
 #define VECTOR_NUMBER_GPT5_COUNTER_OVERFLOW   ((IRQn_Type) 1)
 #define GPT5_COUNTER_OVERFLOW_IRQn            ((IRQn_Type) 1)

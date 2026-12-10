@@ -5,6 +5,41 @@ Records architecture-relevant deltas detected in the source tree and reflected i
 
 ---
 
+## Rev 2026-12-10 — Cycle-by-Cycle Current Limiter, ZC-Sync Startup, Polarity Self-Check & e2 studio Bring-Up
+
+Baseline: architecture set dated 2026-12-08. Verified with `build/bldcmtrdrv_tests.exe`: **13/13 SIL suites PASS**.
+
+### 1. Core Control & Startup (`Core/Ctn`, `Core/Strt`, `Core/Mtr`, `Cfg/`)
+
+- **16 kHz Cycle-by-Cycle Integral Current Limiter (`Ctn_SetCurrentLimit()`)**: evaluated on every ADC EOC ISR (`STEP_DOWN = 8` permille/sample above limit; `STEP_UP = 1` permille/sample = 1.6 %/ms slew below limit) with per-state limits (`ALIGN_CFG_CURRENT_LIMIT_MA`, `START_CFG_CURRENT_LIMIT_MA`, `MOTOR_CFG_RUN_CURRENT_LIMIT_MA`).
+- **ZC-Synchronized Open-Loop Startup (`START_CFG_ZC_SYNC_OPEN_LOOP`)**: `Ctn_StartupBegin()` and `Ctn_StartupForceStepIfDue()` let the rotor drive commutation from the first valid floating-phase ZC in 3-pin `SW_XOR` mode, using dwell timeout only as fallback (with Q15 proportional blanking `START_CFG_ZC_BLANK_FRAC_Q15` and optional `CTN_CFG_LEGACY_XOR_LEVEL_MODE` debounced XOR-level ZC mode).
+- **Startup Diagnostics & Comparator Polarity Self-Check (`Ctn_StartupDiag_t`, `Ctn_GetStartupDiag()`, `Mtr_GetStartupDiag()`)**: 6-bin `sector_offset_hist[6]`, `forced_steps`, `zc_steps`, `floating_rejects`, and automatic `Ctn_PolarityVerdict_t` (`UNKNOWN`, `OK`, `INVERTED`, `UNCLEAR`).
+- **Compile-time startup overrides (`Cfg/Start_Cfg.h`, `CMakeLists.txt`)**: optional `START_CFG_SKIP_IPD` and `START_CFG_SKIP_ALIGN` flags and RA4M1/RH850 per-target tuning overrides.
+
+### 2. Application Adapter & RA4M1 Hardware Bring-Up (`App/BldcMtrDrv_Autosar.c`, `Ports/ra4m1_fsp/Ra4m1_Main.c`)
+
+- Added **`R_BldcMtrDrv_FastStep()`** scheduled every **50 µs** in `Ra4m1_Main.c` for accurate 150 µs IPD pulses and open-loop dwell stepping (alongside 1 ms `R_BldcMtrDrv_Cyclic_1ms()` and 10 ms `R_BldcMtrDrv_Cyclic()`).
+- Added e2 studio live-watch globals (`g_cmd_*`, `g_mon_*`, `g_mon_diag_*`), automatic `FAULT` recovery when duty returns `< 20`, direct TLE9563 silicon SPI register readbacks (`g_dbg_hw_*`), bare-metal `newlib-nano` syscall stubs (`_close`, `_lseek`, `_read`, `_write`), and a 2 Hz TX LED heartbeat.
+- Verified end-to-end closed-loop `RUNNING (4)` operation on Arduino UNO R4 Minima + TLE9563-3QX hardware:
+  - Corrected `PWM2` (`D4/P103/GPT2A`) and `PWM6` (`D0/P301/GPT4B`) pinout and RA4M1 `GTCCRE` single-buffer register index (`GTCCR[3] @ 0x58`).
+  - Matched `bldc-legacy` TLE9563-3QX blocking initialization (`CSA_gain_40vv`, `VDS_filtTime_6us`, `400 mV`, `150 mA` gate drive, static CRC `0xA5`/`0x5A`, `HBMODE = 0x0BBB` active / `0x0222` passive-off).
+  - Enabled `CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U` with `START_CFG_SKIP_ALIGN=1U`, `5333 µs` open-loop step / `800 µs` ZC delay / 4-ZC handoff, `30.0°` phase advance (`MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10=300U`), 30% period filter re-init, and ISR-safe monotonic stall watchdog (`Mtr.c` + 64-bit `Hal_Tmr_GetUs()`).
+- Added Renesas e2 studio project metadata (`.project`, `.cproject`, `.settings/`).
+
+### 3. Tests (`Tests/test_bldcmtrdrv.c`)
+
+- Added suite #13 `test_ra4m1_zc_sync_startup_and_polarity_diag` verifying normal-polarity ZC-sync startup (`2449 rpm`, peak `3.94 A`) and inverted-comparator polarity verdict (`CTN_POLARITY_INVERTED`).
+
+### Diagram updates
+
+| File | Change |
+|------|--------|
+| `static_architecture.*` | Updated `AppSwc` (`FastStep 50µs`, e2 studio live-watch), `CfgMtr`/`CfgStrt` (I-limiter, ZC-sync, optional skip), `CoreMtr`/`CoreStrt`/`CoreCtn` (integral I-limiter, ZC-sync startup, polarity self-check, legacy XOR opt), and `PortSim` (13 SIL suites). |
+| `dynamic_architecture.*` | Updated Phase 2 (ZC-sync vs blind open-loop + 6-bin polarity self-check), Phase 3 (16 kHz integral current limiter in ADC EOC), and Phase 4 (50 µs `FastStep` + 1 ms `Cyclic_1ms` + App FAULT auto-recovery). |
+| `portability_map.*` | Updated `Tests/test_bldcmtrdrv.c` to 13 automated SIL suites. |
+
+---
+
 ## Rev 2026-12-08 — Standalone Bare-Metal RA4M1 Hardware Target (UNO R4 Minima + TLE9563 Shield)
 
 Baseline: architecture set dated 2026-12-07. Zero changes to `Core/`, `Interfaces/`, `Cfg/`, or `Drivers/GateDrv/` (proving full hardware decoupling).

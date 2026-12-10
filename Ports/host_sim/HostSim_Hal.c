@@ -31,6 +31,8 @@ typedef struct
     uint32_t             pwm_16khz_isr_cnt;
     uint32_t             plant_pwm_accum_ticks;
     uint8_t              plant_prev_xor;
+    uint8_t              plant_comp_inverted;   /**< Test knob: invert all 3 comparators  */
+    uint8_t              plant_comp_terminal;   /**< Test knob: driven phases read driven */
 
     uint8_t            pin_in[HAL_PIN_COUNT];
     uint8_t            pin_out[HAL_PIN_COUNT];
@@ -328,9 +330,39 @@ void HostSim_StepPlantClosedLoop(MotorPlant_t *p_plant,
         {
             if (g_sim.bemf_mode == HAL_BEMF_MODE_SW_XOR_3PIN)
             {
-                HostSim_SetBemfComparators(p_plant->comp_out[0],
-                                           p_plant->comp_out[1],
-                                           p_plant->comp_out[2]);
+                uint8_t comp[3];
+                uint8_t ph;
+                for (ph = 0U; ph < 3U; ph++)
+                {
+                    comp[ph] = p_plant->comp_out[ph];
+                    /* Real shield sampled at the high-side ON centre: a driven
+                     * phase terminal reads as driven, not as its BEMF sign. */
+                    if (g_sim.plant_comp_terminal != 0U)
+                    {
+                        if ((g_sim.hb_mode[ph] == HAL_HB_PWM) && (g_sim.pwm_duty[ph] > 0U))
+                        {
+                            comp[ph] = 1U;
+                        }
+                        else if ((g_sim.hb_mode[ph] == HAL_HB_LOW) ||
+                                 (g_sim.hb_mode[ph] == HAL_HB_PWM))
+                        {
+                            comp[ph] = 0U;
+                        }
+                        else if (g_sim.hb_mode[ph] == HAL_HB_HIGH)
+                        {
+                            comp[ph] = 1U;
+                        }
+                        else
+                        {
+                            /* Floating phase: BEMF sign vs. virtual neutral. */
+                        }
+                    }
+                    if (g_sim.plant_comp_inverted != 0U)
+                    {
+                        comp[ph] ^= 1U;
+                    }
+                }
+                HostSim_SetBemfComparators(comp[0], comp[1], comp[2]);
             }
             else if (p_plant->comp_xor != g_sim.plant_prev_xor)
             {
@@ -357,6 +389,16 @@ void HostSim_StepPlantClosedLoop(MotorPlant_t *p_plant,
 
         elapsed += dt_us;
     }
+}
+
+void HostSim_SetPlantCompInverted(uint8_t inverted)
+{
+    g_sim.plant_comp_inverted = (inverted != 0U) ? 1U : 0U;
+}
+
+void HostSim_SetPlantCompTerminalModel(uint8_t enabled)
+{
+    g_sim.plant_comp_terminal = (enabled != 0U) ? 1U : 0U;
 }
 
 uint32_t HostSim_GetLastCountdownTicks(void)

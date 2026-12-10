@@ -64,13 +64,18 @@ sequenceDiagram
             Note over Mtr: Transition 2 (ALIGN) → 3 (OPEN_LOOP)
         end
 
-        Mtr->>Strt: Strt_Init(initial_sector, dir) → Ctn_ResetZcTracker() + Enable ZC IRQ
-        loop Open-Loop Acceleration Ramp (State 3: MTR_STATE_OPEN_LOOP)
-            Strt->>Ctn: Ctn_ForceSector(next_sector, duty 100→350, dwell 5000→600 µs)
-            HW-->>Hal: BEMF_XOR alternating Rising/Falling edges → Ctn_OnBemfZcIsr()
-            opt valid_zc_count >= 6 and speed_rpm >= 200 RPM
+        Mtr->>Strt: Strt_Init(initial_sector, dir) → Ctn_SetCurrentLimit(START_I_LIM) + Enable ZC
+        loop Open-Loop Startup (State 3: ZC-Synchronized in 3-Pin SW_XOR or Blind Dwell Ramp)
+            alt ZC-Synchronized Mode (START_CFG_ZC_SYNC_OPEN_LOOP == 1)
+                Strt->>Ctn: Ctn_StartupBegin() → floating-phase ZC schedules next comm · Ctn_StartupForceStepIfDue() fallback
+                Ctn->>Ctn: Record 6-bin sector_offset_hist[6] + Ctn_PolarityVerdict_t self-check
+            else Blind Dwell Ramp (HW_XOR / fallback)
+                Strt->>Ctn: Ctn_ForceSector(next_sector, duty ramp, dwell ramp)
+            end
+            HW-->>Hal: BEMF_XOR alternating edges → Ctn_OnBemfZcIsr()
+            opt valid_zc_count >= HANDOFF_COUNT and speed_rpm >= MIN_RPM
                 Strt-->>Mtr: return 1 (BEMF ZCs locked!)
-                Mtr->>Ctn: Ctn_SetDuty(cmd_duty) + Ctn_SetClosedLoop(1)
+                Mtr->>Ctn: Ctn_SetCurrentLimit(RUN_I_LIM) + Ctn_SetDuty(cmd_duty) + Ctn_SetClosedLoop(1)
                 opt SW_XOR_3PIN Mode Active
                     Ctn->>Hal: Read COMP_A/B/C → LUT Immediate Sector Sync (NextSectorFwd/Rev)
                 end
@@ -122,17 +127,17 @@ sequenceDiagram
         Ctn->>Hal: Hal_Pwm_SetHalfBridge(flt→FLOAT, low→LOW/GND, pwm→PWM [HS=duty, LS=1−duty + 250ns DT])
         Hal->>HW: 6×NVMFWS2D9N04XM Inverter Drive → Maxon EC-i 40 (339243)
 
-        HW-->>Hal: PWM-Triggered ADC EOC IRQ (zero spin-wait in ISR)
-        Hal->>Ctn: Ctn_OnAdcCompleteIsr(raw_i, raw_vbus) → Sense conversion + Fast ISR OC check
+        HW-->>Hal: PWM-Triggered ADC EOC IRQ (16 kHz · zero spin-wait in ISR)
+        Hal->>Ctn: Ctn_OnAdcCompleteIsr(raw_i, raw_vbus) → Sense + Cycle-by-Cycle Integral I-Limiter + Fast OC check
     end
 
     %% =========================================================================
     %% PHASE 4: COAST-STOP, STALL (4→5), DUTY < 20 RECOVERY (5→0), & FAULTS
     %% =========================================================================
     rect rgb(254, 242, 242)
-        Note over App,HW: PHASE 4 — Coast-to-Stop, Stall Watchdog (4→5), Duty < 20 Recovery (5→0), & HW Faults (6)
-        loop 1 ms Cyclic Task (R_BldcMtrDrv_Cyclic_1ms) / 250 µs SIL Tick
-            App->>Mtr: Mtr_Step() checks coast-stop, Ctn_ConsumeZcSeen() stall counter & VBUS OV/UV
+        Note over App,HW: PHASE 4 — 50 µs FastStep, 1 ms Cyclic, Stall (4→5), Duty < 20 Recovery, & HW Faults (6)
+        loop 50 µs FastStep (IPD/Startup) + 1 ms Cyclic (R_BldcMtrDrv_Cyclic_1ms) / 10 ms SBC Wdg
+            App->>Mtr: Mtr_Step() checks coast-stop, stall counter, VBUS OV/UV & refreshes g_mon_* / diag
             opt State == 4 and (cmd_duty < 20 or dir change)
                 Mtr->>Ctn: Coast at duty = 0 until speed <= COAST_STOP_RPM or ZC inactivity >= 40 ms
                 Note over Mtr: Clean Stop → Transition 4 (RUNNING) → 0 (MTR_STATE_STANDSTILL)
@@ -142,8 +147,8 @@ sequenceDiagram
                 Mtr->>Gate: gatedrv.set_stage_enable(0)
                 Note over Mtr: Transition 4 (RUNNING) → 5 (MTR_STATE_STALL)
             end
-            opt State == 5 (STALL) and cmd_duty < 20 (< 2.0% on 0..1000 scale)
-                Note over Mtr: Automatic Recovery: 5 (STALL) → 0 (MTR_STATE_STANDSTILL)
+            opt (State == 5 STALL or State == 6 FAULT in App) and cmd_duty < 20 (< 2.0%)
+                Note over Mtr: Automatic Recovery → 0 (MTR_STATE_STANDSTILL)
             end
             App->>Gate: Mtr_ServiceGateDriver() + Mtr_ServiceWatchdog()
             App->>Telem: Telemetry_SendAll(..., sector) → Hal_Uart_Write() [non-blocking ring]

@@ -8,7 +8,7 @@
 
 BSP_DONT_REMOVE const fsp_vector_t g_vector_table[BSP_ICU_VECTOR_MAX_ENTRIES] BSP_PLACE_IN_SECTION(BSP_SECTION_APPLICATION_VECTORS) =
 {
-    [0]  = gpt1_pwm_underflow_isr,     /* GPT1 COUNTER UNDERFLOW (16 kHz master PWM) */
+    [0]  = gpt1_pwm_crest_isr,         /* GPT1 COUNTER OVERFLOW  (16 kHz PWM crest)  */
     [1]  = gpt5_blanking_overflow_isr, /* GPT5 COUNTER OVERFLOW  (2 us ADC blanking) */
     [2]  = gpt0_comm_compare_a_isr,    /* GPT0 CAPTURE COMPARE A (commutation timer) */
     [3]  = adc_scan_end_isr,           /* ADC0 SCAN END          (CSO + VBUS EOC)    */
@@ -25,7 +25,7 @@ BSP_DONT_REMOVE const fsp_vector_t g_vector_table[BSP_ICU_VECTOR_MAX_ENTRIES] BS
 
 const bsp_interrupt_event_t g_interrupt_event_link_select[BSP_ICU_VECTOR_MAX_ENTRIES] =
 {
-    [0]  = BSP_PRV_IELS_ENUM(EVENT_GPT1_COUNTER_UNDERFLOW),
+    [0]  = BSP_PRV_IELS_ENUM(EVENT_GPT1_COUNTER_OVERFLOW),
     [1]  = BSP_PRV_IELS_ENUM(EVENT_GPT5_COUNTER_OVERFLOW),
     [2]  = BSP_PRV_IELS_ENUM(EVENT_GPT0_CAPTURE_COMPARE_A),
     [3]  = BSP_PRV_IELS_ENUM(EVENT_ADC0_SCAN_END),

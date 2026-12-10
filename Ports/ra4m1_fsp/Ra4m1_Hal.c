@@ -5,9 +5,9 @@
  *
  * Timer & Peripheral mapping on Arduino UNO R4 Minima (48 MHz HOCO / PCLKD):
  *  - GPT1/2/3/4/7: Synchronized 16 kHz center-aligned 6-PWM complementary outputs
- *      * Phase A (U): HS1 = D3  (P104 / GPT1 GTIOC1B), LS1 = D0  (P301 / GPT4 GTIOC4B)
+ *      * Phase A (U): HS1 = D3  (P104 / GPT1 GTIOC1B), LS1 = D4  (P103 / GPT2 GTIOC2A)
  *      * Phase B (V): HS2 = D9  (P303 / GPT7 GTIOC7B), LS2 = D1  (P302 / GPT4 GTIOC4A)
- *      * Phase C (W): HS3 = D10 (P112 / GPT3 GTIOC3B), LS3 = D4  (P103 / GPT2 GTIOC2A)
+ *      * Phase C (W): HS3 = D10 (P112 / GPT3 GTIOC3B), LS3 = D0  (P301 / GPT4 GTIOC4B)
  *  - GPT1 underflow ISR (16 kHz): triggers 2 us ADC blanking (GPT5) and samples
  *      the 3 BEMF comparator inputs (D5/D6/D7 = P102/P106/P107) synchronously.
  *  - GPT5 (16-bit): 2 us blanking one-shot triggering ADC0 scan (AN022 CSO + AN016 VBUS).
@@ -43,19 +43,29 @@
 
 #define UART_RING_MASK          (BSP_UART_TX_RING_SIZE - 1U)
 
-/* GPT GTIOR.GTIOx[4:0] pin action encodings for triangle-wave PWM mode 1:
- *   bit 4   : initial output level (0=LOW, 1=HIGH)
- *   bit 3:2 : cycle-end action     (01=LOW, 10=HIGH)
- *   bit 1:0 : compare-match action (01=LOW, 10=HIGH, 11=TOGGLE) */
-#define GPT_GTIO_FORCE_LOW      (0x05UL)
-#define GPT_GTIO_FORCE_HIGH     (0x1AUL)
-#define GPT_GTIO_PWM_HS         (0x07UL) /* LOW at trough, HIGH around crest */
-#define GPT_GTIO_PWM_LS         (0x1BUL) /* HIGH at trough, LOW around crest */
+/* GPT GTIOR.GTIOx[4:0] pin action encodings for triangle-wave PWM mode 1
+ * (configured ONCE while stopped; never rewritten during operation):
+ *   0x03 (00011b): Initial LOW,  retain at trough, TOGGLE on compare match (HS)
+ *   0x13 (10011b): Initial HIGH, retain at trough, TOGGLE on compare match (LS) */
+#define GPT_GTIO_PWM_HS         (0x03UL) /* LOW at trough, HIGH around crest */
+#define GPT_GTIO_PWM_LS         (0x13UL) /* HIGH at trough, LOW around crest */
 
 #define GPT_GTIOR_OAE_BIT       (1UL << 8U)
 #define GPT_GTIOR_OBE_BIT       (1UL << 24U)
 #define GPT_GTIOR_A_MASK        (0x0000FFFFUL)
 #define GPT_GTIOR_B_MASK        (0xFFFF0000UL)
+
+/* GTUDDTYC synchronous output duty forcing (OADTY[1:0] / OBDTY[1:0]):
+ *   00b = compare-match PWM, 10b = 0% (LOW), 11b = 100% (HIGH).
+ *   OADTYR (b19) = 1 & OBDTYR (b27) = 1 restore masked internal compare state
+ *   at trough so releasing 0%/100% NEVER inverts the toggle flip-flop. */
+#define GPT_DTY_PWM             (0UL)
+#define GPT_DTY_LOW             (2UL)
+#define GPT_DTY_HIGH            (3UL)
+#define GPT_GTUDDTYC_BASE       ((1UL << 0U) | (1UL << 19U) | (1UL << 27U))
+#define GPT_GTUDDTYC_FORCE_BITS ((1UL << 18U) | (1UL << 26U))
+#define GPT_GTUDDTYC_OADTY_MASK (3UL << 16U)
+#define GPT_GTUDDTYC_OBDTY_MASK (3UL << 24U)
 
 /* Synchronized PWM GPT timer bitmask (GPT1, GPT2, GPT3, GPT4, GPT7) */
 #define PWM_GPT_SYNC_MASK       ((1UL << 1U) | (1UL << 2U) | (1UL << 3U) | \
@@ -75,14 +85,14 @@ typedef struct
 } Ra4m1_PhaseHw_t;
 
 /* Exact Arduino UNO R4 Minima + BLDC Shield TLE956x 6-PWM mapping:
- *   Phase A (U): HS1 = D3  (P104 / GPT1 GTIOC1B), LS1 = D0  (P301 / GPT4 GTIOC4B)
+ *   Phase A (U): HS1 = D3  (P104 / GPT1 GTIOC1B), LS1 = D4  (P103 / GPT2 GTIOC2A)
  *   Phase B (V): HS2 = D9  (P303 / GPT7 GTIOC7B), LS2 = D1  (P302 / GPT4 GTIOC4A)
- *   Phase C (W): HS3 = D10 (P112 / GPT3 GTIOC3B), LS3 = D4  (P103 / GPT2 GTIOC2A) */
+ *   Phase C (W): HS3 = D10 (P112 / GPT3 GTIOC3B), LS3 = D0  (P301 / GPT4 GTIOC4B) */
 static const Ra4m1_PhaseHw_t k_phase_hw[HAL_PWM_PHASE_COUNT] =
 {
-    /* HAL_PWM_PHASE_A */ { { R_GPT1, 1U }, { R_GPT4, 1U } },
+    /* HAL_PWM_PHASE_A */ { { R_GPT1, 1U }, { R_GPT2, 0U } },
     /* HAL_PWM_PHASE_B */ { { R_GPT7, 1U }, { R_GPT4, 0U } },
-    /* HAL_PWM_PHASE_C */ { { R_GPT3, 1U }, { R_GPT2, 0U } }
+    /* HAL_PWM_PHASE_C */ { { R_GPT3, 1U }, { R_GPT4, 1U } }
 };
 
 typedef struct
@@ -118,6 +128,10 @@ static volatile uint8_t     g_sw_sample_rollback = 0U;
 static Hal_Tmr_CommCb_t     g_comm_cb            = NULL;
 static void                *g_comm_ctx           = NULL;
 
+static volatile uint8_t     g_adc_ready          = 0U;
+volatile uint16_t           g_dbg_adc_max_raw_i  = 0U; /**< Peak raw AN022 (CSO) count seen in ISR */
+volatile uint16_t           g_dbg_adc_last_raw_i = 0U; /**< Latest raw AN022 (CSO) count           */
+volatile uint32_t           g_dbg_pwm_isr_cnt    = 0U; /**< 16 kHz PWM crest ISR counter           */
 static volatile uint8_t     g_spi_done           = 0U;
 static volatile uint8_t     g_spi_err            = 0U;
 static Hal_PwmMode_t        g_pwm_mode           = HAL_PWM_MODE_6PWM;
@@ -181,9 +195,27 @@ static uint8_t Ra4m1_ReadBemfSampleToken(void)
 static void Ra4m1_SampleBemfPinsAndNotify(void)
 {
     uint32_t        ts_ticks = Hal_Tmr_GetTicks();
-    uint8_t         xor_lvl  = Ra4m1_ReadBemfXorLevel();
+    uint8_t         xor_lvl;
     Hal_Gpio_Edge_t edge;
 
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+    /* Exact bldc-legacy CtnGetBemfPinLevelDebounced(): 3-sample majority vote
+     * on (BEMF_U ^ BEMF_V ^ BEMF_W), delivered every 16 kHz PWM period. */
+    {
+        uint8_t sum = Ra4m1_ComputeSwXor();
+        __NOP(); __NOP();
+        sum = (uint8_t)(sum + Ra4m1_ComputeSwXor());
+        __NOP(); __NOP();
+        sum = (uint8_t)(sum + Ra4m1_ComputeSwXor());
+        xor_lvl = (sum >= 2U) ? 1U : 0U;
+    }
+    edge = (xor_lvl != 0U) ? HAL_GPIO_EDGE_RISING : HAL_GPIO_EDGE_FALLING;
+    if (g_zc_cb != NULL)
+    {
+        g_zc_cb(edge, ts_ticks, g_zc_ctx);
+    }
+#else
+    xor_lvl = Ra4m1_ReadBemfXorLevel();
     if (g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ)
     {
         uint8_t token = Ra4m1_ReadBemfSampleToken();
@@ -209,13 +241,14 @@ static void Ra4m1_SampleBemfPinsAndNotify(void)
     {
         g_zc_cb(edge, ts_ticks, g_zc_ctx);
     }
+#endif
 }
 
 /* --------------------------------------------------------------------------
  * Low-level GPT Pin Action & Compare Helpers
  * -------------------------------------------------------------------------- */
 
-static void Ra4m1_GptSetPinAction(const Ra4m1_PwmPin_t *p_pin, uint32_t gtio)
+static void Ra4m1_GptInitPinRole(const Ra4m1_PwmPin_t *p_pin, uint32_t gtio)
 {
     uint32_t gtior = p_pin->p_reg->GTIOR;
 
@@ -232,10 +265,28 @@ static void Ra4m1_GptSetPinAction(const Ra4m1_PwmPin_t *p_pin, uint32_t gtio)
     p_pin->p_reg->GTIOR = gtior;
 }
 
+static void Ra4m1_GptSetDutyMode(const Ra4m1_PwmPin_t *p_pin, uint32_t dty_mode)
+{
+    uint32_t reg = (p_pin->p_reg->GTUDDTYC & ~GPT_GTUDDTYC_FORCE_BITS) | GPT_GTUDDTYC_BASE;
+
+    if (p_pin->is_pin_b != 0U)
+    {
+        reg = (reg & ~GPT_GTUDDTYC_OBDTY_MASK) | ((dty_mode & 3UL) << 24U);
+    }
+    else
+    {
+        reg = (reg & ~GPT_GTUDDTYC_OADTY_MASK) | ((dty_mode & 3UL) << 16U);
+    }
+    p_pin->p_reg->GTUDDTYC = reg;
+}
+
 static void Ra4m1_GptSetCompare(const Ra4m1_PwmPin_t *p_pin, uint32_t cmp_val)
 {
-    /* Write to double-buffered compare register (GTCCRC for A, GTCCRD for B)
-     * so transitions occur glitch-free at the next triangle-wave trough. */
+    /* Write to single-buffered compare register (RA4M1 HW Manual 22.2.19:
+     * GTCCRD and GTCCRE are reversed from alphabetical order in memory!):
+     *   GTIOCA (GTCCR[0] @ 0x4C) buffer is GTCCRC = GTCCR[2] (@ 0x54)
+     *   GTIOCB (GTCCR[1] @ 0x50) buffer is GTCCRE = GTCCR[3] (@ 0x58)
+     * Transfers occur glitch-free at the next triangle-wave trough. */
     if (p_pin->is_pin_b != 0U)
     {
         p_pin->p_reg->GTCCR[3] = cmp_val;
@@ -248,41 +299,56 @@ static void Ra4m1_GptSetCompare(const Ra4m1_PwmPin_t *p_pin, uint32_t cmp_val)
 
 static void Ra4m1_GptConfigurePwmTimer(R_GPT0_Type *p_gpt, uint32_t channel)
 {
+    const uint32_t mid = BSP_PWM_PERIOD_COUNTS / 2U;
+
     R_BSP_MODULE_START(FSP_IP_GPT, channel);
 
-    p_gpt->GTCR     = 0UL;                 /* Stop timer, TPCS = PCLKD/1 (48 MHz) */
     p_gpt->GTWP     = 0xA500UL;            /* Disable write protection            */
+    p_gpt->GTCR     = 0UL;                 /* Stop timer, TPCS = PCLKD/1 (48 MHz) */
+    p_gpt->GTSSR    = (1UL << 31U);        /* CSTRT = 1: enable start via GTSTR   */
     p_gpt->GTCR     = (4UL << 16U);        /* MD = 4: Triangle-wave PWM mode 1    */
-    p_gpt->GTUDDTYC = 0x00000001UL;        /* Initial count direction = UP        */
     p_gpt->GTPR     = BSP_PWM_PERIOD_COUNTS;
     p_gpt->GTPBR    = BSP_PWM_PERIOD_COUNTS;
     p_gpt->GTCNT    = 0UL;
-    p_gpt->GTBER    = 0x00000005UL;        /* Single buffer for GTCCRA & GTCCRB   */
-    p_gpt->GTCCR[0] = BSP_PWM_PERIOD_COUNTS;
-    p_gpt->GTCCR[1] = BSP_PWM_PERIOD_COUNTS;
-    p_gpt->GTCCR[2] = BSP_PWM_PERIOD_COUNTS;
-    p_gpt->GTCCR[3] = BSP_PWM_PERIOD_COUNTS;
+    /* Enable single buffer: BD=0, CCRA=01b (GTCCRC->GTCCRA), CCRB=01b (GTCCRE->GTCCRB) */
+    p_gpt->GTBER    = (1UL << 16U) | (1UL << 18U);
+    p_gpt->GTCCR[0] = mid;                 /* GTCCRA (0x4C) */
+    p_gpt->GTCCR[1] = mid;                 /* GTCCRB (0x50) */
+    p_gpt->GTCCR[2] = mid;                 /* GTCCRC (0x54) -> single buffer for GTCCRA */
+    p_gpt->GTCCR[3] = mid;                 /* GTCCRE (0x58) -> single buffer for GTCCRB */
+    p_gpt->GTCCR[4] = mid;                 /* GTCCRD (0x5C) */
+    p_gpt->GTCCR[5] = mid;                 /* GTCCRF (0x60) */
 
-    /* Force both A and B outputs LOW initially (safe off state) */
-    p_gpt->GTIOR = (GPT_GTIO_FORCE_LOW | GPT_GTIOR_OAE_BIT) |
-                   ((GPT_GTIO_FORCE_LOW << 16U) | GPT_GTIOR_OBE_BIT);
+    /* Force both A and B to 0% duty immediately at count start (OmDTYF = 1) */
+    p_gpt->GTUDDTYC = GPT_GTUDDTYC_BASE |
+                      GPT_GTUDDTYC_FORCE_BITS |
+                      (GPT_DTY_LOW << 16U) |
+                      (GPT_DTY_LOW << 24U);
+    p_gpt->GTIOR    = 0UL;
 }
 
 /* --------------------------------------------------------------------------
  * Direct Interrupt Service Routines (registered in vector_data.c)
  * -------------------------------------------------------------------------- */
 
-/** Master 16 kHz PWM trough ISR (GPT1 underflow). */
-void gpt1_pwm_underflow_isr(void)
+/**
+ * @brief  Master 16 kHz PWM crest ISR (GPT1 overflow at GTCNT = 1500).
+ *         Fires at the exact center of the active high-side PWM ON-pulse:
+ *          1) Triggers ADC0 single-scan so CSO measures true phase current
+ *             through the low-side shunt R33 after turn-on ringing has settled.
+ *          2) Samples the 3 BEMF comparators while virtual neutral = VBUS/2.
+ */
+void gpt1_pwm_crest_isr(void)
 {
-    R_BSP_IrqStatusClear(GPT1_COUNTER_UNDERFLOW_IRQn);
+    R_GPT1->GTST_b.TCFPO = 0U;
+    R_BSP_IrqStatusClear(GPT1_COUNTER_OVERFLOW_IRQn);
+    g_dbg_pwm_isr_cnt++;
 
-    /* Arm GPT5 for 2 us switching-transient blanking before ADC0 scan. */
-    R_GPT5->GTCR_b.CST = 0U;
-    R_GPT5->GTCNT      = 0UL;
-    R_GPT5->GTCR_b.CST = 1U;
+    if (g_adc_ready != 0U)
+    {
+        (void)R_ADC_ScanStart(&g_adc0_ctrl);
+    }
 
-    /* Synchronous 16 kHz 3-pin BEMF sampling (required for UNO R4 Minima D5/D6/D7). */
     if ((g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ) &&
         (g_zc_monitor_en != 0U))
     {
@@ -290,19 +356,19 @@ void gpt1_pwm_underflow_isr(void)
     }
 }
 
-/** 2 us ADC blanking expiry ISR (GPT5 overflow) -> triggers ADC0 scan. */
+/** Unused placeholder kept in vector_data.c slot 1 for GPT5 blanking. */
 void gpt5_blanking_overflow_isr(void)
 {
-    R_GPT5->GTCR_b.CST = 0U;
+    R_GPT5->GTCR_b.CST   = 0U;
+    R_GPT5->GTST_b.TCFPO = 0U;
     R_BSP_IrqStatusClear(GPT5_COUNTER_OVERFLOW_IRQn);
-
-    (void)R_ADC_ScanStart(&g_adc0_ctrl);
 }
 
 /** 32-bit one-shot commutation countdown expiry ISR (GPT0 GTCCRA compare match). */
 void gpt0_comm_compare_a_isr(void)
 {
     NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
+    R_GPT0->GTST_b.TCFA = 0U;
     R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn);
 
     if (g_comm_cb != NULL)
@@ -323,7 +389,18 @@ void adc_callback(adc_callback_args_t *p_args)
     if ((p_args != NULL) && (p_args->event == ADC_EVENT_SCAN_COMPLETE))
     {
         (void)R_ADC_Read(&g_adc0_ctrl, (adc_channel_t)BSP_ADC_CH_CSA, &raw_i);
+        g_dbg_adc_last_raw_i = raw_i;
+        if (raw_i > g_dbg_adc_max_raw_i)
+        {
+            g_dbg_adc_max_raw_i = raw_i;
+        }
+#if (BSP_HAS_VBUS_ADC != 0U)
         (void)R_ADC_Read(&g_adc0_ctrl, (adc_channel_t)BSP_ADC_CH_VBUS, &raw_vbus);
+#else
+        /* Infineon BLDC Shield TLE9563-3QX has no analog VBUS divider routed
+         * to the Arduino header (TLE9563 supervises VS UV/OV in hardware). */
+        raw_vbus = BSP_NOMINAL_VBUS_RAW;
+#endif
 
         if (g_adc_eoc_cb != NULL)
         {
@@ -380,6 +457,8 @@ void uart_callback(uart_callback_args_t *p_args)
 
 Hal_Status_t Hal_Pwm_Init(void)
 {
+    uint8_t p;
+
     /* Configure all 5 GPT timers hosting the 6 UNO R4 Minima PWM pins. */
     Ra4m1_GptConfigurePwmTimer(R_GPT1, 1U);
     Ra4m1_GptConfigurePwmTimer(R_GPT2, 2U);
@@ -387,21 +466,26 @@ Hal_Status_t Hal_Pwm_Init(void)
     Ra4m1_GptConfigurePwmTimer(R_GPT4, 4U);
     Ra4m1_GptConfigurePwmTimer(R_GPT7, 7U);
 
-    /* Configure GPT5 (16-bit) as 2 us one-shot blanking timer (96 ticks @ 48 MHz). */
-    R_BSP_MODULE_START(FSP_IP_GPT, 5U);
-    R_GPT5->GTWP  = 0xA500UL;
-    R_GPT5->GTCR  = 0UL; /* Saw-wave up-count, PCLKD/1 = 48 MHz */
-    R_GPT5->GTPR  = (BSP_PWM_BLANK_DELAY_US * (BSP_PWM_TIMER_CLOCK_HZ / 1000000U)) - 1U;
-    R_GPT5->GTCNT = 0UL;
-
-    Hal_Pwm_AllOff();
-
-    /* Enable GPT1 trough (16 kHz) and GPT5 overflow (2 us blanking) interrupts. */
-    R_BSP_IrqCfgEnable(GPT1_COUNTER_UNDERFLOW_IRQn, 2U, NULL);
-    R_BSP_IrqCfgEnable(GPT5_COUNTER_OVERFLOW_IRQn,  2U, NULL);
+    /* Assign static GTIOR toggle roles ONCE while stopped (never touched again). */
+    for (p = 0U; p < (uint8_t)HAL_PWM_PHASE_COUNT; p++)
+    {
+        Ra4m1_GptInitPinRole(&k_phase_hw[p].hs, GPT_GTIO_PWM_HS);
+        Ra4m1_GptInitPinRole(&k_phase_hw[p].ls, GPT_GTIO_PWM_LS);
+    }
 
     /* Start GPT1, GPT2, GPT3, GPT4, GPT7 in exact hardware lockstep! */
     R_GPT0->GTSTR = PWM_GPT_SYNC_MASK;
+
+    /* Release OmDTYF force bits before first period ends (RA4M1 HW Manual 22.2.13),
+     * keeping all 6 outputs synchronously at 0% (LOW) until commanded. */
+    R_GPT1->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
+    R_GPT2->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
+    R_GPT3->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
+    R_GPT4->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
+    R_GPT7->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
+
+    /* Enable master 16 kHz PWM crest ISR (GPT1 overflow at GTCNT = 1500). */
+    R_BSP_IrqCfgEnable(GPT1_COUNTER_OVERFLOW_IRQn, 2U, NULL);
     return HAL_OK;
 }
 
@@ -431,6 +515,7 @@ void Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
                            uint16_t duty_permille)
 {
     const Ra4m1_PhaseHw_t *p_hw;
+    Hal_IrqState_t irq_state;
     uint32_t duty_counts;
     uint32_t dt_counts;
     uint32_t cmp_hs;
@@ -439,39 +524,40 @@ void Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
     if (phase >= HAL_PWM_PHASE_COUNT) { return; }
     p_hw = &k_phase_hw[phase];
 
+    irq_state = Hal_Irq_EnterCritical();
     switch (hb_mode)
     {
         case HAL_HB_FLOAT:
-            /* Tri-state: HS = LOW, LS = LOW -> TLE9563 turns both MOSFETs OFF. */
-            Ra4m1_GptSetPinAction(&p_hw->hs, GPT_GTIO_FORCE_LOW);
-            Ra4m1_GptSetPinAction(&p_hw->ls, GPT_GTIO_FORCE_LOW);
+            /* Tri-state: HS = 0% (LOW), LS = 0% (LOW) -> TLE9563 turns both OFF. */
+            Ra4m1_GptSetDutyMode(&p_hw->hs, GPT_DTY_LOW);
+            Ra4m1_GptSetDutyMode(&p_hw->ls, GPT_DTY_LOW);
             break;
 
         case HAL_HB_LOW:
-            /* GND return leg: HS = LOW, LS = HIGH continuously. */
-            Ra4m1_GptSetPinAction(&p_hw->hs, GPT_GTIO_FORCE_LOW);
-            Ra4m1_GptSetPinAction(&p_hw->ls, GPT_GTIO_FORCE_HIGH);
+            /* GND return leg: HS = 0% (LOW), LS = 100% (HIGH) continuously. */
+            Ra4m1_GptSetDutyMode(&p_hw->hs, GPT_DTY_LOW);
+            Ra4m1_GptSetDutyMode(&p_hw->ls, GPT_DTY_HIGH);
             break;
 
         case HAL_HB_HIGH:
-            /* High clamp: HS = HIGH continuously, LS = LOW. */
-            Ra4m1_GptSetPinAction(&p_hw->ls, GPT_GTIO_FORCE_LOW);
-            Ra4m1_GptSetPinAction(&p_hw->hs, GPT_GTIO_FORCE_HIGH);
+            /* High clamp: HS = 100% (HIGH) continuously, LS = 0% (LOW). */
+            Ra4m1_GptSetDutyMode(&p_hw->ls, GPT_DTY_LOW);
+            Ra4m1_GptSetDutyMode(&p_hw->hs, GPT_DTY_HIGH);
             break;
 
         case HAL_HB_PWM:
         default:
             if (duty_permille == 0U)
             {
-                Ra4m1_GptSetPinAction(&p_hw->hs, GPT_GTIO_FORCE_LOW);
-                Ra4m1_GptSetPinAction(&p_hw->ls,
-                    (g_pwm_mode == HAL_PWM_MODE_3PWM) ? GPT_GTIO_FORCE_LOW : GPT_GTIO_FORCE_HIGH);
+                Ra4m1_GptSetDutyMode(&p_hw->hs, GPT_DTY_LOW);
+                Ra4m1_GptSetDutyMode(&p_hw->ls,
+                    (g_pwm_mode == HAL_PWM_MODE_3PWM) ? GPT_DTY_LOW : GPT_DTY_HIGH);
                 break;
             }
             if (duty_permille >= HAL_PWM_DUTY_MAX)
             {
-                Ra4m1_GptSetPinAction(&p_hw->ls, GPT_GTIO_FORCE_LOW);
-                Ra4m1_GptSetPinAction(&p_hw->hs, GPT_GTIO_FORCE_HIGH);
+                Ra4m1_GptSetDutyMode(&p_hw->ls, GPT_DTY_LOW);
+                Ra4m1_GptSetDutyMode(&p_hw->hs, GPT_DTY_HIGH);
                 break;
             }
 
@@ -479,8 +565,7 @@ void Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
             dt_counts   = (uint32_t)(((uint64_t)g_dead_time_ns * (uint64_t)BSP_PWM_TIMER_CLOCK_HZ) / 1000000000ULL);
 
             /* HS is HIGH when GTCNT >= cmp_hs; LS is HIGH when GTCNT < cmp_ls.
-             * Maintaining cmp_ls <= cmp_hs - dt_counts guarantees hardware dead-time
-             * on both rising and falling edges across synchronized GPT timers. */
+             * Both GTCCR buffers and GTUDDTYC update synchronously at trough. */
             cmp_hs = BSP_PWM_PERIOD_COUNTS - duty_counts;
             if (cmp_hs < (dt_counts + 1U))
             {
@@ -493,19 +578,20 @@ void Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
             cmp_ls = (cmp_hs > dt_counts) ? (cmp_hs - dt_counts) : 1U;
 
             Ra4m1_GptSetCompare(&p_hw->hs, cmp_hs);
-            Ra4m1_GptSetPinAction(&p_hw->hs, GPT_GTIO_PWM_HS);
+            Ra4m1_GptSetDutyMode(&p_hw->hs, GPT_DTY_PWM);
 
             if (g_pwm_mode == HAL_PWM_MODE_3PWM)
             {
-                Ra4m1_GptSetPinAction(&p_hw->ls, GPT_GTIO_FORCE_LOW);
+                Ra4m1_GptSetDutyMode(&p_hw->ls, GPT_DTY_LOW);
             }
             else
             {
                 Ra4m1_GptSetCompare(&p_hw->ls, cmp_ls);
-                Ra4m1_GptSetPinAction(&p_hw->ls, GPT_GTIO_PWM_LS);
+                Ra4m1_GptSetDutyMode(&p_hw->ls, GPT_DTY_PWM);
             }
             break;
     }
+    Hal_Irq_ExitCritical(irq_state);
 }
 
 void Hal_Pwm_SetDuty(Hal_PwmPhase_t phase, uint16_t duty_permille)
@@ -517,11 +603,13 @@ void Hal_Pwm_Enable(Hal_PwmPhase_t phase)
 {
     if (phase < HAL_PWM_PHASE_COUNT)
     {
-        Ra4m1_GptSetPinAction(&k_phase_hw[phase].hs, GPT_GTIO_PWM_HS);
+        Hal_IrqState_t irq_state = Hal_Irq_EnterCritical();
+        Ra4m1_GptSetDutyMode(&k_phase_hw[phase].hs, GPT_DTY_PWM);
         if (g_pwm_mode == HAL_PWM_MODE_6PWM)
         {
-            Ra4m1_GptSetPinAction(&k_phase_hw[phase].ls, GPT_GTIO_PWM_LS);
+            Ra4m1_GptSetDutyMode(&k_phase_hw[phase].ls, GPT_DTY_PWM);
         }
+        Hal_Irq_ExitCritical(irq_state);
     }
 }
 
@@ -543,6 +631,7 @@ void Hal_Pwm_AllOff(void)
 
 Hal_Status_t Hal_Adc_Init(void)
 {
+    g_adc_ready = 0U;
     if (R_ADC_Open(&g_adc0_ctrl, &g_adc0_cfg) != FSP_SUCCESS)
     {
         return HAL_ERR_HW;
@@ -551,6 +640,7 @@ Hal_Status_t Hal_Adc_Init(void)
     {
         return HAL_ERR_HW;
     }
+    g_adc_ready = 1U;
     return HAL_OK;
 }
 
@@ -775,7 +865,17 @@ uint32_t Hal_Tmr_GetTicks(void)
 
 uint32_t Hal_Tmr_GetUs(void)
 {
-    return (uint32_t)(R_GPT0->GTCNT / (BSP_TMR_TICK_FREQ_HZ / 1000000U));
+    static uint32_t s_prev_cnt  = 0U;
+    static uint64_t s_acc_ticks = 0ULL;
+    Hal_IrqState_t  s           = Hal_Irq_EnterCritical();
+    uint32_t        now_cnt     = R_GPT0->GTCNT;
+    uint64_t        ticks;
+
+    s_acc_ticks += (uint64_t)(uint32_t)(now_cnt - s_prev_cnt);
+    s_prev_cnt   = now_cnt;
+    ticks        = s_acc_ticks;
+    Hal_Irq_ExitCritical(s);
+    return (uint32_t)(ticks / (uint64_t)(BSP_TMR_TICK_FREQ_HZ / 1000000U));
 }
 
 uint32_t Hal_Tmr_GetTickFreqHz(void)
@@ -803,7 +903,8 @@ void Hal_Tmr_StartCommCountdownTicks(uint32_t ticks)
 
     s = Hal_Irq_EnterCritical();
     NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
-    R_GPT0->GTCCR[0] = R_GPT0->GTCNT + ticks;
+    R_GPT0->GTCCR[0]    = R_GPT0->GTCNT + ticks;
+    R_GPT0->GTST_b.TCFA = 0U;
     R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn);
     NVIC_ClearPendingIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
     NVIC_EnableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
@@ -813,6 +914,7 @@ void Hal_Tmr_StartCommCountdownTicks(uint32_t ticks)
 void Hal_Tmr_StopCommCountdown(void)
 {
     NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
+    R_GPT0->GTST_b.TCFA = 0U;
     R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn);
     NVIC_ClearPendingIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
 }

@@ -17,6 +17,9 @@
 *.pdb
 *.ilk
 
+# Reference legacy repository (untracked local copy)
+/bldc-legacy/
+
 # IDE / Editor / OS files
 .vscode/
 .idea/

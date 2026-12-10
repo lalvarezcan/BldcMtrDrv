@@ -23,6 +23,7 @@ set(CMAKE_SIZE    "${ARM_SIZE}"    CACHE FILEPATH "arm-none-eabi-size")
 set(RA4M1_ARCH_FLAGS "-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -fsigned-char -ffunction-sections -fdata-sections")
 
 set(CMAKE_C_FLAGS_INIT "${RA4M1_ARCH_FLAGS}")
+set(CMAKE_C_FLAGS_DEBUG_INIT "-Og -g3")
 set(CMAKE_ASM_FLAGS_INIT "${RA4M1_ARCH_FLAGS}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${RA4M1_ARCH_FLAGS} --specs=nano.specs --specs=nosys.specs -Wl,--gc-sections")
 

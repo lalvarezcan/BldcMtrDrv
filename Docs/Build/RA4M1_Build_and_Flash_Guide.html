@@ -285,12 +285,13 @@
       <ul>
         <li><a href="#architecture">1. Architecture &amp; FSP Overview</a></li>
         <li><a href="#pinout">2. Pin &amp; Peripheral Mapping</a></li>
-        <li><a href="#memory-map">3. Standalone Flash Memory Map</a></li>
-        <li><a href="#prerequisites">4. Prerequisites</a></li>
-        <li><a href="#building">5. Building the Firmware</a></li>
-        <li><a href="#wiring">6. Wiring Renesas E2 Lite</a></li>
-        <li><a href="#flashing">7. Flashing &amp; Debugging</a></li>
-        <li><a href="#restore">8. Restoring Arduino Bootloader</a></li>
+        <li><a href="#startup-config">3. TLE9563 &amp; Startup Config</a></li>
+        <li><a href="#memory-map">4. Standalone Flash Memory Map</a></li>
+        <li><a href="#prerequisites">5. Prerequisites</a></li>
+        <li><a href="#building">6. Building the Firmware</a></li>
+        <li><a href="#wiring">7. Wiring Renesas E2 Lite</a></li>
+        <li><a href="#flashing">8. Flashing &amp; Debugging</a></li>
+        <li><a href="#restore">9. Restoring Arduino Bootloader</a></li>
       </ul>
     </aside>
 
@@ -316,16 +317,16 @@
         <h2>1. Architecture &amp; FSP Integration Overview</h2>
         <p>The RA4M1 target port strictly preserves the layered architecture of <code>BldcMtrDrv</code>:</p>
         <ul>
-          <li><strong><code>Core/</code> &amp; <code>Interfaces/</code></strong>: 100% portable ISO C99, zero MCU or SBC dependencies, untouched.</li>
-          <li><strong><code>Drivers/GateDrv/tle9563/</code></strong>: Infineon TLE9563-3QX driver + <code>GateDrv_If_t</code> adapter, untouched.</li>
-          <li><strong><code>Bsp/ra4m1_tle9563/</code></strong>: Board-specific pinout, 5 m&Omega; shunt, 5.0 V AVCC0 ADC reference, VIN divider (<code>8.33x</code>), inverted LM339 BEMF comparator polarity, and 3-pin synchronous 16 kHz BEMF mode selection.</li>
+          <li><strong><code>Core/</code> &amp; <code>Interfaces/</code></strong>: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time <code>CTN_CFG_LEGACY_XOR_LEVEL_MODE</code> fast-handoff mode used on the RA4M1 + TLE9563 hardware.</li>
+          <li><strong><code>Drivers/GateDrv/tle9563/</code></strong>: Infineon TLE9563-3QX driver + <code>GateDrv_If_t</code> adapter with blocking init sequence matching <code>bldc-legacy</code> and configurable static CRC (<code>TLE9563_CRC_EN=0</code>, <code>0xA5</code>/<code>0x5A</code>).</li>
+          <li><strong><code>Bsp/ra4m1_tle9563/</code></strong>: Board-specific pinout, 5 m&Omega; shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), and 3-pin synchronous 16 kHz BEMF sampling.</li>
           <li><strong><code>Ports/ra4m1_fsp/</code></strong>:
             <ul>
               <li><code>fsp/</code>: Renesas FSP headers and precompiled <code>libfsp.a</code> derived from <a href="https://github.com/arduino/ArduinoCore-renesas/tree/main/variants/MINIMA" target="_blank" rel="noopener"><code>ArduinoCore-renesas/variants/MINIMA</code></a>.</li>
               <li><code>ra_gen/</code>: Custom FSP peripheral configurations (<code>hal_data.c/h</code>, <code>pin_data.c</code>, <code>vector_data.c/h</code>, <code>bsp_clock_cfg.h</code>, <code>common_data.h</code>).</li>
               <li><code>linker/ra4m1_standalone.ld</code>: Standalone linker script starting at <code>0x00000000</code> with RA4M1 Option-Setting Memory (<code>OFS0</code>/<code>OFS1</code>) protected at <code>0x00000400</code>.</li>
-              <li><code>Ra4m1_Hal.c</code>: Implementation of <code>Interfaces/hal_*.h</code> (synchronized 6-PWM across GPT1/2/3/4/7, GPT0 32-bit 48 MHz tick + commutation compare timer, GPT5 2 &mu;s ADC blanking one-shot, ADC0 AN022/AN016, SPI1 Mode 1 LSB-first, ICU IRQ0 INTN, SCI1 telemetry UART, WDT0).</li>
-              <li><code>Ra4m1_Main.c</code>: Standalone entry point (<code>hal_entry</code> / <code>main</code>), <code>R_BSP_WarmStart</code>, and 1 kHz SysTick scheduler invoking <code>R_BldcMtrDrv_Init()</code>, <code>R_BldcMtrDrv_Cyclic_1ms()</code>, and <code>R_BldcMtrDrv_Cyclic()</code>.</li>
+              <li><code>Ra4m1_Hal.c</code>: Implementation of <code>Interfaces/hal_*.h</code> (synchronized 6-PWM across GPT1/2/3/4/7 with <code>GTCCRE</code> single-buffer transfers, GPT0 32-bit 48 MHz tick + 64-bit monotonic <code>Hal_Tmr_GetUs()</code> + commutation compare timer, ADC0 AN022 triggered at PWM crest, SPI1 Mode 1 LSB-first, ICU IRQ0 INTN, SCI1 telemetry UART, WDT0).</li>
+              <li><code>Ra4m1_Main.c</code>: Standalone entry point (<code>hal_entry</code> / <code>main</code>), <code>R_BSP_WarmStart</code>, 50 &mu;s fast FSM step + 1 kHz SysTick scheduler invoking <code>R_BldcMtrDrv_Init()</code>, <code>R_BldcMtrDrv_FastStep()</code>, <code>R_BldcMtrDrv_Cyclic_1ms()</code>, and <code>R_BldcMtrDrv_Cyclic()</code>, plus bare-metal <code>newlib-nano</code> syscall stubs.</li>
             </ul>
           </li>
         </ul>
@@ -346,22 +347,22 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td><strong>D3</strong></td><td><code>PWM1</code> (HS1, Phase U)</td><td><code>P104</code></td><td><code>GPT1 GTIOC1B</code></td><td>16 kHz center-aligned PWM (master trough ISR)</td></tr>
-              <tr><td><strong>D0</strong></td><td><code>PWM2</code> (LS1, Phase U)</td><td><code>P301</code></td><td><code>GPT4 GTIOC4B</code></td><td>Complementary LS1 with 250 ns dead-time</td></tr>
+              <tr><td><strong>D3</strong></td><td><code>PWM1</code> (HS1, Phase U)</td><td><code>P104</code></td><td><code>GPT1 GTIOC1B</code></td><td>16 kHz center-aligned PWM (master crest ISR @ <code>GTCNT = 1500</code>)</td></tr>
+              <tr><td><strong>D4</strong></td><td><code>PWM2</code> (LS1, Phase U)</td><td><code>P103</code></td><td><code>GPT2 GTIOC2A</code></td><td>Complementary LS1 with 250 ns dead-time</td></tr>
               <tr><td><strong>D9</strong></td><td><code>PWM3</code> (HS2, Phase V)</td><td><code>P303</code></td><td><code>GPT7 GTIOC7B</code></td><td>Synchronized via <code>R_GPT0-&gt;GTSTR</code></td></tr>
               <tr><td><strong>D1</strong></td><td><code>PWM4</code> (LS2, Phase V)</td><td><code>P302</code></td><td><code>GPT4 GTIOC4A</code></td><td>Complementary LS2 with 250 ns dead-time</td></tr>
               <tr><td><strong>D10</strong></td><td><code>PWM5</code> (HS3, Phase W)</td><td><code>P112</code></td><td><code>GPT3 GTIOC3B</code></td><td>Synchronized via <code>R_GPT0-&gt;GTSTR</code></td></tr>
-              <tr><td><strong>D4</strong></td><td><code>PWM6</code> (LS3, Phase W)</td><td><code>P103</code></td><td><code>GPT2 GTIOC2A</code></td><td>Complementary LS3 with 250 ns dead-time</td></tr>
-              <tr><td><strong>D5</strong></td><td><code>BEMF_U_IO</code></td><td><code>P102</code></td><td>GPIO Input</td><td>Active-low LM339QT (inverted in HAL), sampled @ 16 kHz</td></tr>
-              <tr><td><strong>D6</strong></td><td><code>BEMF_V_IO</code></td><td><code>P106</code></td><td>GPIO Input</td><td>Active-low LM339QT (inverted in HAL), sampled @ 16 kHz</td></tr>
-              <tr><td><strong>D7</strong></td><td><code>BEMF_W_IO</code></td><td><code>P107</code></td><td>GPIO Input</td><td>Active-low LM339QT (inverted in HAL), sampled @ 16 kHz</td></tr>
+              <tr><td><strong>D0</strong></td><td><code>PWM6</code> (LS3, Phase W)</td><td><code>P301</code></td><td><code>GPT4 GTIOC4B</code></td><td>Complementary LS3 with 250 ns dead-time</td></tr>
+              <tr><td><strong>D5</strong></td><td><code>BEMF_U_IO</code></td><td><code>P102</code></td><td>GPIO Input</td><td>Non-inverted (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), 3-read debounced XOR @ 16 kHz</td></tr>
+              <tr><td><strong>D6</strong></td><td><code>BEMF_V_IO</code></td><td><code>P106</code></td><td>GPIO Input</td><td>Non-inverted (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), 3-read debounced XOR @ 16 kHz</td></tr>
+              <tr><td><strong>D7</strong></td><td><code>BEMF_W_IO</code></td><td><code>P107</code></td><td>GPIO Input</td><td>Non-inverted (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), 3-read debounced XOR @ 16 kHz</td></tr>
               <tr><td><strong>D2</strong></td><td><code>INTN</code></td><td><code>P105</code></td><td><code>ICU IRQ0</code></td><td>Falling-edge fault IRQ, internal pull-up enabled</td></tr>
               <tr><td><strong>D8</strong></td><td><code>CSN</code></td><td><code>P304</code></td><td>GPIO Output</td><td>Software SPI chip-select (active-low, idle HIGH)</td></tr>
               <tr><td><strong>D11</strong></td><td><code>SDI</code> (via 33 &Omega; <code>R41</code>)</td><td><code>P109</code></td><td><code>SPI1 MOSIB</code></td><td>Mode 1 (<code>CPOL=0, CPHA=1</code>), LSB-first, 4 MHz</td></tr>
               <tr><td><strong>D12</strong></td><td><code>SDO</code> (via 33 &Omega; <code>R42</code>)</td><td><code>P110</code></td><td><code>SPI1 MISOB</code></td><td>Mode 1 (<code>CPOL=0, CPHA=1</code>), LSB-first, 4 MHz</td></tr>
               <tr><td><strong>D13</strong></td><td><code>CLK</code> (via 33 &Omega; <code>R43</code>)</td><td><code>P111</code></td><td><code>SPI1 RSPCKB</code></td><td>Mode 1 (<code>CPOL=0, CPHA=1</code>), LSB-first, 4 MHz</td></tr>
-              <tr><td><strong>A5</strong></td><td><code>CSO</code></td><td><code>P100</code></td><td><code>ADC0 AN022</code></td><td>12-bit, <code>AVCC0 = 5.0 V</code>, 5 m&Omega; shunt (<code>R33</code>), 20 V/V CSA</td></tr>
-              <tr><td><strong>VIN</strong> (onboard)</td><td><code>SBC_VSINT</code> (<code>P5</code> jumper)</td><td><code>P500</code></td><td><code>ADC0 AN016</code></td><td>UNO R4 Minima onboard VIN divider (<code>8.33x</code>)</td></tr>
+              <tr><td><strong>A5</strong></td><td><code>CSO</code></td><td><code>P100</code></td><td><code>ADC0 AN022</code></td><td>12-bit, <code>AVCC0 = 5.0 V</code>, 5 m&Omega; shunt (<code>R33</code>), 40 V/V CSA (<code>CSA_gain_40vv</code>)</td></tr>
+              <tr><td><strong>VIN</strong> (onboard)</td><td><code>VBUS</code> (nominal 18 V)</td><td><code>P500</code></td><td><code>ADC0 AN016</code></td><td>Synthesized nominal 18.0 V when shield does not route motor VBUS to analog pin</td></tr>
               <tr><td><strong>SWD Header TX/RX</strong></td><td>Telemetry UART</td><td><code>P501</code> / <code>P502</code></td><td><code>SCI1 TXD1 / RXD1</code></td><td>115200 8N1 non-blocking TX ring buffer (<code>D0</code>/<code>D1</code> used by PWM)</td></tr>
               <tr><td><strong>SWD Header</strong></td><td>Debug Interface</td><td><code>P108</code> / <code>P300</code></td><td><code>SWDIO / SWCLK</code></td><td>Preserved untouched in <code>pin_data.c</code> for E2 Lite</td></tr>
             </tbody>
@@ -369,8 +370,39 @@
         </div>
       </section>
 
+      <section id="startup-config">
+        <h2>3. TLE9563-3QX &amp; Sensorless Startup / Closed-Loop Configuration</h2>
+        <p>Verified on hardware against the reference <code>bldc-legacy</code> setup:</p>
+        <h3>TLE9563-3QX Gate Driver Initialization</h3>
+        <ul>
+          <li><strong>SPI Protocol</strong>: Mode 1 (<code>CPOL=0, CPHA=1</code>), LSB-first, 4 MHz, static CRC pattern <code>0xA5</code>/<code>0x5A</code> (<code>TLE9563_CRC_EN=0</code>).</li>
+          <li><strong>Charge Pump &amp; CSA</strong>: Charge pump enabled (<code>CPEN = 1</code>); CSA enabled, unidirectional (<code>CSA_dir_uni</code>), 40 V/V gain (<code>CSA_gain_40vv</code>), 2 nF LP filter (<code>CSA_cap_2nf</code>), overcurrent threshold <code>CSA_overCurThresh_th4</code>.</li>
+          <li><strong>Bridge Driver</strong>: 6-PWM complementary input mode (<code>BDRV_numberOfPwmInputs_6pwm</code>), 150 mA active charge/discharge and freewheeling gate drive current on HB1&ndash;HB3, VDS filter <code>6 &mu;s</code>, VDS overvoltage threshold <code>400 mV</code>.</li>
+          <li><strong>Stage Enable / Disable</strong>: Active <code>HBMODE = 0x0BBB</code>; safe disable sets <code>HBMODE = 0x0222</code> (<code>passiveoff</code>).</li>
+        </ul>
+        <h3>Sensorless Startup &amp; Closed-Loop Parameters (<code>CTN_CFG_LEGACY_XOR_LEVEL_MODE = 1U</code>)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Parameter</th><th>Value</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>START_CFG_SKIP_IPD</code> / <code>SKIP_ALIGN</code></td><td><code>1</code> / <code>1U</code></td><td>Direct transition <code>STANDSTILL (0) &rarr; OPEN_LOOP (3)</code></td></tr>
+              <tr><td><code>START_CFG_DWELL_INIT_US</code></td><td><code>5333 &mu;s</code></td><td>Fixed open-loop commutation timer (<code>3333 &times; 1.6 &mu;s</code>)</td></tr>
+              <tr><td><code>START_CFG_DUTY_START</code> / <code>DUTY_MAX</code></td><td><code>150</code> / <code>300</code> (15%&ndash;30%)</td><td>Open-loop startup duty ramp</td></tr>
+              <tr><td>Open-loop ZC Blanking / Delay</td><td><code>1066 &mu;s</code> (20%) / <code>800 &mu;s</code></td><td>Valid ZC reloads timer to <code>800 &mu;s</code> (<code>500 &times; 1.6 &mu;s</code>)</td></tr>
+              <tr><td><code>START_CFG_ZC_HANDOFF_COUNT</code> / <code>MIN_RPM</code></td><td><code>4</code> / <code>0</code></td><td>Immediate handoff to <code>RUNNING (4)</code> on 4th consecutive valid ZC</td></tr>
+              <tr><td><code>MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10</code></td><td><code>300</code> (<code>30.0&deg;</code>)</td><td>Immediate commutation on ZC (<code>delay = 0</code>), compensating 30&deg; hardware RC BEMF filter lag</td></tr>
+              <tr><td>Running Blanking / Timeout</td><td><code>max(60 &mu;s, min(300 &mu;s, T/4))</code> / <code>6400 &mu;s</code></td><td>Demag blanking + <code>6.4 ms</code> recovery timeout</td></tr>
+              <tr><td>Period Filter Re-Init Threshold</td><td><code>30%</code></td><td>Instant period re-sync during rapid acceleration transients</td></tr>
+              <tr><td><code>MOTOR_CFG_STALL_MISS_COUNT</code></td><td><code>50</code> (<code>&gt;50 ms</code>)</td><td>Matches <code>bldc-legacy</code> missed-ZC stall tolerance</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section id="memory-map">
-        <h2>3. Standalone Flash Memory Map (No Bootloader)</h2>
+        <h2>4. Standalone Flash Memory Map (No Bootloader)</h2>
         <p>
           Because the image is flashed directly via SWD without the Arduino DFU bootloader
           (<code>0x00000000..0x00003FFF</code>), the linker script
@@ -398,7 +430,7 @@
       </section>
 
       <section id="prerequisites">
-        <h2>4. Prerequisites</h2>
+        <h2>5. Prerequisites</h2>
         <p>Install and ensure the following tools are in your <code>PATH</code>:</p>
         <ol>
           <li><strong>Arm GNU Toolchain</strong> (<code>arm-none-eabi-gcc</code> 10.3+ / 13.2 Rel1 recommended)</li>
@@ -408,7 +440,7 @@
       </section>
 
       <section id="building">
-        <h2>5. Building the Firmware</h2>
+        <h2>6. Building the Firmware</h2>
 
         <h3>Option A: PowerShell Build Script (Recommended)</h3>
         <pre><code># Clean Release build for Arduino UNO R4 Minima (RA4M1 standalone)
@@ -445,7 +477,7 @@ cmake --build build_ra4m1</code></pre>
       </section>
 
       <section id="wiring">
-        <h2>6. Wiring the Renesas E2 Lite to Arduino UNO R4 Minima</h2>
+        <h2>7. Wiring the Renesas E2 Lite to Arduino UNO R4 Minima</h2>
         <p>
           The Arduino UNO R4 Minima exposes a standard <strong>10-pin 1.27 mm Arm Cortex-M SWD header</strong>
           (<code>J4</code>, next to the RA4M1 MCU). Connect the <strong>Renesas E2 Lite</strong>
@@ -481,7 +513,7 @@ cmake --build build_ra4m1</code></pre>
       </section>
 
       <section id="flashing">
-        <h2>7. Flashing with Renesas E2 Lite (No Bootloader)</h2>
+        <h2>8. Flashing with Renesas E2 Lite (No Bootloader)</h2>
 
         <h3>Option A: Automated CLI Script (<code>rfp-cli</code>)</h3>
         <pre><code>.\Tools\Build\flash_e2lite.ps1</code></pre>
@@ -515,11 +547,19 @@ cmake --build build_ra4m1</code></pre>
             </ul>
           </li>
           <li>Click <strong>Debug</strong> to flash and halt at <code>main()</code> / <code>hal_entry()</code>.</li>
+          <li>Add global control &amp; monitoring symbols (<code>App/BldcMtrDrv_Autosar.c</code>) to e&sup2; studio <strong>Expressions</strong>:
+            <ul>
+              <li><code>g_cmd_duty_permille</code> (<code>0..1000</code>, 0.1% resolution; e.g. <code>250</code> = 25%, <code>500</code> = 50%, <code>0</code> = stop / clear stall)</li>
+              <li><code>g_cmd_direction</code> (<code>0</code> = FWD, <code>1</code> = REV)</li>
+              <li><code>g_mon_state</code> (<code>0</code> = STANDSTILL, <code>3</code> = OPEN_LOOP, <code>4</code> = RUNNING, <code>5</code> = STALL, <code>6</code> = FAULT)</li>
+              <li><code>g_mon_speed_rpm</code>, <code>g_mon_current_mA</code>, <code>g_mon_peak_curr_mA</code>, <code>g_mon_fault_flags</code>, <code>g_mon_heartbeat_1ms</code></li>
+            </ul>
+          </li>
         </ol>
       </section>
 
       <section id="restore">
-        <h2>8. Restoring the Original Arduino Bootloader (Optional)</h2>
+        <h2>9. Restoring the Original Arduino Bootloader (Optional)</h2>
         <p>
           Flashing at <code>0x00000000</code> overwrites the factory Arduino UNO R4 Minima DFU bootloader.
           To restore Arduino IDE USB uploading at any time, flash <code>bootloaders/UNO_R4/dfu_minima.hex</code> from the

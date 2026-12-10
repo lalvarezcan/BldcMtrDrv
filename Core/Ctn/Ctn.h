@@ -38,6 +38,31 @@ typedef struct
     uint16_t        valid_zc_count;      /**< Consecutive valid alternating ZCs       */
 } Ctn_Measurements_t;
 
+/** Verdict of the open-loop comparator polarity self-check. */
+typedef enum
+{
+    CTN_POLARITY_UNKNOWN  = 0, /**< Not enough comparator events observed yet     */
+    CTN_POLARITY_OK       = 1, /**< Code->sector mapping agrees with forced sector */
+    CTN_POLARITY_INVERTED = 2, /**< Mapping is 180 deg off: BEMF pins inverted     */
+    CTN_POLARITY_UNCLEAR  = 3  /**< Events spread evenly (noise / rotor not moving)*/
+} Ctn_PolarityVerdict_t;
+
+/**
+ * Open-loop startup diagnostics (3-pin SW_XOR mode only), reset at every start.
+ * sector_offset_hist[k] counts comparator code changes whose decoded ZC sector
+ * is k sectors ahead (along the commanded direction) of the forced sector.
+ * Healthy wiring peaks at k = 0 (ZC in the active sector) and k = 5 (rotor
+ * lagging one step); inverted comparator polarity peaks at k = 3 and k = 2.
+ */
+typedef struct
+{
+    uint16_t              sector_offset_hist[6];
+    uint16_t              forced_steps;     /**< Commutations forced by dwell timeout */
+    uint16_t              zc_steps;         /**< Commutations scheduled from a ZC      */
+    uint16_t              floating_rejects; /**< Post-blank codes decoding outside offset 0/+1 */
+    Ctn_PolarityVerdict_t polarity;
+} Ctn_StartupDiag_t;
+
 /** Fault notification callback invoked by Ctn from ISR context. */
 typedef void (*Ctn_FaultCb_t)(uint16_t fault_flags, void *p_user_ctx);
 
@@ -76,6 +101,23 @@ typedef struct
     /* Peak current capture helper used during State 1 (Inductance Sense / IPD). */
     volatile uint8_t         ipd_capture_en;
     volatile int32_t         ipd_peak_mA;
+
+    /* ZC-synchronized open-loop startup (3-pin SW_XOR mode). */
+    volatile uint8_t         startup_sync_en;      /**< ZC-driven open-loop active       */
+    volatile uint8_t         step_zc_pending;      /**< ZC accepted in active sector     */
+    volatile uint32_t        startup_ref_ticks;    /**< Last step length (blanking ref)  */
+    volatile uint16_t        comm_count;           /**< Total sector changes (wraps)     */
+
+    /* Cycle-by-cycle integral current limiter (0 = disabled). */
+    volatile int32_t         ilim_mA;
+    volatile uint16_t        duty_out;             /**< Duty actually applied (<= duty)  */
+
+    /* Startup diagnostics (see Ctn_StartupDiag_t). */
+    volatile uint16_t        diag_hist[6];
+    volatile uint16_t        diag_forced_steps;
+    volatile uint16_t        diag_zc_steps;
+    volatile uint16_t        diag_floating_rejects;
+    volatile uint8_t         diag_last_code;
 } Ctn_t;
 
 /** Initialize a sensorless commutation instance. */
@@ -120,6 +162,36 @@ uint32_t Ctn_GetLastZcUs(const Ctn_t *p_ctx);
 
 /** Force a specific commutation sector (0..5) and duty (IPD, Align, Open-Loop). */
 void Ctn_ForceSector(Ctn_t *p_ctx, uint8_t sector, uint16_t duty_permille);
+
+/**
+ * @brief  Begin ZC-synchronized open-loop startup (3-pin SW_XOR mode).
+ *         Immediately forces the sector following @p aligned_sector, then every
+ *         accepted floating-phase ZC schedules the next commutation through the
+ *         hardware countdown timer. Ctn_StartupForceStepIfDue() is the fallback
+ *         when no ZC shows up within the dwell timeout.
+ */
+void Ctn_StartupBegin(Ctn_t *p_ctx, uint8_t aligned_sector, uint16_t duty_permille);
+
+/**
+ * @brief  Force the next sector if no ZC was accepted in the active sector and
+ *         at least @p timeout_ticks elapsed since the last commutation.
+ *         Resets the consecutive ZC count (valid_zc_count).
+ * @return 1 if a forced commutation was applied, else 0.
+ */
+uint8_t Ctn_StartupForceStepIfDue(Ctn_t *p_ctx, uint32_t timeout_ticks);
+
+/** Return the total number of applied sector changes (wrapping counter). */
+uint16_t Ctn_GetCommCount(const Ctn_t *p_ctx);
+
+/** Copy the open-loop startup diagnostics and compute the polarity verdict. */
+void Ctn_GetStartupDiag(const Ctn_t *p_ctx, Ctn_StartupDiag_t *p_out);
+
+/**
+ * @brief  Set the cycle-by-cycle current limit (mA, 0 = disabled).
+ *         Enabling from disabled soft-starts the applied duty from 0; changing
+ *         between non-zero limits keeps the applied duty continuous.
+ */
+void Ctn_SetCurrentLimit(Ctn_t *p_ctx, int32_t limit_mA);
 
 /** Start/stop peak absolute current capture for Inductance Sense (IPD). */
 void    Ctn_IpdStartCapture(Ctn_t *p_ctx);

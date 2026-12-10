@@ -11,23 +11,19 @@
 
 static Hal_Status_t TLE9563_WaitCommand(void)
 {
-    uint32_t tries;
-    uint8_t  err;
+    uint8_t err;
 
+    /* Exact bldc-legacy waitForTleCommandToComplete() sequence */
     (void)TLE9563_deviceDriverCyclicTask();
-    for (tries = 0U; tries < TLE9563_CMD_POLL_MAX; tries++)
+    do
     {
         err = TLE9563_deviceDriverCyclicTask();
         if (err == TLE9563_DEVICEDRIVER_ERRORLOG_SPI_RECEIVE_ERR)
         {
             return HAL_ERR_HW;
         }
-        if (err != TLE9563_DEVICEDRIVER_ERRORLOG_BUSY)
-        {
-            return HAL_OK;
-        }
-    }
-    return HAL_ERR_TIMEOUT;
+    } while (err == TLE9563_DEVICEDRIVER_ERRORLOG_BUSY);
+    return HAL_OK;
 }
 
 static Hal_Status_t TLE9563_MapGain(uint8_t gain_vv, tCSA_gain *p_enum_out)
@@ -72,7 +68,7 @@ static Hal_Status_t TLE9563_Op_Init(void *p_raw_ctx)
         return HAL_ERR_HW;
     }
 
-    /* Enable charge pump and CSA, configure filter, direction, gain, OC. */
+    /* Exact bldc-legacy/main.c TLE9563 initialization sequence */
     (void)TLE9563_enCp();
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
 
@@ -98,50 +94,6 @@ static Hal_Status_t TLE9563_Op_Init(void *p_raw_ctx)
             : BDRV_numberOfPwmInputs_3pwm);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
 
-    /* Configure pre-charge / pre-discharge times (107 ns), max current (150 mA),
-     * initial pre-charge/pre-discharge currents, static currents, and active/FW
-     * charge/discharge currents (150 mA) tuned for NVMFWS2D9N04XM (Qg = 15.7 nC). */
-    (void)TLE9563_setBdrvHb1PreChargeTime(BDRV_preChargeDischargeTime_107ns);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb2PreChargeTime(BDRV_preChargeDischargeTime_107ns);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb3PreChargeTime(BDRV_preChargeDischargeTime_107ns);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-
-    (void)TLE9563_setBdrvHb1PreDischargeTime(BDRV_preChargeDischargeTime_107ns);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb2PreDischargeTime(BDRV_preChargeDischargeTime_107ns);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb3PreDischargeTime(BDRV_preChargeDischargeTime_107ns);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-
-    (void)TLE9563_setBdrvHb1MaxChargeCur(BDRV_maxChargeCur_150ma);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb2MaxChargeCur(BDRV_maxChargeCur_150ma);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb3MaxChargeCur(BDRV_maxChargeCur_150ma);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-
-    (void)TLE9563_setBdrvHb1InitPreChargeCur(BDRV_chargeCur_150mA);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb1InitPreDischargeCur(BDRV_dischargeCur_150mA);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb2InitPreChargeCur(BDRV_chargeCur_150mA);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb2InitPreDischargeCur(BDRV_dischargeCur_150mA);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb3InitPreChargeCur(BDRV_chargeCur_150mA);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb3InitPreDischargeCur(BDRV_dischargeCur_150mA);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-
-    (void)TLE9563_setBdrvHb1StaticChargeDischargeCur(BDRV_staticChargeDischargeCur_112mA2);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb2StaticChargeDischargeCur(BDRV_staticChargeDischargeCur_112mA2);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setBdrvHb3StaticChargeDischargeCur(BDRV_staticChargeDischargeCur_112mA2);
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-
     (void)TLE9563_setBdrvHb1ActChargeCur(BDRV_chargeCur_150mA);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
     (void)TLE9563_setBdrvHb1ActDischargeCur(BDRV_dischargeCur_150mA);
@@ -163,45 +115,41 @@ static Hal_Status_t TLE9563_Op_Init(void *p_raw_ctx)
     (void)TLE9563_setBdrvHb3FwChargeAndDischargeCur(BDRV_chargeCur_150mA);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
 
-    /* Configure 800 mV drain-source over-voltage monitoring on HS1-3 & LS1-3. */
-    (void)TLE9563_setVdsHs1OverVoltThresh(VDS_hsOverVoltThresh_800mv);
+    (void)TLE9563_setVdsFiltTime(VDS_filtTime_6us);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setVdsHs2OverVoltThresh(VDS_hsOverVoltThresh_800mv);
+    (void)TLE9563_setVdsHs1OverVoltThresh(VDS_hsOverVoltThresh_400mv);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setVdsHs3OverVoltThresh(VDS_hsOverVoltThresh_800mv);
+    (void)TLE9563_setVdsHs2OverVoltThresh(VDS_hsOverVoltThresh_400mv);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setVdsLs1OverVoltThresh(VDS_lsOverVoltThresh_800mv);
+    (void)TLE9563_setVdsHs3OverVoltThresh(VDS_hsOverVoltThresh_400mv);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setVdsLs2OverVoltThresh(VDS_lsOverVoltThresh_800mv);
+    (void)TLE9563_setVdsLs1OverVoltThresh(VDS_lsOverVoltThresh_400mv);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_setVdsLs3OverVoltThresh(VDS_lsOverVoltThresh_800mv);
+    (void)TLE9563_setVdsLs2OverVoltThresh(VDS_lsOverVoltThresh_400mv);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-
-    /* Start with bridge outputs safely disabled until set_stage_enable(1). */
-    (void)TLE9563_disBdrvHb1PwmMode();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_disBdrvHb2PwmMode();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_disBdrvHb3PwmMode();
+    (void)TLE9563_setVdsLs3OverVoltThresh(VDS_lsOverVoltThresh_400mv);
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
 
-    /* Clear DSOV and all startup diagnostic status registers. */
+    (void)TLE9563_setBdrvHb1Mode(BDRV_hb1Mode_hs1on);
+    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+    (void)TLE9563_setBdrvHb2Mode(BDRV_hb2Mode_hs2on);
+    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+    (void)TLE9563_setBdrvHb3Mode(BDRV_hb3Mode_hs3on);
+    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+
+    (void)TLE9563_enBdrvHb1PwmMode();
+    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+    (void)TLE9563_enBdrvHb2PwmMode();
+    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+    (void)TLE9563_enBdrvHb3PwmMode();
+    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+
     (void)TLE9563_clrDsovSts();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_clrSupSts();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_clrThermSts();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_clrDevSts();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_clrBusSts();
-    if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
-    (void)TLE9563_clrHsOlOcOtSts();
     if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
 
     p_ctx->active_gain_vv = p_ctx->cfg.init_gain_vv;
     p_ctx->active_csa_dir = p_ctx->cfg.init_csa_dir;
-    p_ctx->stage_enabled  = 0U;
+    p_ctx->stage_enabled  = 1U;
     p_ctx->initialized    = 1U;
     return HAL_OK;
 }
@@ -240,6 +188,12 @@ static Hal_Status_t TLE9563_Op_SetStageEnable(void *p_raw_ctx, uint8_t enable)
         (void)TLE9563_disBdrvHb2PwmMode();
         if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
         (void)TLE9563_disBdrvHb3PwmMode();
+        if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+        (void)TLE9563_setBdrvHb1Mode(BDRV_hb1Mode_passiveoff);
+        if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+        (void)TLE9563_setBdrvHb2Mode(BDRV_hb2Mode_passiveoff);
+        if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
+        (void)TLE9563_setBdrvHb3Mode(BDRV_hb3Mode_passiveoff);
         if ((st = TLE9563_WaitCommand()) != HAL_OK) { return st; }
         p_ctx->stage_enabled = 0U;
     }

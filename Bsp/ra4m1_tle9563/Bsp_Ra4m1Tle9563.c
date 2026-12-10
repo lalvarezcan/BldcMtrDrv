@@ -49,9 +49,10 @@ Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
     /* D5/D6/D7 (P102/P106/P107) have no ICU IRQ lines -> sample in 16 kHz PWM ISR. */
     Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
 #endif
+    /* Initialize ADC0 BEFORE starting 16 kHz PWM ISR (which triggers ADC scans). */
     if ((st = Hal_Tmr_Init())  != HAL_OK) { return st; }
-    if ((st = Hal_Pwm_Init())  != HAL_OK) { return st; }
     if ((st = Hal_Adc_Init())  != HAL_OK) { return st; }
+    if ((st = Hal_Pwm_Init())  != HAL_OK) { return st; }
     if ((st = Hal_Wdog_Init()) != HAL_OK) { return st; }
 
     *p_gatedrv_out = TLE9563_Adapter_Create(&g_bsp_tle9563, &k_bsp_tle9563_cfg);
