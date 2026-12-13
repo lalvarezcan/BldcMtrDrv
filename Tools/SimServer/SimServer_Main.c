@@ -37,14 +37,14 @@
 #  define SOCK_CLOSE(s) close(s)
 #endif
 
-#include "../../Bsp/Bsp_Board.h"
-#include "../../Cfg/Motor_Cfg.h"
-#include "../../Cfg/Start_Cfg.h"
-#include "../../Core/Mtr/Mtr.h"
-#include "../../Interfaces/hal_gpio.h"
-#include "../../Interfaces/hal_pwm.h"
-#include "../../Ports/host_sim/HostSim_Hal.h"
-#include "../../Ports/host_sim/MotorPlant_Sim.h"
+#include "Bsp_Board.h"
+#include "Motor_Cfg.h"
+#include "Start_Cfg.h"
+#include "Mtr.h"
+#include "BldcMtrDrv_Hal_gpio.h"
+#include "BldcMtrDrv_Hal_pwm.h"
+#include "HostSim_BldcMtrDrv_Hal.h"
+#include "MotorPlant_Sim.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -347,7 +347,7 @@ static void SimEngine_Reset(SimEngine_t *e)
 
     HostSim_Reset();
     (void)Bsp_Init(&e->gatedrv, &e->cal);
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
     (void)Mtr_Init(&e->mtr, &e->gatedrv, &e->cal);
 
     MotorPlant_GetDefaultParams(&e->params);
@@ -360,7 +360,7 @@ static void SimEngine_Reset(SimEngine_t *e)
     e->applied_duty_pct = 0.0;
     e->soft_ramp        = 1U;
     e->cmd_dir          = CTN_DIR_FORWARD;
-    e->bemf_sample_mode = Hal_Gpio_GetBemfSampleMode();
+    e->bemf_sample_mode = BldcMtrDrv_Hal_Gpio_GetBemfSampleMode();
 
     MotorPlant_Init(&e->plant, &e->params, 150.0);
     Mtr_SetPhaseAdvanceDegX10(&e->mtr, 150U);
@@ -768,7 +768,7 @@ static size_t BuildStateJson(const SimEngine_t *e,
         e->applied_duty_pct,
         (double)e->mtr.ctn.duty * 0.1,
         (unsigned)e->soft_ramp,
-        (unsigned)Hal_Gpio_GetBemfSampleMode(),
+        (unsigned)BldcMtrDrv_Hal_Gpio_GetBemfSampleMode(),
         e->plant.params.vbus_V,
         e->plant.torque_load_Nm,
         e->plant.torque_em_Nm,
@@ -793,7 +793,7 @@ static size_t BuildStateJson(const SimEngine_t *e,
         e->plant.bemf_V[0], e->plant.bemf_V[1], e->plant.bemf_V[2],
         (double)MOTOR_CFG_OC_THRESH_MA * 0.001,
         e->plant.params.pwm_freq_Hz,
-        (unsigned)Hal_Pwm_GetDeadTimeNs(),
+        (unsigned)BldcMtrDrv_Hal_Pwm_GetDeadTimeNs(),
         e->plant.params.l_pp_H,
         e->plant.params.r_pp_Ohm,
         e->plant.params.mosfet_rds_on_Ohm,
@@ -1075,7 +1075,7 @@ static size_t BuildStateBinary(SimEngine_t *e,
     out[38] = e->plant.bemf_V[2];
     out[39] = (double)MOTOR_CFG_OC_THRESH_MA * 0.001;
     out[40] = e->plant.params.pwm_freq_Hz;
-    out[41] = (double)Hal_Pwm_GetDeadTimeNs();
+    out[41] = (double)BldcMtrDrv_Hal_Pwm_GetDeadTimeNs();
     out[42] = e->plant.params.l_pp_H;
     out[43] = e->plant.params.r_pp_Ohm;
     out[44] = e->plant.params.mosfet_rds_on_Ohm;
@@ -1089,7 +1089,7 @@ static size_t BuildStateBinary(SimEngine_t *e,
     out[52] = t_view_0;
     out[53] = t_view_1;
     out[54] = (double)out_n;
-    out[55] = (double)Hal_Gpio_GetBemfSampleMode();
+    out[55] = (double)BldcMtrDrv_Hal_Gpio_GetBemfSampleMode();
 
     for (uint32_t i = 0U; i < out_n; i++)
     {
@@ -1193,9 +1193,9 @@ static void ParseControlBody(const char *body,
         Hal_BemfSampleMode_t want = (ival != 0)
                                   ? HAL_BEMF_SAMPLE_PWM_16KHZ
                                   : HAL_BEMF_SAMPLE_EXT_IRQ;
-        if (Hal_Gpio_GetBemfSampleMode() != want)
+        if (BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() != want)
         {
-            Hal_Gpio_SetBemfSampleMode(want);
+            BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(want);
         }
         g_eng.bemf_sample_mode = want;
     }

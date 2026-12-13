@@ -1,19 +1,31 @@
 <#
 .SYNOPSIS
     Flash the standalone BldcMtrDrv RA4M1 image onto an Arduino UNO R4 Minima
-    using a Renesas E2 Lite debugger via Renesas Flash Programmer CLI (rfp-cli).
+    using a Renesas E2 Lite, E2 Emulator, or E1 Emulator via Renesas Flash
+    Programmer CLI (rfp-cli).
 
 .PARAMETER ImagePath
     Path to the .srec or .hex image (default: build_ra4m1/bldcmtrdrv_ra4m1.srec).
+
+.PARAMETER Tool
+    Renesas emulator tool for rfp-cli: e2l (E2 Lite, default), e2 (E2 Emulator),
+    or e1 (E1 Emulator, Windows-only, requires -Interface uart on RA4M1).
+
+.PARAMETER Interface
+    Target communication interface: swd (default, E2/E2 Lite) or uart (SCI9 boot mode).
 
 .PARAMETER RfpCli
     Path to rfp-cli.exe if not in PATH.
 
 .PARAMETER SupplyPower
-    Optional: supply 3.3 V / 5.0 V from E2 Lite (default: external USB/VIN power).
+    Optional: supply 5.0 V from the emulator (default: external USB/VIN power).
 #>
 param(
     [string]$ImagePath = "",
+    [ValidateSet("e2l", "e2", "e1")]
+    [string]$Tool = "e2l",
+    [ValidateSet("swd", "uart")]
+    [string]$Interface = "swd",
     [string]$RfpCli = "rfp-cli",
     [switch]$SupplyPower
 )
@@ -45,15 +57,19 @@ if (-not (Get-Command $RfpCli -ErrorAction SilentlyContinue)) {
     }
 }
 
-Write-Host "=== Flashing RA4M1 (R7FA4M1AB3CFM) via Renesas E2 Lite (SWD) ===" -ForegroundColor Cyan
+Write-Host "=== Flashing RA4M1 (R7FA4M1AB3CFM) via Renesas $Tool ($Interface) ===" -ForegroundColor Cyan
 Write-Host "Image : $ImagePath"
-Write-Host "Tool  : $RfpCli"
+Write-Host "Tool  : $RfpCli (-tool $Tool -interface $Interface)"
 
 $argsList = @(
     "-device", "RA",
-    "-tool",   "e2l",
-    "-interface", "swd",
-    "-speed",  "4000000",
+    "-tool",   $Tool,
+    "-interface", $Interface
+)
+if ($Interface -eq "swd") {
+    $argsList += @("-speed", "4000000")
+}
+$argsList += @(
     "-erase",
     "-program",
     "-verify",

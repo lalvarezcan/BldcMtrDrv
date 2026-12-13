@@ -142,55 +142,86 @@ cmake --build build_ra4m1
 
 ---
 
-## 7. Wiring the Renesas E2 Lite to Arduino UNO R4 Minima
+## 7. Wiring Renesas Emulators (E2 Lite, E2 Emulator, and E1 Emulator)
 
-The Arduino UNO R4 Minima exposes a standard **10-pin 1.27 mm Arm Cortex-M SWD header** (`J4`, next to the RA4M1 MCU). Connect the **Renesas E2 Lite** (14-pin 2.54 mm ribbon cable) to the UNO R4 Minima 10-pin SWD header using a 14-to-10-pin adapter or jumper wires:
+The Arduino UNO R4 Minima exposes a standard **10-pin 1.27 mm Arm Cortex-M SWD header** (`J4`, next to the RA4M1 MCU).
 
-| E2 Lite (14-pin Header) | Signal | Arduino UNO R4 Minima (10-pin SWD `J4`) | RA4M1 Pin |
+### 7.1 Renesas E2 Lite (14-pin) & E2 Emulator (20-pin) — SWD Mode (Recommended)
+
+Both **E2 Lite** and **E2 Emulator** natively support **SWD** flashing and live **e² studio** debugging on RA4M1:
+
+| E2 Lite (14-pin 2.54 mm) | E2 Emulator (20-pin 1.27 mm) | Signal | Arduino UNO R4 Minima (`J4` 10-pin SWD) | RA4M1 Pin |
+|---|---|---|---|---|
+| Pin 8 (`VCC` / `TVDD`) | Pin 1 (`VTREF`) | `VTREF` (5.0 V logic ref) | Pin 1 (`VCC`) | `VCC` (5 V) |
+| Pin 7 (`TMS` / `SWDIO`) | Pin 2 (`SWDIO`) | `SWDIO` | Pin 2 (`SWDIO`) | `P108` |
+| Pin 9 (`TCK` / `SWCLK`) | Pin 4 (`SWCLK`) | `SWCLK` | Pin 4 (`SWCLK`) | `P300` |
+| Pin 13 (`RESET`) | Pin 10 (`RESET#`) | `RESET#` | Pin 10 (`RESET`) | `RES#` |
+| Pin 2, 12, 14 (`GND`) | Pin 3, 5, 9 (`GND`) | `GND` | Pin 3, 5, 9 (`GND`) | `VSS` |
+
+> [!TIP]
+> The **E2 Emulator** ships with a 20-pin (1.27 mm) target cable whose pins 1–10 match the standard 10-pin Cortex Debug SWD header (`J4`) pin-for-pin when using a 20-to-10-pin Arm SWD adapter.
+
+### 7.2 Renesas E1 Emulator (14-pin) — Serial Boot Mode (2-Wire UART)
+
+The legacy **Renesas E1 Emulator** (Windows-only) does **not** support Arm Cortex-M SWD debugging on the RA family. However, it can still flash the RA4M1 standalone image using **Renesas Flash Programmer (RFP) V3.x** over the RA4M1 factory **SCI9 Serial Boot Mode (2-wire UART)**:
+
+| E1 Emulator (14-pin 2.54 mm) | Signal | Arduino UNO R4 Minima | RA4M1 Pin |
 |---|---|---|---|
-| Pin 8 (`VCC` / `TVDD`) | `VTREF` (5.0 V logic ref) | Pin 1 (`VCC`) | `VCC` (5 V) |
-| Pin 7 (`TMS` / `SWDIO`) | `SWDIO` | Pin 2 (`SWDIO`) | `P108` |
-| Pin 9 (`TCK` / `SWCLK`) | `SWCLK` | Pin 4 (`SWCLK`) | `P300` |
-| Pin 13 (`RESET`) | `RESET#` | Pin 10 (`RESET`) | `RES#` |
-| Pin 2, 12, 14 (`GND`) | `GND` | Pin 3, 5, 9 (`GND`) | `VSS` |
+| Pin 8 (`UVCC`) | `VTREF` (5.0 V ref) | `5V` / `J4` Pin 1 (`VCC`) | `VCC` (5 V) |
+| Pin 5 (`TXD`) | Host TX → MCU `RXD9` | `P110` (`D12` — disconnect shield while flashing) | `P110` (`RXD9`) |
+| Pin 11 (`RXD`) | Host RX ← MCU `TXD9` | `P109` (`D11` — disconnect shield while flashing) | `P109` (`TXD9`) |
+| Pin 7 (`MD` / `UB`) | Boot Mode Select | `MD` (`P201` — pulled LOW during reset to enter Boot Mode) | `P201` (`MD`) |
+| Pin 13 (`RESET`) | `RESET#` | `J4` Pin 10 (`RESET`) | `RES#` |
+| Pin 2, 12, 14 (`GND`) | `GND` | `GND` | `VSS` |
 
 > [!IMPORTANT]
-> - **Powering the board:** Supply power to the Arduino UNO R4 Minima via USB-C or via the TLE956x shield `VIN` jumper (`P5`), **or** enable E2 Lite target power (`-SupplyPower`) only when the motor power stage (`VBAT`) is disconnected. Never back-power the E2 Lite from an energized motor supply without verifying common ground first.
-> - **Reset jumper (`P1` on TLE956x shield):** Keep `P1` **open** while flashing or debugging with E2 Lite so the TLE9563 `RSTN` pin does not hold the RA4M1 in reset while the SBC watchdog is unserviced during breakpoints.
+> - **Powering the board:** Supply power to the Arduino UNO R4 Minima via USB-C or via the TLE956x shield `VIN` jumper (`P5`), **or** enable emulator target power (`-SupplyPower`) only when the motor power stage (`VBAT`) is disconnected. Never back-power the emulator from an energized motor supply without verifying common ground first.
+> - **Reset jumper (`P1` on TLE956x shield):** Keep `P1` **open** while flashing or debugging so the TLE9563 `RSTN` pin does not hold the RA4M1 in reset while the SBC watchdog is unserviced during breakpoints.
+> - **E1 UART conflict:** Because `P109`/`P110` (`SCI9` boot pins) are shared with `SPI1` (`D11`/`D12`) on the TLE9563 shield, unplug the shield while flashing via E1 UART Boot Mode, or prefer **E2 Lite** / **E2 Emulator** over SWD (`J4`) so the shield can remain connected.
 
 ---
 
-## 8. Flashing with Renesas E2 Lite (No Bootloader)
+## 8. Flashing with E2 Lite, E2 Emulator, or E1 Emulator (No Bootloader)
 
 ### Option A: Automated CLI Script (`rfp-cli`)
 
 ```powershell
+# Renesas E2 Lite over SWD (default)
 .\Tools\Build\flash_e2lite.ps1
+
+# Renesas E2 Emulator over SWD
+.\Tools\Build\flash_e2lite.ps1 -Tool e2 -Interface swd
+
+# Renesas E1 Emulator over SCI9 2-wire UART Boot Mode (Windows-only)
+.\Tools\Build\flash_e2lite.ps1 -Tool e1 -Interface uart
 ```
 
 Or specify a custom image or `rfp-cli.exe` location:
 
 ```powershell
-.\Tools\Build\flash_e2lite.ps1 -ImagePath build_ra4m1\bldcmtrdrv_ra4m1.hex -RfpCli "C:\Program Files (x86)\Renesas Electronics\Programming Tools\Renesas Flash Programmer V3.18\rfp-cli.exe"
+.\Tools\Build\flash_e2lite.ps1 -Tool e2 -ImagePath build_ra4m1\bldcmtrdrv_ra4m1.hex -RfpCli "C:\Program Files (x86)\Renesas Electronics\Programming Tools\Renesas Flash Programmer V3.18\rfp-cli.exe"
 ```
 
 ### Option B: Renesas Flash Programmer (RFP) GUI
 
 1. Open **Renesas Flash Programmer V3.x** and click **File → New Project**.
-2. Configure the project:
-   - **Microcontroller:** `RA` (auto-detects `R7FA4M1AB3CFM` over SWD)
-   - **Tool:** `E2 emulator Lite`
-   - **Interface:** `SWD` (Speed: `4 MHz`, Power: `None` if powered by USB/VIN)
+2. Configure the project according to your emulator:
+   - **Microcontroller:** `RA` (auto-detects `R7FA4M1AB3CFM`)
+   - **Tool:**
+     - `E2 emulator Lite` (for **E2 Lite**, Interface: `SWD`, Speed: `4 MHz`)
+     - `E2 emulator` (for **E2 Emulator**, Interface: `SWD`, Speed: `4 MHz`)
+     - `E1` (for **E1 Emulator**, Interface: `2 wire UART`, Boot Mode on `SCI9`)
+   - **Power:** `None` if powered by USB/VIN.
 3. Under the **Operation** tab, select `build_ra4m1\bldcmtrdrv_ra4m1.srec` (or `.hex`).
 4. Check **Erase**, **Program**, and **Verify**.
 5. Click **Start**. Once complete, the RA4M1 resets and boots directly from `0x00000000`.
 
-### Option C: Live Debugging in Renesas e² studio
+### Option C: Live Debugging in Renesas e² studio (E2 Lite & E2 Emulator)
 
 1. Open **e² studio** → **Run → Debug Configurations → Renesas GDB Hardware Debugging**.
 2. Set **C/C++ Application** to `build_ra4m1\bldcmtrdrv_ra4m1.elf` (built with `-BuildType Debug`).
 3. Under the **Debugger** tab:
-   - **Debug hardware:** `E2 Lite (ARM)`
+   - **Debug hardware:** `E2 Lite (ARM)` **or** `E2 (ARM)` *(E1 does not support Arm SWD debugging)*
    - **Target Device:** `R7FA4M1AB`
    - **Connection Type:** `SWD`
 4. Click **Debug** to flash and halt at `main()` / `hal_entry()`.

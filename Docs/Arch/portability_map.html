@@ -110,6 +110,129 @@
       display: block;
       max-width: none !important;
     }
+    .legend-bar {
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      padding: 7px 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      z-index: 9;
+    }
+    .legend-title {
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-right: 4px;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .legend-item:hover {
+      background: #f1f5f9;
+      border-color: #94a3b8;
+    }
+    .legend-item.active {
+      background: #0f172a;
+      border-color: #0f172a;
+      color: #ffffff;
+    }
+    .legend-swatch {
+      width: 24px;
+      height: 0;
+      display: inline-block;
+      border-top: 2.5px solid #334155;
+    }
+    .legend-hint {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    #stage svg .flowchart-link {
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      transition: opacity 0.14s ease, stroke-width 0.14s ease, filter 0.14s ease;
+    }
+    #stage svg .edge-hit-target {
+      fill: none;
+      stroke: transparent;
+      stroke-width: 16px;
+      cursor: pointer;
+      pointer-events: stroke;
+    }
+    #stage svg.trace-active .flowchart-link {
+      opacity: 0.11 !important;
+    }
+    #stage svg.trace-active .edgeLabel {
+      opacity: 0.15 !important;
+      transition: opacity 0.14s ease;
+    }
+    #stage svg.trace-active .node {
+      opacity: 0.42;
+      transition: opacity 0.14s ease, filter 0.14s ease;
+    }
+    #stage svg .flowchart-link.is-hl {
+      opacity: 1 !important;
+      stroke-width: 4.8px !important;
+      filter: drop-shadow(0 0 5px rgba(14, 165, 233, 0.85));
+    }
+    #stage svg .edgeLabel.is-hl {
+      opacity: 1 !important;
+      font-weight: 700;
+    }
+    #stage svg .node.is-hl {
+      opacity: 1 !important;
+      filter: drop-shadow(0 0 8px rgba(2, 132, 199, 0.65));
+    }
+    #stage svg .node {
+      cursor: pointer;
+    }
+    #traceToast {
+      display: none;
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+      z-index: 25;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 32px);
+    }
+    #traceToast.show { display: inline-flex; }
+    .trace-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .trace-pin {
+      font-size: 10.5px;
+      background: #0284c7;
+      color: #ffffff;
+      padding: 2px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
     #sourceDrawer {
       display: none;
       position: fixed;
@@ -152,6 +275,8 @@
       white-space: pre;
     }
   </style>
+  <script src="../../Tools/ArchRender/mermaid.min.js"></script>
+  <script src="../../Tools/ArchRender/edge_router.js"></script>
 </head>
 <body>
   <header>
@@ -170,11 +295,29 @@
     </div>
   </header>
 
+  <div class="legend-bar" id="legendBar">
+    <span class="legend-title">Connectors:</span>
+    <button class="legend-item" data-cat="call"><span class="legend-swatch" style="border-top:2.5px solid #059669"></span>Runtime / Core Call</button>
+    <button class="legend-item" data-cat="hal"><span class="legend-swatch" style="border-top:2.5px solid #7c3aed"></span>HAL Contract</button>
+    <button class="legend-item" data-cat="cfg"><span class="legend-swatch" style="border-top:2.5px dashed #d97706"></span>Compile-Time Config</button>
+    <button class="legend-item" data-cat="impl"><span class="legend-swatch" style="border-top:2.5px dashed #2563eb"></span>Implements / BSP Init</button>
+    <button class="legend-item" data-cat="bsp"><span class="legend-swatch" style="border-top:2.5px solid #ca8a04"></span>Board Wiring</button>
+    <button class="legend-item" data-cat="mcu"><span class="legend-swatch" style="border-top:2.5px solid #e11d48"></span>MCU Registers</button>
+    <button class="legend-item" data-cat="hw"><span class="legend-swatch" style="border-top:3.5px solid #0f172a"></span>Physical HW Bus</button>
+    <span class="legend-hint">Hover any curve or module to trace · Click to pin · Esc to clear</span>
+  </div>
+
   <main id="viewport">
     <div id="stage">
-      <svg id="diag_portability_map" width="2803.44921875" xmlns="http://www.w3.org/2000/svg" class="flowchart" height="2310" viewBox="0 0 2803.44921875 2310" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#diag_portability_map{font-family:Segoe UI,Roboto,Arial,sans-serif;font-size:14px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#diag_portability_map .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#diag_portability_map .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#diag_portability_map .error-icon{fill:#552222;}#diag_portability_map .error-text{fill:#552222;stroke:#552222;}#diag_portability_map .edge-thickness-normal{stroke-width:1px;}#diag_portability_map .edge-thickness-thick{stroke-width:3.5px;}#diag_portability_map .edge-pattern-solid{stroke-dasharray:0;}#diag_portability_map .edge-thickness-invisible{stroke-width:0;fill:none;}#diag_portability_map .edge-pattern-dashed{stroke-dasharray:3;}#diag_portability_map .edge-pattern-dotted{stroke-dasharray:2;}#diag_portability_map .marker{fill:#333333;stroke:#333333;}#diag_portability_map .marker.cross{stroke:#333333;}#diag_portability_map svg{font-family:Segoe UI,Roboto,Arial,sans-serif;font-size:14px;}#diag_portability_map p{margin:0;}#diag_portability_map .label{font-family:Segoe UI,Roboto,Arial,sans-serif;color:#333;}#diag_portability_map .cluster-label text{fill:#333;}#diag_portability_map .cluster-label span{color:#333;}#diag_portability_map .cluster-label span p{background-color:transparent;}#diag_portability_map .label text,#diag_portability_map span{fill:#333;color:#333;}#diag_portability_map .node rect,#diag_portability_map .node circle,#diag_portability_map .node ellipse,#diag_portability_map .node polygon,#diag_portability_map .node path{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}#diag_portability_map .rough-node .label text,#diag_portability_map .node .label text,#diag_portability_map .image-shape .label,#diag_portability_map .icon-shape .label{text-anchor:middle;}#diag_portability_map .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#diag_portability_map .rough-node .label,#diag_portability_map .node .label,#diag_portability_map .image-shape .label,#diag_portability_map .icon-shape .label{text-align:center;}#diag_portability_map .node.clickable{cursor:pointer;}#diag_portability_map .root .anchor path{fill:#333333!important;stroke-width:0;stroke:#333333;}#diag_portability_map .arrowheadPath{fill:#333333;}#diag_portability_map .edgePaths .path{stroke:#333333;stroke-width:1px;}#diag_portability_map .flowchart-link{stroke:#333333;fill:none;}#diag_portability_map .edgeLabel{background-color:rgba(232,232,232, 0.8);text-align:center;}#diag_portability_map .edgeLabel p{background-color:rgba(232,232,232, 0.8);}#diag_portability_map .edgeLabel rect{opacity:0.5;background-color:rgba(232,232,232, 0.8);fill:rgba(232,232,232, 0.8);}#diag_portability_map .labelBkg{background-color:rgba(232, 232, 232, 0.5);}#diag_portability_map .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#diag_portability_map .cluster text{fill:#333;}#diag_portability_map .cluster span{color:#333;}#diag_portability_map .node .collapsed-indicator{fill:#aaaa33;stroke:none;opacity:0.6;}#diag_portability_map .node .collapsed-separator{stroke:#aaaa33;stroke-width:0.75px;}#diag_portability_map div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:Segoe UI,Roboto,Arial,sans-serif;font-size:12px;background:hsl(80, 100%, 96.2745098039%);border:1px solid #aaaa33;border-radius:2px;pointer-events:none;z-index:100;}#diag_portability_map .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#333;}#diag_portability_map rect.text{fill:none;stroke-width:0;}#diag_portability_map .icon-shape,#diag_portability_map .image-shape{background-color:rgba(232,232,232, 0.8);text-align:center;}#diag_portability_map .icon-shape p,#diag_portability_map .image-shape p{background-color:rgba(232,232,232, 0.8);padding:2px;}#diag_portability_map .icon-shape .label rect,#diag_portability_map .image-shape .label rect{opacity:0.5;background-color:rgba(232,232,232, 0.8);fill:rgba(232,232,232, 0.8);}#diag_portability_map .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#diag_portability_map .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#diag_portability_map .node .neo-node{stroke:#9370DB;}#diag_portability_map [data-look="neo"].node rect,#diag_portability_map [data-look="neo"].cluster rect,#diag_portability_map [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#diag_portability_map [data-look="neo"].swimlane.cluster rect{filter:none;}#diag_portability_map [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#diag_portability_map [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#diag_portability_map [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#diag_portability_map [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#diag_portability_map [data-look="neo"].node circle .state-start{fill:#000000;}#diag_portability_map [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#diag_portability_map [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#diag_portability_map :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}#diag_portability_map .tierGreen&gt;*{fill:rgb(220, 252, 231)!important;stroke:rgb(22, 163, 74)!important;stroke-width:2.4px!important;color:rgb(20, 83, 45)!important;}#diag_portability_map .tierGreen span{fill:rgb(220, 252, 231)!important;stroke:rgb(22, 163, 74)!important;stroke-width:2.4px!important;color:rgb(20, 83, 45)!important;}#diag_portability_map .tierGreen tspan{fill:rgb(20, 83, 45)!important;}#diag_portability_map .tierAmber&gt;*{fill:rgb(254, 243, 199)!important;stroke:rgb(217, 119, 6)!important;stroke-width:2.4px!important;color:rgb(120, 53, 15)!important;}#diag_portability_map .tierAmber span{fill:rgb(254, 243, 199)!important;stroke:rgb(217, 119, 6)!important;stroke-width:2.4px!important;color:rgb(120, 53, 15)!important;}#diag_portability_map .tierAmber tspan{fill:rgb(120, 53, 15)!important;}#diag_portability_map .tierBlue&gt;*{fill:rgb(219, 234, 254)!important;stroke:rgb(37, 99, 235)!important;stroke-width:2.4px!important;color:rgb(30, 58, 138)!important;}#diag_portability_map .tierBlue span{fill:rgb(219, 234, 254)!important;stroke:rgb(37, 99, 235)!important;stroke-width:2.4px!important;color:rgb(30, 58, 138)!important;}#diag_portability_map .tierBlue tspan{fill:rgb(30, 58, 138)!important;}#diag_portability_map .tierRed&gt;*{fill:rgb(254, 226, 226)!important;stroke:rgb(220, 38, 38)!important;stroke-width:2.4px!important;color:rgb(127, 29, 29)!important;}#diag_portability_map .tierRed span{fill:rgb(254, 226, 226)!important;stroke:rgb(220, 38, 38)!important;stroke-width:2.4px!important;color:rgb(127, 29, 29)!important;}#diag_portability_map .tierRed tspan{fill:rgb(127, 29, 29)!important;}#diag_portability_map .tierSlate&gt;*{fill:rgb(241, 245, 249)!important;stroke:rgb(100, 116, 139)!important;stroke-width:2px!important;color:rgb(30, 41, 59)!important;}#diag_portability_map .tierSlate span{fill:rgb(241, 245, 249)!important;stroke:rgb(100, 116, 139)!important;stroke-width:2px!important;color:rgb(30, 41, 59)!important;}#diag_portability_map .tierSlate tspan{fill:rgb(30, 41, 59)!important;}#diag_portability_map .stepNode&gt;*{fill:rgb(15, 23, 42)!important;stroke:rgb(2, 132, 199)!important;stroke-width:2px!important;color:rgb(248, 250, 252)!important;}#diag_portability_map .stepNode span{fill:rgb(15, 23, 42)!important;stroke:rgb(2, 132, 199)!important;stroke-width:2px!important;color:rgb(248, 250, 252)!important;}#diag_portability_map .stepNode tspan{fill:rgb(248, 250, 252)!important;}</style><g><marker id="diag_portability_map_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="diag_portability_map_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="diag_portability_map_flowchart-v2-pointEnd-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="11.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="10.5" markerHeight="14" orient="auto"><path d="M 0 0 L 11.5 7 L 0 14 z" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></path></marker><marker id="diag_portability_map_flowchart-v2-pointStart-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="1" refY="7" markerUnits="userSpaceOnUse" markerWidth="11.5" markerHeight="14" orient="auto"><polygon points="0,7 11.5,14 11.5,0" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></polygon></marker><marker id="diag_portability_map_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="diag_portability_map_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="diag_portability_map_flowchart-v2-circleEnd-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refY="5" refX="12.25" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="diag_portability_map_flowchart-v2-circleStart-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-2" refY="5" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="diag_portability_map_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="diag_portability_map_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="diag_portability_map_flowchart-v2-crossEnd-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="17.7" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5;"></path></marker><marker id="diag_portability_map_flowchart-v2-crossStart-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="-3.5" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"><g class="cluster " id="diag_portability_map-Z_HW_LAYERS" data-look="classic"><rect style="fill:#fafafa !important;stroke:#cbd5e1 !important;stroke-width:1.5px !important" x="401.70703125" y="825" width="1199.95703125" height="797"></rect><g class="cluster-label " transform="translate(706.951171875, 825)"><foreignObject width="589.46875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#334155 !important"><p>HARDWARE-COUPLED ADAPTERS — Swap Blue for New SBC · Rewrite Red for New MCU &amp; PCB</p></span></div></foreignObject></g></g><g class="cluster " id="diag_portability_map-Z_GREEN" data-look="classic"><rect style="fill:#f0fdf4 !important;stroke:#16a34a !important;stroke-width:2.6px !important" x="1621.6640625" y="547" width="686.39453125" height="598"></rect><g class="cluster-label " transform="translate(1628.486328125, 547)"><foreignObject width="672.75" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#14532d !important"><p>TIER 1 (GREEN) — 100% Portable Core &amp; Contracts · COPY ENTIRE FOLDERS AS-IS (Zero MCU / SBC Symbols)</p></span></div></foreignObject></g></g><g class="cluster " id="diag_portability_map-Z_AMBER" data-look="classic"><rect style="fill:#fffbeb !important;stroke:#d97706 !important;stroke-width:2.4px !important" x="1564.1640625" y="201" width="676.39453125" height="273"></rect><g class="cluster-label " transform="translate(1676.947265625, 201)"><foreignObject width="450.828125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#78350f !important"><p>TIER 2 (AMBER) — Motor Parameters &amp; Application Entry · COPY &amp; TUNE</p></span></div></foreignObject></g></g><g class="cluster " id="diag_portability_map-Z_RED" data-look="classic"><rect style="fill:#fef2f2 !important;stroke:#dc2626 !important;stroke-width:2.4px !important" x="421.70703125" y="851" width="539.95703125" height="745"></rect><g class="cluster-label " transform="translate(458.685546875, 851)"><foreignObject width="466" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#7f1d1d !important"><p>TIER 4 (RED) — MCU Peripherals &amp; PCB Wiring (DO NOT COPY · Write New)</p></span></div></foreignObject></g></g><g class="cluster " id="diag_portability_map-Z_BLUE" data-look="classic"><rect style="fill:#eff6ff !important;stroke:#2563eb !important;stroke-width:2.4px !important" x="981.6640625" y="1239" width="600" height="357"></rect><g class="cluster-label " transform="translate(1067.203125, 1239)"><foreignObject width="428.921875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#1e3a8a !important"><p>TIER 3 (BLUE) — SBC / Gate-Driver (MCU-Agnostic · Swap if New SBC)</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M1719.164,448L1719.164,452.333C1719.164,456.667,1719.164,465.333,1719.164,475.75C1719.164,486.167,1719.164,498.333,1719.164,510.5C1719.164,522.667,1719.164,534.833,1724.466,549.925C1729.767,565.018,1740.37,583.035,1745.671,592.044L1750.973,601.053" id="diag_portability_map-L_A_APP_G_CORE1_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_A_APP_G_CORE1_0" data-points="W3sieCI6MTcxOS4xNjQwNjI1LCJ5Ijo0NDh9LHsieCI6MTcxOS4xNjQwNjI1LCJ5Ijo0NzR9LHsieCI6MTcxOS4xNjQwNjI1LCJ5Ijo1MTAuNX0seyJ4IjoxNzE5LjE2NDA2MjUsInkiOjU0N30seyJ4IjoxNzUzLjAwMTY0MzEwNTE1ODgsInkiOjYwNC41fV0=" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M1964.801,448L1960.387,452.333C1955.972,456.667,1947.142,465.333,1942.727,475.75C1938.313,486.167,1938.313,498.333,1938.313,510.5C1938.313,522.667,1938.313,534.833,1927.787,550.063C1917.262,565.292,1896.212,583.584,1885.686,592.73L1875.161,601.876" id="diag_portability_map-L_A_CFG_G_CORE1_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_A_CFG_G_CORE1_0" data-points="W3sieCI6MTk2NC44MDEzMzkyODU3MTQyLCJ5Ijo0NDh9LHsieCI6MTkzOC4zMTI1LCJ5Ijo0NzR9LHsieCI6MTkzOC4zMTI1LCJ5Ijo1MTAuNX0seyJ4IjoxOTM4LjMxMjUsInkiOjU0N30seyJ4IjoxODcyLjE0MTg2NTA3OTM2NSwieSI6NjA0LjV9XQ==" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M2138.643,448L2141.046,452.333C2143.448,456.667,2148.254,465.333,2150.656,475.75C2153.059,486.167,2153.059,498.333,2153.059,510.5C2153.059,522.667,2153.059,534.833,2153.059,544.583C2153.059,554.333,2153.059,561.667,2153.059,565.333L2153.059,569" id="diag_portability_map-L_A_CFG_G_CORE2_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_A_CFG_G_CORE2_0" data-points="W3sieCI6MjEzOC42NDM0MTUxNzg1NzE2LCJ5Ijo0NDh9LHsieCI6MjE1My4wNTg1OTM3NSwieSI6NDc0fSx7IngiOjIxNTMuMDU4NTkzNzUsInkiOjUxMC41fSx7IngiOjIxNTMuMDU4NTkzNzUsInkiOjU0N30seyJ4IjoyMTUzLjA1ODU5Mzc1LCJ5Ijo1NzN9XQ==" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M1793.313,741.5L1793.313,751.083C1793.313,760.667,1793.313,779.833,1793.313,793.75C1793.313,807.667,1793.313,816.333,1793.313,825C1793.313,833.667,1793.313,842.333,1801.92,855.766C1810.528,869.198,1827.744,887.396,1836.352,896.495L1844.96,905.594" id="diag_portability_map-L_G_CORE1_G_IF_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_G_CORE1_G_IF_0" data-points="W3sieCI6MTc5My4zMTI1LCJ5Ijo3NDEuNX0seyJ4IjoxNzkzLjMxMjUsInkiOjc5OX0seyJ4IjoxNzkzLjMxMjUsInkiOjgyNX0seyJ4IjoxNzkzLjMxMjUsInkiOjg1MX0seyJ4IjoxODQ3LjcwOTIyMzUzMzE2MzQsInkiOjkwOC41fV0=" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M2153.059,773L2153.059,777.333C2153.059,781.667,2153.059,790.333,2153.059,799C2153.059,807.667,2153.059,816.333,2153.059,825C2153.059,833.667,2153.059,842.333,2138.833,856.142C2124.608,869.951,2096.158,888.903,2081.933,898.378L2067.708,907.854" id="diag_portability_map-L_G_CORE2_G_IF_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_G_CORE2_G_IF_0" data-points="W3sieCI6MjE1My4wNTg1OTM3NSwieSI6NzczfSx7IngiOjIxNTMuMDU4NTkzNzUsInkiOjc5OX0seyJ4IjoyMTUzLjA1ODU5Mzc1LCJ5Ijo4MjV9LHsieCI6MjE1My4wNTg1OTM3NSwieSI6ODUxfSx7IngiOjIwNjQuMzc4OTA2MjUsInkiOjkxMC4wNzE2NTM2MjY5MzM5fV0=" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M826.56,1119L831.245,1123.333C835.93,1127.667,845.301,1136.333,849.987,1148.5C854.672,1160.667,854.672,1176.333,854.672,1192C854.672,1207.667,854.672,1223.333,879.107,1246.634C903.543,1269.935,952.413,1300.87,976.849,1316.338L1001.284,1331.805" id="diag_portability_map-L_R_BSP_B_TLE_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_R_BSP_B_TLE_0" data-points="W3sieCI6ODI2LjU1OTc4OTU0MDgxNjQsInkiOjExMTl9LHsieCI6ODU0LjY3MTg3NSwieSI6MTE0NX0seyJ4Ijo4NTQuNjcxODc1LCJ5IjoxMTkyfSx7IngiOjg1NC42NzE4NzUsInkiOjEyMzl9LHsieCI6MTAwNC42NjQwNjI1LCJ5IjoxMzMzLjk0NDQ5MzY5NzE4OH1d" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M564.901,1119L560.216,1123.333C555.53,1127.667,546.16,1136.333,541.474,1148.5C536.789,1160.667,536.789,1176.333,536.789,1192C536.789,1207.667,536.789,1223.333,538.534,1234.896C540.279,1246.459,543.769,1253.918,545.514,1257.647L547.259,1261.377" id="diag_portability_map-L_R_BSP_R_PORTS_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_R_BSP_R_PORTS_0" data-points="W3sieCI6NTY0LjkwMTE0Nzk1OTE4MzYsInkiOjExMTl9LHsieCI6NTM2Ljc4OTA2MjUsInkiOjExNDV9LHsieCI6NTM2Ljc4OTA2MjUsInkiOjExOTJ9LHsieCI6NTM2Ljc4OTA2MjUsInkiOjEyMzl9LHsieCI6NTQ4Ljk1MzgwMzM5NjM1ODYsInkiOjEyNjV9XQ==" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M2077.379,149L2077.379,153.333C2077.379,157.667,2077.379,166.333,2077.379,175C2077.379,183.667,2077.379,192.333,2077.379,196.667L2077.379,201" id="diag_portability_map-L_LEGEND_Z_AMBER_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_LEGEND_Z_AMBER_0" data-points="W3sieCI6MjA3Ny4zNzg5MDYyNSwieSI6MTQ5fSx7IngiOjIwNzcuMzc4OTA2MjUsInkiOjE3NX0seyJ4IjoyMDc3LjM3ODkwNjI1LCJ5IjoyMDF9LHsieCI6MjA3Ny4zNzg5MDYyNSwieSI6MjI3fV0=" data-look="classic"></path><path d="M2064.379,1065.333L2090.409,1078.611C2116.439,1091.889,2168.499,1118.444,2013.88,1139.555C1859.26,1160.667,1497.962,1176.333,1317.313,1191.333C1136.664,1206.333,1136.664,1220.667,1136.664,1227.833L1136.664,1235" id="diag_portability_map-L_G_IF_Z_BLUE_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_G_IF_Z_BLUE_0" data-points="W3sieCI6MjA2NC4zNzg5MDYyNSwieSI6MTA2NS4zMzI5ODk5NDIyNTZ9LHsieCI6MjIyMC41NTg1OTM3NSwieSI6MTE0NX0seyJ4IjoxMTM2LjY2NDA2MjUsInkiOjExOTJ9LHsieCI6MTEzNi42NjQwNjI1LCJ5IjoxMjM5fSx7IngiOjExMzYuNjY0MDYyNSwieSI6MTIzOX1d" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M1802.564,1087.5L1788.664,1097.083C1774.764,1106.667,1746.964,1125.833,1607.481,1137.395C1467.997,1148.958,1216.83,1152.915,1091.247,1154.894L965.664,1156.873" id="diag_portability_map-L_G_IF_Z_RED_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_G_IF_Z_RED_0" data-points="W3sieCI6MTgwMi41NjQ0MjY1NTE4NzA4LCJ5IjoxMDg3LjV9LHsieCI6MTcxOS4xNjQwNjI1LCJ5IjoxMTQ1fSx7IngiOjcwMy44MjAzMTI1LCJ5IjoxMTkyfSx7IngiOjcwMy44MjAzMTI1LCJ5IjoxMjM5fSx7IngiOjk2MS42NjQwNjI1LCJ5IjoxNTY4LjM0OTQyODYxNzQxNX1d" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M620.305,1622L620.305,1626.333C620.305,1630.667,620.305,1639.333,620.305,1648C620.305,1656.667,620.305,1665.333,620.305,1669.667L620.305,1674" id="diag_portability_map-L_Z_HW_LAYERS_Z_SLATE_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_Z_HW_LAYERS_Z_SLATE_0" data-points="W3sieCI6NjIwLjMwNDY4NzUsInkiOjE1NzB9LHsieCI6NjIwLjMwNDY4NzUsInkiOjE1OTZ9LHsieCI6NjIwLjMwNDY4NzUsInkiOjE2MjJ9LHsieCI6NjIwLjMwNDY4NzUsInkiOjE2NDh9LHsieCI6NjIwLjMwNDY4NzUsInkiOjE2NzR9XQ==" data-look="classic"></path><path d="M620.305,2088L620.305,2092.333C620.305,2096.667,620.305,2105.333,620.305,2114C620.305,2122.667,620.305,2131.333,620.305,2135.667L620.305,2140" id="diag_portability_map-L_Z_SLATE_PLAYBOOK_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_Z_SLATE_PLAYBOOK_0" data-points="W3sieCI6NjIwLjMwNDY4NzUsInkiOjIwODh9LHsieCI6NjIwLjMwNDY4NzUsInkiOjIxMTR9LHsieCI6NjIwLjMwNDY4NzUsInkiOjIxNDB9XQ==" data-look="classic"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(1719.1640625, 510.5)"><g class="label" data-id="L_A_APP_G_CORE1_0" transform="translate(-62.6171875, -10.5)"><foreignObject width="125.234375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>calls Mtr / Telemetry</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1938.3125, 510.5)"><g class="label" data-id="L_A_CFG_G_CORE1_0" transform="translate(-65.6796875, -10.5)"><foreignObject width="131.359375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>compile-time params</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(2153.05859375, 510.5)"><g class="label" data-id="L_A_CFG_G_CORE2_0" transform="translate(-65.6796875, -10.5)"><foreignObject width="131.359375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>compile-time params</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_G_CORE1_G_IF_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_G_CORE2_G_IF_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(854.671875, 1192)"><g class="label" data-id="L_R_BSP_B_TLE_0" transform="translate(-30.8515625, -10.5)"><foreignObject width="61.703125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>binds SBC</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(536.7890625, 1192)"><g class="label" data-id="L_R_BSP_R_PORTS_0" transform="translate(-47.03125, -10.5)"><foreignObject width="94.0625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>configures HAL</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_LEGEND_Z_AMBER_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1742.71369, 1165.72038)"><g class="label" data-id="L_G_IF_Z_BLUE_0" transform="translate(-100, -21)"><foreignObject width="200" height="42"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="edgeLabel "><p>implemented by (hal_spi / hal_gpio)</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1391.05822, 1150.16979)"><g class="label" data-id="L_G_IF_Z_RED_0" transform="translate(-100, -21)"><foreignObject width="200" height="42"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="edgeLabel "><p>implemented by (MCU peripherals)</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_Z_HW_LAYERS_Z_SLATE_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_Z_SLATE_PLAYBOOK_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(0, 2132)"><g class="clusters"><g class="cluster " id="diag_portability_map-PLAYBOOK" data-look="classic"><rect style="fill:#e0f2fe !important;stroke:#0284c7 !important;stroke-width:2.2px !important" x="8" y="8" width="1224.609375" height="162"></rect><g class="cluster-label " transform="translate(317.984375, 8)"><foreignObject width="604.640625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#0c4a6e !important"><p>4-STEP PORTING PLAYBOOK — Integrating BldcMtrDrv into a New Project (New MCU + New SBC)</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M244.766,89L251.182,89C257.599,89,270.432,89,282.599,89C294.766,89,306.266,89,312.016,89L317.766,89" id="diag_portability_map-L_P1_P2_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_P1_P2_0" data-points="W3sieCI6MjQ0Ljc2NTYyNSwieSI6ODl9LHsieCI6MjgzLjI2NTYyNSwieSI6ODl9LHsieCI6MzIxLjc2NTYyNSwieSI6ODl9XQ==" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M543.844,89L550.26,89C556.677,89,569.51,89,581.677,89C593.844,89,605.344,89,611.094,89L616.844,89" id="diag_portability_map-L_P2_P3_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_P2_P3_0" data-points="W3sieCI6NTQzLjg0Mzc1LCJ5Ijo4OX0seyJ4Ijo1ODIuMzQzNzUsInkiOjg5fSx7IngiOjYyMC44NDM3NSwieSI6ODl9XQ==" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path><path d="M877.984,89L884.401,89C890.818,89,903.651,89,915.818,89C927.984,89,939.484,89,945.234,89L950.984,89" id="diag_portability_map-L_P3_P4_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_P3_P4_0" data-points="W3sieCI6ODc3Ljk4NDM3NSwieSI6ODl9LHsieCI6OTE2LjQ4NDM3NSwieSI6ODl9LHsieCI6OTU0Ljk4NDM3NSwieSI6ODl9XQ==" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_P1_P2_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_P2_P3_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_P3_P4_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default stepNode " id="diag_portability_map-flowchart-P1-21" data-look="classic" transform="translate(145.6328125, 89)"><rect class="basic label-container" style="fill:#0f172a !important;stroke:#0284c7 !important;stroke-width:2.0px !important" x="-99.1328125" y="-58" width="198.265625" height="116"></rect><g class="label" style="color:#f8fafc !important" transform="translate(-67.1328125, -42)"><rect></rect><foreignObject width="134.265625" height="84"><div style="color: rgb(248, 250, 252) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#f8fafc !important" class="nodeLabel "><p><b>1. Copy GREEN As-Is</b><br>Interfaces/, Core/,<br>Bsp/Bsp_Board.h<br>(0 lines edited)</p></span></div></foreignObject></g></g><g class="node default stepNode " id="diag_portability_map-flowchart-P2-22" data-look="classic" transform="translate(432.8046875, 89)"><rect class="basic label-container" style="fill:#0f172a !important;stroke:#0284c7 !important;stroke-width:2.0px !important" x="-111.0390625" y="-58" width="222.078125" height="116"></rect><g class="label" style="color:#f8fafc !important" transform="translate(-79.0390625, -42)"><rect></rect><foreignObject width="158.078125" height="84"><div style="color: rgb(248, 250, 252) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#f8fafc !important" class="nodeLabel "><p><b>2. Copy &amp; Tune AMBER</b><br>Cfg/*.h for target motor<br>&amp; VBUS; adapt App/ for<br>AUTOSAR / RTOS / main()</p></span></div></foreignObject></g></g><g class="node default stepNode " id="diag_portability_map-flowchart-P3-23" data-look="classic" transform="translate(749.4140625, 89)"><rect class="basic label-container" style="fill:#0f172a !important;stroke:#0284c7 !important;stroke-width:2.0px !important" x="-128.5703125" y="-58" width="257.140625" height="116"></rect><g class="label" style="color:#f8fafc !important" transform="translate(-96.5703125, -42)"><rect></rect><foreignObject width="193.140625" height="84"><div style="color: rgb(248, 250, 252) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#f8fafc !important" class="nodeLabel "><p><b>3. Swap BLUE for SBC</b><br>Create Drivers/GateDrv/&lt;sbc&gt;/<br>implementing GateDrv_Ops_t<br>over hal_spi / hal_gpio</p></span></div></foreignObject></g></g><g class="node default stepNode " id="diag_portability_map-flowchart-P4-24" data-look="classic" transform="translate(1074.546875, 89)"><rect class="basic label-container" style="fill:#0f172a !important;stroke:#0284c7 !important;stroke-width:2.0px !important" x="-119.5625" y="-58" width="239.125" height="116"></rect><g class="label" style="color:#f8fafc !important" transform="translate(-87.5625, -42)"><rect></rect><foreignObject width="175.125" height="84"><div style="color: rgb(248, 250, 252) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#f8fafc !important" class="nodeLabel "><p><b>4. Write RED for MCU/PCB</b><br>Create Ports/&lt;mcu&gt;/*_Hal.c<br>+ Bsp/&lt;board&gt;/Bsp_Init()<br>&amp; add to build system</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(212.484375, 1666)"><g class="clusters"><g class="cluster " id="diag_portability_map-Z_SLATE" data-look="classic"><rect style="fill:#f8fafc !important;stroke:#64748b !important;stroke-width:2.0px !important" x="8" y="8" width="799.640625" height="414"></rect><g class="cluster-label " transform="translate(142.5703125, 8)"><foreignObject width="530.5" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#334155 !important"><p>TIER 5 (SLATE) — Host-PC SIL Simulator, Unit Tests &amp; Build · OPTIONAL DEV / CI ONLY</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M310.5,215L326.72,215C342.94,215,375.38,215,407.154,215C438.927,215,470.034,215,485.587,215L501.141,215" id="diag_portability_map-L_S_TOOLS_S_SIM_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_S_TOOLS_S_SIM_0" data-points="W3sieCI6MzEwLjUsInkiOjIxNX0seyJ4Ijo0MDcuODIwMzEyNSwieSI6MjE1fSx7IngiOjUwNS4xNDA2MjUsInkiOjIxNX1d" data-look="classic" marker-end="url(#diag_portability_map_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(407.8203125, 215)"><g class="label" data-id="L_S_TOOLS_S_SIM_0" transform="translate(-58.8203125, -10.5)"><foreignObject width="117.640625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>drives Core + Plant</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default tierSlate " id="diag_portability_map-flowchart-S_SIM-19" data-look="classic" transform="translate(637.140625, 215)"><rect class="basic label-container" style="fill:#f1f5f9 !important;stroke:#64748b !important;stroke-width:2.0px !important" x="-132" y="-100" width="264" height="200"></rect><g class="label" style="color:#1e293b !important" transform="translate(-100, -84)"><rect></rect><foreignObject width="200" height="168"><div style="color: rgb(30, 41, 59) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1e293b !important" class="nodeLabel "><p><b>Host SIL Plant &amp; Tests</b><br>• Ports/host_sim/ (HostSim_Hal, MotorPlant_Sim)<br>• Bsp/host_sim/Bsp_HostSim.c<br>• Tests/test_bldcmtrdrv.c (13 automated SIL suites)<br>• Note: double floating-point exists ONLY here</p></span></div></foreignObject></g></g><g class="node default tierSlate " id="diag_portability_map-flowchart-S_TOOLS-20" data-look="classic" transform="translate(178.5, 215)"><rect class="basic label-container" style="fill:#f1f5f9 !important;stroke:#64748b !important;stroke-width:2.0px !important" x="-132" y="-184" width="264" height="368"></rect><g class="label" style="color:#1e293b !important" transform="translate(-100, -168)"><rect></rect><foreignObject width="200" height="336"><div style="color: rgb(30, 41, 59) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1e293b !important" class="nodeLabel "><p><b>BldcMtrDrv Studio &amp; Build System</b><br>• BldcMtrDrv_Studio.cmd · DesktopLauncher_Win32.c/.rc<br>• Tools/SimServer/ (SimServer_Main.c [PhysicsThread],<br>  run_sim_ui.ps1, .ico, web/sim_worker.js, WebGL2 charts.js,<br>  schematic.js, app.js, index.html, manifest.json, icon.svg)<br>• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(1351.30859375, 0)"><g class="clusters"><g class="cluster " id="diag_portability_map-LEGEND" data-look="classic"><rect style="fill:#ffffff !important;stroke:#94a3b8 !important;stroke-width:1.8px !important" x="8" y="8" width="1436.140625" height="141"></rect><g class="cluster-label " transform="translate(508.953125, 8)"><foreignObject width="434.234375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel " style="color:#0f172a !important"><p>COLOR LEGEND — Porting Action for a Different MCU &amp; Different SBC</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M275.969,78.5L282.385,78.5C288.802,78.5,301.635,78.5,314.469,78.5C327.302,78.5,340.135,78.5,346.552,78.5L352.969,78.5" id="diag_portability_map-L_LegG_LegA_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_LegG_LegA_0" data-points="W3sieCI6Mjc1Ljk2ODc1LCJ5Ijo3OC41fSx7IngiOjMxNC40Njg3NSwieSI6NzguNX0seyJ4IjozNTIuOTY4NzUsInkiOjc4LjV9XQ==" data-look="classic"></path><path d="M570.188,78.5L576.604,78.5C583.021,78.5,595.854,78.5,608.688,78.5C621.521,78.5,634.354,78.5,640.771,78.5L647.188,78.5" id="diag_portability_map-L_LegA_LegB_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_LegA_LegB_0" data-points="W3sieCI6NTcwLjE4NzUsInkiOjc4LjV9LHsieCI6NjA4LjY4NzUsInkiOjc4LjV9LHsieCI6NjQ3LjE4NzUsInkiOjc4LjV9XQ==" data-look="classic"></path><path d="M844.891,78.5L851.307,78.5C857.724,78.5,870.557,78.5,883.391,78.5C896.224,78.5,909.057,78.5,915.474,78.5L921.891,78.5" id="diag_portability_map-L_LegB_LegR_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_LegB_LegR_0" data-points="W3sieCI6ODQ0Ljg5MDYyNSwieSI6NzguNX0seyJ4Ijo4ODMuMzkwNjI1LCJ5Ijo3OC41fSx7IngiOjkyMS44OTA2MjUsInkiOjc4LjV9XQ==" data-look="classic"></path><path d="M1125.484,78.5L1131.901,78.5C1138.318,78.5,1151.151,78.5,1163.984,78.5C1176.818,78.5,1189.651,78.5,1196.068,78.5L1202.484,78.5" id="diag_portability_map-L_LegR_LegS_0" class=" edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_LegR_LegS_0" data-points="W3sieCI6MTEyNS40ODQzNzUsInkiOjc4LjV9LHsieCI6MTE2My45ODQzNzUsInkiOjc4LjV9LHsieCI6MTIwMi40ODQzNzUsInkiOjc4LjV9XQ==" data-look="classic"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_LegG_LegA_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_LegA_LegB_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_LegB_LegR_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_LegR_LegS_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default tierGreen " id="diag_portability_map-flowchart-LegG-0" data-look="classic" transform="translate(161.234375, 78.5)"><rect class="basic label-container" style="fill:#dcfce7 !important;stroke:#16a34a !important;stroke-width:2.4px !important" x="-114.734375" y="-47.5" width="229.46875" height="95"></rect><g class="label" style="color:#14532d !important" transform="translate(-82.734375, -31.5)"><rect></rect><foreignObject width="165.46875" height="63"><div style="color: rgb(20, 83, 45) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#14532d !important" class="nodeLabel "><p><b>GREEN · 100% PORTABLE</b><br>Copy As-Is (0 Edits)<br>Pure ISO C99 · Q15</p></span></div></foreignObject></g></g><g class="node default tierAmber " id="diag_portability_map-flowchart-LegA-1" data-look="classic" transform="translate(461.578125, 78.5)"><rect class="basic label-container" style="fill:#fef3c7 !important;stroke:#d97706 !important;stroke-width:2.4px !important" x="-108.609375" y="-47.5" width="217.21875" height="95"></rect><g class="label" style="color:#78350f !important" transform="translate(-76.609375, -31.5)"><rect></rect><foreignObject width="153.21875" height="63"><div style="color: rgb(120, 53, 15) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#78350f !important" class="nodeLabel "><p><b>AMBER · CONFIG / APP</b><br>Copy &amp; Tune Motor<br>or Adapt OS/RTE Entry</p></span></div></foreignObject></g></g><g class="node default tierBlue " id="diag_portability_map-flowchart-LegB-2" data-look="classic" transform="translate(746.0390625, 78.5)"><rect class="basic label-container" style="fill:#dbeafe !important;stroke:#2563eb !important;stroke-width:2.4px !important" x="-98.8515625" y="-47.5" width="197.703125" height="95"></rect><g class="label" style="color:#1e3a8a !important" transform="translate(-66.8515625, -31.5)"><rect></rect><foreignObject width="133.703125" height="63"><div style="color: rgb(30, 58, 138) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1e3a8a !important" class="nodeLabel "><p><b>BLUE · SBC-SPECIFIC</b><br>Keep if Same SBC<br>Replace if New SBC</p></span></div></foreignObject></g></g><g class="node default tierRed " id="diag_portability_map-flowchart-LegR-3" data-look="classic" transform="translate(1023.6875, 78.5)"><rect class="basic label-container" style="fill:#fee2e2 !important;stroke:#dc2626 !important;stroke-width:2.4px !important" x="-101.796875" y="-47.5" width="203.59375" height="95"></rect><g class="label" style="color:#7f1d1d !important" transform="translate(-69.796875, -31.5)"><rect></rect><foreignObject width="139.59375" height="63"><div style="color: rgb(127, 29, 29) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7f1d1d !important" class="nodeLabel "><p><b>RED · MCU / PCB HW</b><br>Do NOT Copy Old HW<br>Write New for Target</p></span></div></foreignObject></g></g><g class="node default tierSlate " id="diag_portability_map-flowchart-LegS-4" data-look="classic" transform="translate(1304.0625, 78.5)"><rect class="basic label-container" style="fill:#f1f5f9 !important;stroke:#64748b !important;stroke-width:2.0px !important" x="-101.578125" y="-47.5" width="203.15625" height="95"></rect><g class="label" style="color:#1e293b !important" transform="translate(-69.578125, -31.5)"><rect></rect><foreignObject width="139.15625" height="63"><div style="color: rgb(30, 41, 59) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1e293b !important" class="nodeLabel "><p><b>SLATE · HOST SIL / CI</b><br>Optional PC Sim Only<br>Never Flashed to MCU</p></span></div></foreignObject></g></g></g></g><g class="node default tierAmber " id="diag_portability_map-flowchart-A_CFG-10" data-look="classic" transform="translate(2077.37890625, 337.5)"><rect class="basic label-container" style="fill:#fef3c7 !important;stroke:#d97706 !important;stroke-width:2.4px !important" x="-132" y="-110.5" width="264" height="221"></rect><g class="label" style="color:#78350f !important" transform="translate(-100, -94.5)"><rect></rect><foreignObject width="200" height="189"><div style="color: rgb(120, 53, 15) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#78350f !important" class="nodeLabel "><p><b>Cfg/</b> (3 headers · Copy &amp; Tune)<br>• Motor_Cfg.h (pole pairs, VBUS UV/OV,<br>  dead-time, 6/3-PWM, phase adv, OC/stall)<br>• Start_Cfg.h (IPD, Align, Open-Loop ramp)<br>• Telemetry_Cfg.h (frame IDs, STX/ETX)</p></span></div></foreignObject></g></g><g class="node default tierAmber " id="diag_portability_map-flowchart-A_APP-11" data-look="classic" transform="translate(1719.1640625, 337.5)"><rect class="basic label-container" style="fill:#fef3c7 !important;stroke:#d97706 !important;stroke-width:2.4px !important" x="-132" y="-110.5" width="264" height="221"></rect><g class="label" style="color:#78350f !important" transform="translate(-100, -94.5)"><rect></rect><foreignObject width="200" height="189"><div style="color: rgb(120, 53, 15) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#78350f !important" class="nodeLabel "><p><b>App/</b> (Copy for AUTOSAR or Adapt)<br>• App/BldcMtrDrv_Autosar.c<br>  (AUTOSAR SW-C: R_BldcMtrDrv_Init / Cyclic)<br>• Bare-metal / RTOS: replace with main()<br>  calling Bsp_Init(), Mtr_Init(), Mtr_Step()</p></span></div></foreignObject></g></g><g class="node default tierGreen " id="diag_portability_map-flowchart-G_CORE1-12" data-look="classic" transform="translate(1793.3125, 673)"><rect class="basic label-container" style="fill:#dcfce7 !important;stroke:#16a34a !important;stroke-width:2.4px !important" x="-120.1328125" y="-68.5" width="240.265625" height="137"></rect><g class="label" style="color:#14532d !important" transform="translate(-88.1328125, -52.5)"><rect></rect><foreignObject width="176.265625" height="105"><div style="color: rgb(20, 83, 45) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#14532d !important" class="nodeLabel "><p><b>Core/ — Control &amp; Startup</b><br>• Core/Mtr/ (Mtr.h, Mtr.c)<br>• Core/Ctn/ (Ctn.h, Ctn.c)<br>• Core/Ipd/ (Ipd.h, Ipd.c)<br>• Core/Strt/ (Strt.h, Strt.c)</p></span></div></foreignObject></g></g><g class="node default tierGreen " id="diag_portability_map-flowchart-G_CORE2-13" data-look="classic" transform="translate(2153.05859375, 673)"><rect class="basic label-container" style="fill:#dcfce7 !important;stroke:#16a34a !important;stroke-width:2.4px !important" x="-132" y="-100" width="264" height="200"></rect><g class="label" style="color:#14532d !important" transform="translate(-100, -84)"><rect></rect><foreignObject width="200" height="168"><div style="color: rgb(20, 83, 45) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#14532d !important" class="nodeLabel "><p><b>Core/ — Math, Sense &amp; Telemetry</b><br>• Core/Math/ (Q15.h)<br>• Core/Sense/ (Sense.h, Sense.c)<br>• Core/Telemetry/ (Telemetry.h, Telemetry.c)<br>• Bsp/Bsp_Board.h (generic board API)</p></span></div></foreignObject></g></g><g class="node default tierGreen " id="diag_portability_map-flowchart-G_IF-14" data-look="classic" transform="translate(1932.37890625, 998)"><rect class="basic label-container" style="fill:#dcfce7 !important;stroke:#16a34a !important;stroke-width:2.4px !important" x="-132" y="-89.5" width="264" height="179"></rect><g class="label" style="color:#14532d !important" transform="translate(-100, -73.5)"><rect></rect><foreignObject width="200" height="147"><div style="color: rgb(20, 83, 45) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#14532d !important" class="nodeLabel "><p><b>Interfaces/</b> (10 C99 contracts)<br>• hal_types.h · gatedrv_if.h<br>• hal_pwm.h · hal_adc.h · hal_gpio.h<br>• hal_tmr.h · hal_spi.h · hal_uart.h<br>• hal_irq.h · hal_wdog.h</p></span></div></foreignObject></g></g><g class="node default tierBlue " id="diag_portability_map-flowchart-B_TLE-15" data-look="classic" transform="translate(1136.6640625, 1417.5)"><rect class="basic label-container" style="fill:#dbeafe !important;stroke:#2563eb !important;stroke-width:2.4px !important" x="-132" y="-100" width="264" height="200"></rect><g class="label" style="color:#1e3a8a !important" transform="translate(-100, -84)"><rect></rect><foreignObject width="200" height="168"><div style="color: rgb(30, 58, 138) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1e3a8a !important" class="nodeLabel "><p><b>Drivers/GateDrv/tle9563/</b><br>• TLE9563_Adapter.h/.c (GateDrv_Ops_t)<br>• TLE9563*.h/.c (Infineon vendor stack)<br>• Calls ONLY Interfaces/hal_spi.h<br>→ Keep if target uses TLE9563; drop if not</p></span></div></foreignObject></g></g><g class="node default tierBlue " id="diag_portability_map-flowchart-B_DISC-16" data-look="classic" transform="translate(1426.6640625, 1417.5)"><rect class="basic label-container" style="fill:#dbeafe !important;stroke:#2563eb !important;stroke-width:2.4px !important" x="-132" y="-89.5" width="264" height="179"></rect><g class="label" style="color:#1e3a8a !important" transform="translate(-100, -73.5)"><rect></rect><foreignObject width="200" height="147"><div style="color: rgb(30, 58, 138) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1e3a8a !important" class="nodeLabel "><p><b>Drivers/GateDrv/discrete/</b><br>• Discrete_GateDrv.h/.c (GateDrv_Ops_t)<br>• Calls ONLY Interfaces/hal_gpio.h (no SPI)<br>→ Reference template for DRV83xx / discrete</p></span></div></foreignObject></g></g><g class="node default tierRed " id="diag_portability_map-flowchart-R_PORTS-17" data-look="classic" transform="translate(620.3046875, 1417.5)"><rect class="basic label-container" style="fill:#fee2e2 !important;stroke:#dc2626 !important;stroke-width:2.4px !important" x="-134.2421875" y="-152.5" width="268.484375" height="305"></rect><g class="label" style="color:#7f1d1d !important" transform="translate(-102.2421875, -136.5)"><rect></rect><foreignObject width="204.484375" height="273"><div style="color: rgb(127, 29, 29) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7f1d1d !important" class="nodeLabel "><p><b>Ports/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br>• Ports/ra4m1_fsp/ (Ra4m1_Hal.c, Ra4m1_Main.c,<br>  ra_gen/, fsp/libfsp.a, linker/ra4m1_standalone.ld)<br>• Ports/rh850_f1k/Rh850_Hal.c (RH850 iodefine)<br>→ Write Ports/&lt;new_mcu&gt;/&lt;Mcu&gt;_Hal.c + boot<br>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, SPI, UART)</p></span></div></foreignObject></g></g><g class="node default tierRed " id="diag_portability_map-flowchart-R_BSP-18" data-look="classic" transform="translate(695.73046875, 998)"><rect class="basic label-container" style="fill:#fee2e2 !important;stroke:#dc2626 !important;stroke-width:2.4px !important" x="-140.1328125" y="-121" width="280.265625" height="242"></rect><g class="label" style="color:#7f1d1d !important" transform="translate(-108.1328125, -105)"><rect></rect><foreignObject width="216.265625" height="210"><div style="color: rgb(127, 29, 29) !important; display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7f1d1d !important" class="nodeLabel "><p><b>Bsp/&lt;board&gt;/</b> (PCB Pinout, Clocks &amp; Cal)<br>• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br>• Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)<br>→ Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="diag_portability_map-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="diag_portability_map-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs></svg>
+      <div id="liveRenderStatus" style="padding:24px;color:#475569;font-size:13px;">Rendering diagram...</div>
     </div>
   </main>
+
+  <div id="traceToast">
+    <span class="trace-dot" id="traceDot"></span>
+    <span id="traceText"></span>
+    <span class="trace-pin" id="tracePin" style="display:none">Pinned · Click canvas or Esc</span>
+  </div>
 
   <aside id="sourceDrawer">
     <div class="drawer-head">
@@ -188,7 +331,7 @@
     %% =========================================================================
     %% PORTABILITY &amp; MIGRATION MAP — BldcMtrDrv (Color-Coded by Hardware Coupling)
     %% Guides file/folder selection when porting to a DIFFERENT MCU &amp; SBC
-    %% Rev 2026-12-07: hal_gpio.h adds Hal_Gpio_RejectZcEdge() (port obligation)
+    %% Rev 2026-12-07: BldcMtrDrv_Hal_gpio.h adds BldcMtrDrv_Hal_Gpio_RejectZcEdge() (port obligation)
     %% =========================================================================
 
     classDef tierGreen fill:#dcfce7,stroke:#16a34a,stroke-width:2.4px,color:#14532d
@@ -214,20 +357,20 @@
     %% =========================================================================
     %% ROW 2: AMBER — CONFIG &amp; APPLICATION ENTRY
     %% =========================================================================
-    subgraph Z_AMBER [&quot;TIER 2 (AMBER) — Motor Parameters &amp; Application Entry · COPY &amp; TUNE&quot;]
+    subgraph Z_AMBER [&quot;TIER 2 (AMBER) — Motor Parameters &amp; Driver Interaction Layer (DIL) · COPY &amp; TUNE&quot;]
         direction LR
-        A_CFG[&quot;&lt;b&gt;Cfg/&lt;/b&gt; (3 headers · Copy &amp;amp; Tune)&lt;br/&gt;• Motor_Cfg.h (pole pairs, VBUS UV/OV,&lt;br/&gt;  dead-time, 6/3-PWM, phase adv, OC/stall)&lt;br/&gt;• Start_Cfg.h (IPD, Align, Open-Loop ramp)&lt;br/&gt;• Telemetry_Cfg.h (frame IDs, STX/ETX)&quot;]
-        A_APP[&quot;&lt;b&gt;App/&lt;/b&gt; (Copy for AUTOSAR or Adapt)&lt;br/&gt;• App/BldcMtrDrv_Autosar.c&lt;br/&gt;  (AUTOSAR SW-C: R_BldcMtrDrv_Init / Cyclic)&lt;br/&gt;• Bare-metal / RTOS: replace with main()&lt;br/&gt;  calling Bsp_Init(), Mtr_Init(), Mtr_Step()&quot;]
+        A_CFG[&quot;&lt;b&gt;CplxDrv/BldcMtrDrv/Cfg/&lt;/b&gt; (3 headers)&lt;br/&gt;• Motor_Cfg.h (pole pairs, VBUS UV/OV,&lt;br/&gt;  dead-time, 6/3-PWM, 16 kHz I-lim, OC/stall)&lt;br/&gt;• Start_Cfg.h (IPD, Align, ZC-Sync Open-Loop)&lt;br/&gt;• Telemetry_Cfg.h (frame IDs, STX/ETX)&quot;]
+        A_APP[&quot;&lt;b&gt;BldcMtrDrv.c&lt;/b&gt; (DIL · Below RTE)&lt;br/&gt;• CplxDrv/BldcMtrDrv/BldcMtrDrv.c&lt;br/&gt;• Init / FastStep / Cyclic_1ms / Cyclic_10ms&lt;br/&gt;• Bridges Os/ or RTE scheduler to&lt;br/&gt;  Bsp_Init() + CplxDrv/BldcMtrDrv/Core/&quot;]
     end
 
     %% =========================================================================
-    %% ROW 3: GREEN — 100% PORTABLE CORE &amp; INTERFACES
+    %% ROW 3: GREEN — 100% PORTABLE COMPLEX DRIVER CORE &amp; INTERFACES
     %% =========================================================================
-    subgraph Z_GREEN [&quot;TIER 1 (GREEN) — 100% Portable Core &amp; Contracts · COPY ENTIRE FOLDERS AS-IS (Zero MCU / SBC Symbols)&quot;]
+    subgraph Z_GREEN [&quot;TIER 1 (GREEN) — 100% Portable Complex Driver (CplxDrv/BldcMtrDrv/) · COPY AS-IS (Zero HW Symbols)&quot;]
         direction LR
-        G_CORE1[&quot;&lt;b&gt;Core/ — Control &amp;amp; Startup&lt;/b&gt;&lt;br/&gt;• Core/Mtr/ (Mtr.h, Mtr.c)&lt;br/&gt;• Core/Ctn/ (Ctn.h, Ctn.c)&lt;br/&gt;• Core/Ipd/ (Ipd.h, Ipd.c)&lt;br/&gt;• Core/Strt/ (Strt.h, Strt.c)&quot;]
-        G_CORE2[&quot;&lt;b&gt;Core/ — Math, Sense &amp;amp; Telemetry&lt;/b&gt;&lt;br/&gt;• Core/Math/ (Q15.h)&lt;br/&gt;• Core/Sense/ (Sense.h, Sense.c)&lt;br/&gt;• Core/Telemetry/ (Telemetry.h, Telemetry.c)&lt;br/&gt;• Bsp/Bsp_Board.h (generic board API)&quot;]
-        G_IF[&quot;&lt;b&gt;Interfaces/&lt;/b&gt; (10 C99 contracts)&lt;br/&gt;• hal_types.h · gatedrv_if.h&lt;br/&gt;• hal_pwm.h · hal_adc.h · hal_gpio.h&lt;br/&gt;• hal_tmr.h · hal_spi.h · hal_uart.h&lt;br/&gt;• hal_irq.h · hal_wdog.h&quot;]
+        G_CORE1[&quot;&lt;b&gt;CplxDrv/BldcMtrDrv/Core/ — Control&lt;/b&gt;&lt;br/&gt;• Core/Mtr/ (Mtr.h, Mtr.c)&lt;br/&gt;• Core/Ctn/ (Ctn.h, Ctn.c)&lt;br/&gt;• Core/Ipd/ (Ipd.h, Ipd.c)&lt;br/&gt;• Core/Strt/ (Strt.h, Strt.c)&quot;]
+        G_CORE2[&quot;&lt;b&gt;Core/ Support + Os/ Scheduler&lt;/b&gt;&lt;br/&gt;• Core/Math/ (Q15.h) · Core/Sense/ · Core/Telemetry/&lt;br/&gt;• Os/ (Os.h, Os.c, Os_Port.h — 1/2/5/10 ms periodic tasks)&lt;br/&gt;• CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.h (generic API)&quot;]
+        G_IF[&quot;&lt;b&gt;CplxDrv/BldcMtrDrv/Hal/&lt;/b&gt; (10)&lt;br/&gt;• BldcMtrDrv_Hal_types.h · gatedrv_if.h&lt;br/&gt;• BldcMtrDrv_Hal_pwm.h · BldcMtrDrv_Hal_adc.h · BldcMtrDrv_Hal_gpio.h&lt;br/&gt;• BldcMtrDrv_Hal_tmr.h · BldcMtrDrv_Hal_spi.h&lt;br/&gt;• BldcMtrDrv_Hal_uart.h · BldcMtrDrv_Hal_irq.h · BldcMtrDrv_Hal_wdog.h&quot;]
     end
 
     %% =========================================================================
@@ -238,14 +381,14 @@
 
         subgraph Z_BLUE [&quot;TIER 3 (BLUE) — SBC / Gate-Driver (MCU-Agnostic · Swap if New SBC)&quot;]
             direction TB
-            B_TLE[&quot;&lt;b&gt;Drivers/GateDrv/tle9563/&lt;/b&gt;&lt;br/&gt;• TLE9563_Adapter.h/.c (GateDrv_Ops_t)&lt;br/&gt;• TLE9563*.h/.c (Infineon vendor stack)&lt;br/&gt;• Calls ONLY Interfaces/hal_spi.h&lt;br/&gt;→ Keep if target uses TLE9563; drop if not&quot;]
-            B_DISC[&quot;&lt;b&gt;Drivers/GateDrv/discrete/&lt;/b&gt;&lt;br/&gt;• Discrete_GateDrv.h/.c (GateDrv_Ops_t)&lt;br/&gt;• Calls ONLY Interfaces/hal_gpio.h (no SPI)&lt;br/&gt;→ Reference template for DRV83xx / discrete&quot;]
+            B_TLE[&quot;&lt;b&gt;CplxDrv/BldcMtrDrv/GateDrv/tle9563/ (Export: Sbc/)&lt;/b&gt;&lt;br/&gt;• TLE9563_Adapter.h/.c (GateDrv_Ops_t)&lt;br/&gt;• TLE9563*.h/.c (Infineon vendor stack)&lt;br/&gt;• Calls ONLY Hal/BldcMtrDrv_Hal_spi.h&lt;br/&gt;→ Keep if target uses TLE9563; drop if not&quot;]
+            B_DISC[&quot;&lt;b&gt;CplxDrv/BldcMtrDrv/GateDrv/discrete/&lt;/b&gt;&lt;br/&gt;• Discrete_GateDrv.h/.c (GateDrv_Ops_t)&lt;br/&gt;• Calls ONLY Hal/BldcMtrDrv_Hal_gpio.h (no SPI)&lt;br/&gt;→ Reference template for DRV83xx / discrete&quot;]
         end
 
-        subgraph Z_RED [&quot;TIER 4 (RED) — MCU Peripherals &amp; PCB Wiring (DO NOT COPY · Write New)&quot;]
+        subgraph Z_RED [&quot;TIER 4 (RED) — MCU Basic Software (Bsw/) &amp; PCB Wiring (DO NOT COPY · Write New)&quot;]
             direction TB
-            R_PORTS[&quot;&lt;b&gt;Ports/&amp;lt;mcu&amp;gt;/&lt;/b&gt; (MCU Peripheral HALs &amp;amp; Boot)&lt;br/&gt;• Ports/ra4m1_fsp/ (Ra4m1_Hal.c, Ra4m1_Main.c,&lt;br/&gt;  ra_gen/, fsp/libfsp.a, linker/ra4m1_standalone.ld)&lt;br/&gt;• Ports/rh850_f1k/Rh850_Hal.c (RH850 iodefine)&lt;br/&gt;→ Write Ports/&amp;lt;new_mcu&amp;gt;/&amp;lt;Mcu&amp;gt;_Hal.c + boot&lt;br/&gt;  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, SPI, UART)&quot;]
-            R_BSP[&quot;&lt;b&gt;Bsp/&amp;lt;board&amp;gt;/&lt;/b&gt; (PCB Pinout, Clocks &amp;amp; Cal)&lt;br/&gt;• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)&lt;br/&gt;• Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)&lt;br/&gt;→ Write Bsp/&amp;lt;new_board&amp;gt;/Bsp_&amp;lt;Board&amp;gt;.c:&lt;br/&gt;  pinout, shunt/CSA/VBUS Sense_Cal_t &amp;amp; bind SBC&quot;]
+            R_PORTS[&quot;&lt;b&gt;Bsw/&amp;lt;mcu&amp;gt;/&lt;/b&gt; (MCU Peripheral HALs &amp;amp; Boot)&lt;br/&gt;• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,&lt;br/&gt;  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)&lt;br/&gt;• Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c (RH850 iodefine)&lt;br/&gt;→ Write Bsw/&amp;lt;new_mcu&amp;gt;/&amp;lt;Mcu&amp;gt;_Hal.c + boot&lt;br/&gt;  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, SPI, UART)&quot;]
+            R_BSP[&quot;&lt;b&gt;CplxDrv/BldcMtrDrv/Bsp/&amp;lt;board&amp;gt;/&lt;/b&gt; (PCB Pinout &amp;amp; Cal)&lt;br/&gt;• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)&lt;br/&gt;• Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)&lt;br/&gt;→ Write Bsp/&amp;lt;new_board&amp;gt;/Bsp_&amp;lt;Board&amp;gt;.c:&lt;br/&gt;  pinout, shunt/CSA/VBUS Sense_Cal_t &amp;amp; bind SBC&quot;]
         end
     end
 
@@ -254,8 +397,8 @@
     %% =========================================================================
     subgraph Z_SLATE [&quot;TIER 5 (SLATE) — Host-PC SIL Simulator, Unit Tests &amp; Build · OPTIONAL DEV / CI ONLY&quot;]
         direction LR
-        S_SIM[&quot;&lt;b&gt;Host SIL Plant &amp;amp; Tests&lt;/b&gt;&lt;br/&gt;• Ports/host_sim/ (HostSim_Hal, MotorPlant_Sim)&lt;br/&gt;• Bsp/host_sim/Bsp_HostSim.c&lt;br/&gt;• Tests/test_bldcmtrdrv.c (13 automated SIL suites)&lt;br/&gt;• Note: double floating-point exists ONLY here&quot;]
-        S_TOOLS[&quot;&lt;b&gt;BldcMtrDrv Studio &amp;amp; Build System&lt;/b&gt;&lt;br/&gt;• BldcMtrDrv_Studio.cmd · DesktopLauncher_Win32.c/.rc&lt;br/&gt;• Tools/SimServer/ (SimServer_Main.c [PhysicsThread],&lt;br/&gt;  run_sim_ui.ps1, .ico, web/sim_worker.js, WebGL2 charts.js,&lt;br/&gt;  schematic.js, app.js, index.html, manifest.json, icon.svg)&lt;br/&gt;• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)&quot;]
+        S_SIM[&quot;&lt;b&gt;Host SIL Plant &amp;amp; Tests&lt;/b&gt;&lt;br/&gt;• Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal, MotorPlant_Sim)&lt;br/&gt;• CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c&lt;br/&gt;• Tests/test_bldcmtrdrv.c (14 automated SIL suites)&lt;br/&gt;• Note: double floating-point exists ONLY here&quot;]
+        S_TOOLS[&quot;&lt;b&gt;Studio, Exporter &amp;amp; ArchRender Tools&lt;/b&gt;&lt;br/&gt;• BldcMtrDrv_Studio.cmd · Tools/SimServer/&lt;br/&gt;• Tools/Export/ (minimal target &amp;amp; SBC exporter)&lt;br/&gt;• Tools/ArchRender/ (offline curve-routed Mermaid)&lt;br/&gt;• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)&quot;]
     end
 
     %% =========================================================================
@@ -263,10 +406,10 @@
     %% =========================================================================
     subgraph PLAYBOOK [&quot;4-STEP PORTING PLAYBOOK — Integrating BldcMtrDrv into a New Project (New MCU + New SBC)&quot;]
         direction LR
-        P1[&quot;&lt;b&gt;1. Copy GREEN As-Is&lt;/b&gt;&lt;br/&gt;Interfaces/, Core/,&lt;br/&gt;Bsp/Bsp_Board.h&lt;br/&gt;(0 lines edited)&quot;]
-        P2[&quot;&lt;b&gt;2. Copy &amp;amp; Tune AMBER&lt;/b&gt;&lt;br/&gt;Cfg/*.h for target motor&lt;br/&gt;&amp;amp; VBUS; adapt App/ for&lt;br/&gt;AUTOSAR / RTOS / main()&quot;]
-        P3[&quot;&lt;b&gt;3. Swap BLUE for SBC&lt;/b&gt;&lt;br/&gt;Create Drivers/GateDrv/&amp;lt;sbc&amp;gt;/&lt;br/&gt;implementing GateDrv_Ops_t&lt;br/&gt;over hal_spi / hal_gpio&quot;]
-        P4[&quot;&lt;b&gt;4. Write RED for MCU/PCB&lt;/b&gt;&lt;br/&gt;Create Ports/&amp;lt;mcu&amp;gt;/*_Hal.c&lt;br/&gt;+ Bsp/&amp;lt;board&amp;gt;/Bsp_Init()&lt;br/&gt;&amp;amp; add to build system&quot;]
+        P1[&quot;&lt;b&gt;1. Copy GREEN As-Is&lt;/b&gt;&lt;br/&gt;CplxDrv/BldcMtrDrv/{Core,&lt;br/&gt;Hal} + Os/ + Bsp_Board.h&lt;br/&gt;or run Tools/Export/&quot;]
+        P2[&quot;&lt;b&gt;2. Copy &amp;amp; Tune AMBER&lt;/b&gt;&lt;br/&gt;CplxDrv/.../Cfg/*.h for&lt;br/&gt;motor/VBUS; adapt&lt;br/&gt;BldcMtrDrv.c for RTE / main()&quot;]
+        P3[&quot;&lt;b&gt;3. Swap BLUE for SBC&lt;/b&gt;&lt;br/&gt;Create CplxDrv/BldcMtrDrv/&lt;br/&gt;GateDrv/&amp;lt;sbc&amp;gt;/ (or Sbc/)&lt;br/&gt;implementing GateDrv_Ops_t&quot;]
+        P4[&quot;&lt;b&gt;4. Write RED for MCU/PCB&lt;/b&gt;&lt;br/&gt;Create Bsw/&amp;lt;mcu&amp;gt;/*BldcMtrDrv_Hal.c&lt;br/&gt;+ CplxDrv/BldcMtrDrv/Bsp/&lt;br/&gt;&amp;amp; add to build system&quot;]
         P1 --&gt; P2 --&gt; P3 --&gt; P4
     end
 
@@ -308,6 +451,14 @@
     class LegR,R_PORTS,R_BSP tierRed
     class LegS,S_SIM,S_TOOLS tierSlate
     class P1,P2,P3,P4 stepNode
+
+    %% Semantic connector styling matching static_architecture symbology
+    linkStyle 5 stroke:#059669,stroke-width:2.4px
+    linkStyle 6,7 stroke:#d97706,stroke-width:2.2px,stroke-dasharray:7 4
+    linkStyle 8,9 stroke:#7c3aed,stroke-width:2.4px
+    linkStyle 10,11 stroke:#2563eb,stroke-width:2.4px,stroke-dasharray:7 4
+    linkStyle 12,13 stroke:#ca8a04,stroke-width:2.4px
+    linkStyle 15 stroke:#0284c7,stroke-width:2.4px
 </pre>
   </aside>
 
@@ -395,6 +546,246 @@
 
     window.addEventListener("load", fitToScreen);
     window.addEventListener("resize", fitToScreen);
+
+    /* =====================================================================
+     * Interactive Connector & Module Path Tracer (Hover + Click-to-Pin)
+     * ===================================================================== */
+    function initInteractiveTracing() {
+      const svg = stage.querySelector("svg");
+      const legendBar = document.getElementById("legendBar");
+      const toast = document.getElementById("traceToast");
+      const traceDot = document.getElementById("traceDot");
+      const traceText = document.getElementById("traceText");
+      const tracePin = document.getElementById("tracePin");
+      if (!svg) return;
+
+      const edgePaths = Array.from(svg.querySelectorAll("path.flowchart-link"));
+      if (edgePaths.length === 0) {
+        if (legendBar) legendBar.style.display = "none";
+        return;
+      }
+
+      const edgeLabels = Array.from(svg.querySelectorAll("g.edgeLabel"));
+      const nodes = Array.from(svg.querySelectorAll("g.node"));
+      const SVG_NS = "http://www.w3.org/2000/svg";
+
+      const CAT_BY_COLOR = {
+        "rgb(5, 150, 105)":  { key: "call", name: "Runtime / Core Call", color: "#059669" },
+        "rgb(124, 58, 237)": { key: "hal",  name: "HAL Contract",        color: "#7c3aed" },
+        "rgb(217, 119, 6)":  { key: "cfg",  name: "Compile-Time Config", color: "#d97706" },
+        "rgb(37, 99, 235)":  { key: "impl", name: "Implements / BSP",    color: "#2563eb" },
+        "rgb(202, 138, 4)":  { key: "bsp",  name: "Board Wiring",        color: "#ca8a04" },
+        "rgb(225, 29, 72)":  { key: "mcu",  name: "MCU Registers",       color: "#e11d48" },
+        "rgb(15, 23, 42)":   { key: "hw",   name: "Physical HW Bus",     color: "#0f172a" },
+        "rgb(2, 132, 199)":  { key: "impl", name: "SIL Harness",         color: "#0284c7" }
+      };
+
+      const nodeMap = new Map();
+      nodes.forEach((n) => {
+        const m = (n.id || "").match(/flowchart-([A-Za-z0-9_]+)-/);
+        if (m) {
+          const titleEl = n.querySelector("b") || n.querySelector(".nodeLabel");
+          const label = titleEl ? titleEl.textContent.trim().slice(0, 48) : m[1];
+          nodeMap.set(m[1], { el: n, id: m[1], label });
+        }
+      });
+      const entityIds = new Set(nodeMap.keys());
+      const svgPrefix = svg.id ? svg.id + "-" : "";
+      svg.querySelectorAll("g.cluster").forEach((c) => {
+        const rawCid = c.id || "";
+        if (rawCid) {
+          const cid = svgPrefix && rawCid.startsWith(svgPrefix) ? rawCid.slice(svgPrefix.length) : rawCid;
+          entityIds.add(cid);
+        }
+      });
+      const sortedIds = Array.from(entityIds).sort((a, b) => b.length - a.length);
+
+      const edges = edgePaths.map((p, idx) => {
+        const stroke = getComputedStyle(p).stroke;
+        const cat = CAT_BY_COLOR[stroke] || { key: "call", name: "Dependency", color: stroke || "#334155" };
+        let srcId = null, dstId = null;
+        const rawId = p.getAttribute("data-id") || p.id || "";
+        const lIdx = rawId.indexOf("L_");
+        if (lIdx >= 0) {
+          const body = rawId.slice(lIdx + 2).replace(/_\d+$/, "");
+          for (const k1 of sortedIds) {
+            if (body.startsWith(k1 + "_")) {
+              const rest = body.slice(k1.length + 1);
+              if (entityIds.has(rest)) { srcId = k1; dstId = rest; break; }
+            }
+          }
+        }
+        const lblEl = edgeLabels[idx] || null;
+        const lblTxt = lblEl ? lblEl.textContent.trim() : "";
+
+        const hit = document.createElementNS(SVG_NS, "path");
+        hit.setAttribute("d", p.getAttribute("d") || "");
+        hit.setAttribute("class", "edge-hit-target");
+        p.parentNode.appendChild(hit);
+
+        return { idx, path: p, hit, lblEl, lblTxt, cat, srcId, dstId };
+      });
+
+      let pinned = null;
+
+      function clearHighlight() {
+        svg.classList.remove("trace-active");
+        edges.forEach((e) => {
+          e.path.classList.remove("is-hl");
+          if (e.lblEl) e.lblEl.classList.remove("is-hl");
+        });
+        nodes.forEach((n) => n.classList.remove("is-hl"));
+        if (legendBar) legendBar.querySelectorAll(".legend-item").forEach((b) => b.classList.remove("active"));
+        toast.classList.remove("show");
+      }
+
+      function applyEdgeHighlight(edge, isPinned) {
+        clearHighlight();
+        svg.classList.add("trace-active");
+        edge.path.classList.add("is-hl");
+        edge.path.parentNode.appendChild(edge.path);
+        edge.hit.parentNode.appendChild(edge.hit);
+        if (edge.lblEl) edge.lblEl.classList.add("is-hl");
+        const src = edge.srcId && nodeMap.get(edge.srcId);
+        const dst = edge.dstId && nodeMap.get(edge.dstId);
+        if (src) src.el.classList.add("is-hl");
+        if (dst) dst.el.classList.add("is-hl");
+        traceDot.style.background = edge.cat.color;
+        const sName = src ? src.label : (edge.srcId || "Source");
+        const dName = dst ? dst.label : (edge.dstId || "Target");
+        traceText.textContent = `${sName}  →  ${dName}  ·  ${edge.cat.name}${edge.lblTxt ? " (" + edge.lblTxt + ")" : ""}`;
+        tracePin.style.display = isPinned ? "" : "none";
+        toast.classList.add("show");
+      }
+
+      function applyNodeHighlight(nodeInfo, isPinned) {
+        clearHighlight();
+        svg.classList.add("trace-active");
+        nodeInfo.el.classList.add("is-hl");
+        let cnt = 0;
+        edges.forEach((e) => {
+          if (e.srcId === nodeInfo.id || e.dstId === nodeInfo.id) {
+            e.path.classList.add("is-hl");
+            e.path.parentNode.appendChild(e.path);
+            e.hit.parentNode.appendChild(e.hit);
+            if (e.lblEl) e.lblEl.classList.add("is-hl");
+            const otherId = e.srcId === nodeInfo.id ? e.dstId : e.srcId;
+            const other = otherId && nodeMap.get(otherId);
+            if (other) other.el.classList.add("is-hl");
+            cnt++;
+          }
+        });
+        traceDot.style.background = "#0284c7";
+        traceText.textContent = `${nodeInfo.label}  ·  ${cnt} connected links highlighted`;
+        tracePin.style.display = isPinned ? "" : "none";
+        toast.classList.add("show");
+      }
+
+      function applyCatHighlight(catKey, btnEl, isPinned) {
+        clearHighlight();
+        svg.classList.add("trace-active");
+        if (btnEl) btnEl.classList.add("active");
+        let cnt = 0, color = "#0284c7", name = catKey;
+        edges.forEach((e) => {
+          if (e.cat.key === catKey) {
+            e.path.classList.add("is-hl");
+            e.path.parentNode.appendChild(e.path);
+            e.hit.parentNode.appendChild(e.hit);
+            if (e.lblEl) e.lblEl.classList.add("is-hl");
+            const src = e.srcId && nodeMap.get(e.srcId);
+            const dst = e.dstId && nodeMap.get(e.dstId);
+            if (src) src.el.classList.add("is-hl");
+            if (dst) dst.el.classList.add("is-hl");
+            color = e.cat.color;
+            name = e.cat.name;
+            cnt++;
+          }
+        });
+        traceDot.style.background = color;
+        traceText.textContent = `${name}  ·  ${cnt} connectors highlighted`;
+        tracePin.style.display = isPinned ? "" : "none";
+        toast.classList.add("show");
+      }
+
+      edges.forEach((edge) => {
+        const onEnter = () => { if (!pinned) applyEdgeHighlight(edge, false); };
+        const onLeave = () => { if (!pinned) clearHighlight(); };
+        const onClick = (ev) => {
+          ev.stopPropagation();
+          if (pinned && pinned.type === "edge" && pinned.ref === edge) {
+            pinned = null; clearHighlight();
+          } else {
+            pinned = { type: "edge", ref: edge };
+            applyEdgeHighlight(edge, true);
+          }
+        };
+        edge.hit.addEventListener("mouseenter", onEnter);
+        edge.hit.addEventListener("mouseleave", onLeave);
+        edge.hit.addEventListener("click", onClick);
+        if (edge.lblEl) {
+          edge.lblEl.style.cursor = "pointer";
+          edge.lblEl.addEventListener("mouseenter", onEnter);
+          edge.lblEl.addEventListener("mouseleave", onLeave);
+          edge.lblEl.addEventListener("click", onClick);
+        }
+      });
+
+      nodeMap.forEach((info) => {
+        info.el.addEventListener("mouseenter", () => { if (!pinned) applyNodeHighlight(info, false); });
+        info.el.addEventListener("mouseleave", () => { if (!pinned) clearHighlight(); });
+        info.el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (pinned && pinned.type === "node" && pinned.ref === info) {
+            pinned = null; clearHighlight();
+          } else {
+            pinned = { type: "node", ref: info };
+            applyNodeHighlight(info, true);
+          }
+        });
+      });
+
+      if (legendBar) {
+        legendBar.querySelectorAll(".legend-item").forEach((btn) => {
+          const catKey = btn.dataset.cat;
+          btn.addEventListener("mouseenter", () => { if (!pinned) applyCatHighlight(catKey, btn, false); });
+          btn.addEventListener("mouseleave", () => { if (!pinned) clearHighlight(); });
+          btn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (pinned && pinned.type === "cat" && pinned.ref === catKey) {
+              pinned = null; clearHighlight();
+            } else {
+              pinned = { type: "cat", ref: catKey };
+              applyCatHighlight(catKey, btn, true);
+            }
+          });
+        });
+      }
+
+      viewport.addEventListener("click", () => { if (pinned) { pinned = null; clearHighlight(); } });
+      window.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && pinned) { pinned = null; clearHighlight(); } });
+    }
+    (async function renderLiveDiagram() {
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: "default",
+          securityLevel: "loose",
+          flowchart: { useMaxWidth: false, htmlLabels: true, curve: "basis", nodeSpacing: 40, rankSpacing: 74, padding: 20 },
+          sequence: { useMaxWidth: false, actorMargin: 55, boxMargin: 12, boxTextMargin: 8, noteMargin: 12, messageMargin: 38, mirrorActors: true, wrap: true, width: 235 },
+          themeVariables: { fontFamily: "Segoe UI, Roboto, Arial, sans-serif", fontSize: "14px" }
+        });
+        const { svg } = await mermaid.render("diag_" + "portability_map", "flowchart TB\n    %% =========================================================================\n    %% PORTABILITY & MIGRATION MAP \u2014 BldcMtrDrv (Color-Coded by Hardware Coupling)\n    %% Guides file/folder selection when porting to a DIFFERENT MCU & SBC\n    %% Rev 2026-12-07: BldcMtrDrv_Hal_gpio.h adds BldcMtrDrv_Hal_Gpio_RejectZcEdge() (port obligation)\n    %% =========================================================================\n\n    classDef tierGreen fill:#dcfce7,stroke:#16a34a,stroke-width:2.4px,color:#14532d\n    classDef tierAmber fill:#fef3c7,stroke:#d97706,stroke-width:2.4px,color:#78350f\n    classDef tierBlue  fill:#dbeafe,stroke:#2563eb,stroke-width:2.4px,color:#1e3a8a\n    classDef tierRed   fill:#fee2e2,stroke:#dc2626,stroke-width:2.4px,color:#7f1d1d\n    classDef tierSlate fill:#f1f5f9,stroke:#64748b,stroke-width:2.0px,color:#1e293b\n    classDef stepNode  fill:#0f172a,stroke:#0284c7,stroke-width:2.0px,color:#f8fafc\n\n    %% =========================================================================\n    %% ROW 1: COLOR LEGEND\n    %% =========================================================================\n    subgraph LEGEND [\"COLOR LEGEND \u2014 Porting Action for a Different MCU & Different SBC\"]\n        direction LR\n        LegG[\"<b>GREEN \u00b7 100% PORTABLE</b><br/>Copy As-Is (0 Edits)<br/>Pure ISO C99 \u00b7 Q15\"]\n        LegA[\"<b>AMBER \u00b7 CONFIG / APP</b><br/>Copy &amp; Tune Motor<br/>or Adapt OS/RTE Entry\"]\n        LegB[\"<b>BLUE \u00b7 SBC-SPECIFIC</b><br/>Keep if Same SBC<br/>Replace if New SBC\"]\n        LegR[\"<b>RED \u00b7 MCU / PCB HW</b><br/>Do NOT Copy Old HW<br/>Write New for Target\"]\n        LegS[\"<b>SLATE \u00b7 HOST SIL / CI</b><br/>Optional PC Sim Only<br/>Never Flashed to MCU\"]\n        LegG ~~~ LegA ~~~ LegB ~~~ LegR ~~~ LegS\n    end\n\n    %% =========================================================================\n    %% ROW 2: AMBER \u2014 CONFIG & APPLICATION ENTRY\n    %% =========================================================================\n    subgraph Z_AMBER [\"TIER 2 (AMBER) \u2014 Motor Parameters & Driver Interaction Layer (DIL) \u00b7 COPY & TUNE\"]\n        direction LR\n        A_CFG[\"<b>CplxDrv/BldcMtrDrv/Cfg/</b> (3 headers)<br/>\u2022 Motor_Cfg.h (pole pairs, VBUS UV/OV,<br/>  dead-time, 6/3-PWM, 16 kHz I-lim, OC/stall)<br/>\u2022 Start_Cfg.h (IPD, Align, ZC-Sync Open-Loop)<br/>\u2022 Telemetry_Cfg.h (frame IDs, STX/ETX)\"]\n        A_APP[\"<b>BldcMtrDrv.c</b> (DIL \u00b7 Below RTE)<br/>\u2022 CplxDrv/BldcMtrDrv/BldcMtrDrv.c<br/>\u2022 Init / FastStep / Cyclic_1ms / Cyclic_10ms<br/>\u2022 Bridges Os/ or RTE scheduler to<br/>  Bsp_Init() + CplxDrv/BldcMtrDrv/Core/\"]\n    end\n\n    %% =========================================================================\n    %% ROW 3: GREEN \u2014 100% PORTABLE COMPLEX DRIVER CORE & INTERFACES\n    %% =========================================================================\n    subgraph Z_GREEN [\"TIER 1 (GREEN) \u2014 100% Portable Complex Driver (CplxDrv/BldcMtrDrv/) \u00b7 COPY AS-IS (Zero HW Symbols)\"]\n        direction LR\n        G_CORE1[\"<b>CplxDrv/BldcMtrDrv/Core/ \u2014 Control</b><br/>\u2022 Core/Mtr/ (Mtr.h, Mtr.c)<br/>\u2022 Core/Ctn/ (Ctn.h, Ctn.c)<br/>\u2022 Core/Ipd/ (Ipd.h, Ipd.c)<br/>\u2022 Core/Strt/ (Strt.h, Strt.c)\"]\n        G_CORE2[\"<b>Core/ Support + Os/ Scheduler</b><br/>\u2022 Core/Math/ (Q15.h) \u00b7 Core/Sense/ \u00b7 Core/Telemetry/<br/>\u2022 Os/ (Os.h, Os.c, Os_Port.h \u2014 1/2/5/10 ms periodic tasks)<br/>\u2022 CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.h (generic API)\"]\n        G_IF[\"<b>CplxDrv/BldcMtrDrv/Hal/</b> (10)<br/>\u2022 BldcMtrDrv_Hal_types.h \u00b7 gatedrv_if.h<br/>\u2022 BldcMtrDrv_Hal_pwm.h \u00b7 BldcMtrDrv_Hal_adc.h \u00b7 BldcMtrDrv_Hal_gpio.h<br/>\u2022 BldcMtrDrv_Hal_tmr.h \u00b7 BldcMtrDrv_Hal_spi.h<br/>\u2022 BldcMtrDrv_Hal_uart.h \u00b7 BldcMtrDrv_Hal_irq.h \u00b7 BldcMtrDrv_Hal_wdog.h\"]\n    end\n\n    %% =========================================================================\n    %% ROW 4: BLUE (SBC) & RED (MCU / PCB)\n    %% =========================================================================\n    subgraph Z_HW_LAYERS [\"HARDWARE-COUPLED ADAPTERS \u2014 Swap Blue for New SBC \u00b7 Rewrite Red for New MCU & PCB\"]\n        direction LR\n\n        subgraph Z_BLUE [\"TIER 3 (BLUE) \u2014 SBC / Gate-Driver (MCU-Agnostic \u00b7 Swap if New SBC)\"]\n            direction TB\n            B_TLE[\"<b>CplxDrv/BldcMtrDrv/GateDrv/tle9563/ (Export: Sbc/)</b><br/>\u2022 TLE9563_Adapter.h/.c (GateDrv_Ops_t)<br/>\u2022 TLE9563*.h/.c (Infineon vendor stack)<br/>\u2022 Calls ONLY Hal/BldcMtrDrv_Hal_spi.h<br/>\u2192 Keep if target uses TLE9563; drop if not\"]\n            B_DISC[\"<b>CplxDrv/BldcMtrDrv/GateDrv/discrete/</b><br/>\u2022 Discrete_GateDrv.h/.c (GateDrv_Ops_t)<br/>\u2022 Calls ONLY Hal/BldcMtrDrv_Hal_gpio.h (no SPI)<br/>\u2192 Reference template for DRV83xx / discrete\"]\n        end\n\n        subgraph Z_RED [\"TIER 4 (RED) \u2014 MCU Basic Software (Bsw/) & PCB Wiring (DO NOT COPY \u00b7 Write New)\"]\n            direction TB\n            R_PORTS[\"<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>\u2022 Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>\u2022 Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c (RH850 iodefine)<br/>\u2192 Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, SPI, UART)\"]\n            R_BSP[\"<b>CplxDrv/BldcMtrDrv/Bsp/&lt;board&gt;/</b> (PCB Pinout &amp; Cal)<br/>\u2022 Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br/>\u2022 Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)<br/>\u2192 Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br/>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC\"]\n        end\n    end\n\n    %% =========================================================================\n    %% ROW 5: SLATE \u2014 OPTIONAL HOST SIL & CI TOOLING\n    %% =========================================================================\n    subgraph Z_SLATE [\"TIER 5 (SLATE) \u2014 Host-PC SIL Simulator, Unit Tests & Build \u00b7 OPTIONAL DEV / CI ONLY\"]\n        direction LR\n        S_SIM[\"<b>Host SIL Plant &amp; Tests</b><br/>\u2022 Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal, MotorPlant_Sim)<br/>\u2022 CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c<br/>\u2022 Tests/test_bldcmtrdrv.c (14 automated SIL suites)<br/>\u2022 Note: double floating-point exists ONLY here\"]\n        S_TOOLS[\"<b>Studio, Exporter &amp; ArchRender Tools</b><br/>\u2022 BldcMtrDrv_Studio.cmd \u00b7 Tools/SimServer/<br/>\u2022 Tools/Export/ (minimal target &amp; SBC exporter)<br/>\u2022 Tools/ArchRender/ (offline curve-routed Mermaid)<br/>\u2022 CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)\"]\n    end\n\n    %% =========================================================================\n    %% ROW 6: 4-STEP INTEGRATION PLAYBOOK\n    %% =========================================================================\n    subgraph PLAYBOOK [\"4-STEP PORTING PLAYBOOK \u2014 Integrating BldcMtrDrv into a New Project (New MCU + New SBC)\"]\n        direction LR\n        P1[\"<b>1. Copy GREEN As-Is</b><br/>CplxDrv/BldcMtrDrv/{Core,<br/>Hal} + Os/ + Bsp_Board.h<br/>or run Tools/Export/\"]\n        P2[\"<b>2. Copy &amp; Tune AMBER</b><br/>CplxDrv/.../Cfg/*.h for<br/>motor/VBUS; adapt<br/>BldcMtrDrv.c for RTE / main()\"]\n        P3[\"<b>3. Swap BLUE for SBC</b><br/>Create CplxDrv/BldcMtrDrv/<br/>GateDrv/&lt;sbc&gt;/ (or Sbc/)<br/>implementing GateDrv_Ops_t\"]\n        P4[\"<b>4. Write RED for MCU/PCB</b><br/>Create Bsw/&lt;mcu&gt;/*BldcMtrDrv_Hal.c<br/>+ CplxDrv/BldcMtrDrv/Bsp/<br/>&amp; add to build system\"]\n        P1 --> P2 --> P3 --> P4\n    end\n\n    %% =========================================================================\n    %% CLEAN VERTICAL FLOW & DEPENDENCY ARROWS\n    %% =========================================================================\n    LEGEND ~~~ Z_AMBER\n\n    A_APP -->|\"calls Mtr / Telemetry\"| G_CORE1\n    A_CFG -.->|\"compile-time params\"| G_CORE1\n    A_CFG -.->|\"compile-time params\"| G_CORE2\n    G_CORE1 --> G_IF\n    G_CORE2 --> G_IF\n\n    G_IF -.->|\"implemented by (hal_spi / hal_gpio)\"| Z_BLUE\n    G_IF -.->|\"implemented by (MCU peripherals)\"| Z_RED\n    R_BSP -->|\"binds SBC\"| B_TLE\n    R_BSP -->|\"configures HAL\"| R_PORTS\n\n    Z_HW_LAYERS ~~~ Z_SLATE\n    S_TOOLS -->|\"drives Core + Plant\"| S_SIM\n    Z_SLATE ~~~ PLAYBOOK\n\n    %% =========================================================================\n    %% SUBGRAPH & NODE STYLING\n    %% =========================================================================\n    style LEGEND fill:#ffffff,stroke:#94a3b8,stroke-width:1.8px,color:#0f172a\n    style Z_AMBER fill:#fffbeb,stroke:#d97706,stroke-width:2.4px,color:#78350f\n    style Z_GREEN fill:#f0fdf4,stroke:#16a34a,stroke-width:2.6px,color:#14532d\n    style Z_HW_LAYERS fill:#fafafa,stroke:#cbd5e1,stroke-width:1.5px,color:#334155\n    style Z_BLUE fill:#eff6ff,stroke:#2563eb,stroke-width:2.4px,color:#1e3a8a\n    style Z_RED fill:#fef2f2,stroke:#dc2626,stroke-width:2.4px,color:#7f1d1d\n    style Z_SLATE fill:#f8fafc,stroke:#64748b,stroke-width:2.0px,color:#334155\n    style PLAYBOOK fill:#e0f2fe,stroke:#0284c7,stroke-width:2.2px,color:#0c4a6e\n\n    class LegG,G_IF,G_CORE1,G_CORE2 tierGreen\n    class LegA,A_CFG,A_APP tierAmber\n    class LegB,B_TLE,B_DISC tierBlue\n    class LegR,R_PORTS,R_BSP tierRed\n    class LegS,S_SIM,S_TOOLS tierSlate\n    class P1,P2,P3,P4 stepNode\n\n    %% Semantic connector styling matching static_architecture symbology\n    linkStyle 5 stroke:#059669,stroke-width:2.4px\n    linkStyle 6,7 stroke:#d97706,stroke-width:2.2px,stroke-dasharray:7 4\n    linkStyle 8,9 stroke:#7c3aed,stroke-width:2.4px\n    linkStyle 10,11 stroke:#2563eb,stroke-width:2.4px,stroke-dasharray:7 4\n    linkStyle 12,13 stroke:#ca8a04,stroke-width:2.4px\n    linkStyle 15 stroke:#0284c7,stroke-width:2.4px\n");
+        stage.innerHTML = svg;
+        const svgEl = stage.querySelector("svg");
+        if (svgEl && window.BldcArchRouter) {
+          window.BldcArchRouter.routeFlowchartSvg(svgEl, {"margin": 14.0, "curveRadius": 42.0});
+        }
+        initInteractiveTracing();
+        fitToScreen();
+      } catch (err) {
+        stage.innerHTML = '<pre style="color:#dc2626;padding:16px;">Mermaid render error: ' + String(err) + '</pre>';
+      }
+    })();
   </script>
 </body>
 </html>

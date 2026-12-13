@@ -6,19 +6,23 @@
 
 ## Key Features
 
-- **100% Portable ISO C99 Core (`Core/`, `Interfaces/`, `Cfg/`)**: Zero MCU registers, zero vendor SDK headers, and zero floating-point math in real-time control paths (`-Wall -Wextra -Werror -Wpedantic`).
+- **100% Portable Complex Driver (`CplxDrv/BldcMtrDrv/`)**: Self-contained ISO C99 package (`BldcMtrDrv.c`, `Core/`, `Hal/`, `Cfg/`) with flat `#include`s, zero MCU registers, zero vendor SDK headers, and zero floating-point math in real-time control paths (`-Wall -Wextra -Werror -Wpedantic`).
+- **Portable Periodic OS Scheduler (`Os/Os.h`, `Os/Os.c`)**:
+  - Cooperative `1 ms`, `2 ms`, `5 ms`, and `10 ms` periodic tasks backed by each MCU's dedicated 1 ms OS timer via `Os_Port_StartTick1ms()` (**RA4M1 SysTick**, **RH850/F1K OSTM2**, **Host Sim virtual 1 ms tick**).
+  - **1 ms task** drives the BLDC motor state machine (`R_BldcMtrDrv_Cyclic_1ms`), **10 ms task** runs the `TLE9563` / GateDrv cyclic task and SBC watchdog (`R_BldcMtrDrv_Cyclic_10ms`), while `2 ms` / `5 ms` provide extensible hook slots.
 - **Fixed-Point Q15 Commutation & Phase Advance (`Core/Ctn/`, `Core/Math/Q15.h`)**:
   - CPU-tick high-resolution period measurement with Q15 IIR filtering.
   - Configurable `0.0°e – 30.0°e` comparator lag / phase-advance compensation.
   - Supports **1-pin physical XOR** (`HAL_BEMF_MODE_HW_XOR`) and **3-pin software XOR** (`HAL_BEMF_MODE_SW_XOR_3PIN`) with direction-aware 6-state comparator sequence validation.
-  - Supports **asynchronous external pin IRQ** (`HAL_BEMF_SAMPLE_EXT_IRQ`) and **synchronous 16 kHz PWM ISR sampling** (`HAL_BEMF_SAMPLE_PWM_16KHZ`) with blanking-window edge rollback (`Hal_Gpio_RejectZcEdge()`) and half-period (`31.25 µs`) sampling-latency phase compensation.
+  - Supports **asynchronous external pin IRQ** (`HAL_BEMF_SAMPLE_EXT_IRQ`) and **synchronous 16 kHz PWM ISR sampling** (`HAL_BEMF_SAMPLE_PWM_16KHZ`) with blanking-window edge rollback (`BldcMtrDrv_Hal_Gpio_RejectZcEdge()`) and half-period (`31.25 µs`) sampling-latency phase compensation.
 - **Deterministic 7-State Motor FSM (`Core/Mtr/`)**:
   - `STANDSTILL` → `INDUCTANCE_SENSE (IPD)` → optional fallback `ALIGN` → `OPEN_LOOP` → `RUNNING` → `STALL` (auto-recovery when duty `< 2.0%`) / `FAULT` (latched HW/electrical protection).
   - Sub-cycle ADC EOC overcurrent trip, DC-bus OV/UV monitoring, gate-driver fault IRQ (`INTN`), and stall watchdog.
-- **Pluggable Gate-Driver / SBC Abstraction (`Interfaces/gatedrv_if.h`, `Drivers/GateDrv/`)**:
+- **Pluggable Gate-Driver / SBC Abstraction (`Hal/gatedrv_if.h`, `CplxDrv/BldcMtrDrv/GateDrv/`)**:
   - **Infineon TLE9563-3QX** (SPI Mode 1, LSB-first, CRC8-H2F, watchdog servicing, CSA gain/direction config, bridge diagnostics).
   - **Discrete 6-MOSFET Bridge** reference adapter (no SPI SBC required).
-- **AUTOSAR SW-C Adapter (`App/BldcMtrDrv_Autosar.c`)**: Exposes `R_BldcMtrDrv_Init()`, `R_BldcMtrDrv_Cyclic_1ms()`, and `R_BldcMtrDrv_Cyclic()` wired exclusively to `Bsp/`, `Core/`, and `Interfaces/`.
+- **Driver Interaction Layer (`CplxDrv/BldcMtrDrv/BldcMtrDrv.c`)**: Below-RTE adapter exposing `R_BldcMtrDrv_Init()`, `R_BldcMtrDrv_FastStep()`, `R_BldcMtrDrv_Cyclic_1ms()`, and `R_BldcMtrDrv_Cyclic_10ms()` wired exclusively to `CplxDrv/BldcMtrDrv/Bsp/`, `Core/`, and `Hal/`.
+- **Minimal Target & SBC Exporter (`Tools/Export/`)**: One-command interactive/CLI packager that copies only the exact folders needed for `ra4m1`, `rh850`, or `host_sim` with either `tle9563` (exported under `CplxDrv/BldcMtrDrv/Sbc/`) or `discrete` (under `CplxDrv/BldcMtrDrv/GateDrv/`).
 - **Real-Time 60 FPS SIL Studio (`Tools/SimServer/`)**:
   - Native C99 physics engine modeling a 6-MOSFET inverter (`NVMFWS2D9N04XM`) + **Maxon EC-i 40** (7 pole pairs, 18 V, 70 W) at `5 µs` resolution.
   - Concurrent 3-thread architecture (native C physics thread, Web Worker RL/PWM ODE synthesis, WebGL2 anti-aliased multi-channel oscilloscope) with a native Windows desktop launcher (`bldcmtrdrv_studio.exe`).
@@ -47,41 +51,36 @@ See [`Docs/Arch/architecture_changelog.md`](Docs/Arch/architecture_changelog.md)
 
 ```text
 BldcMtrDrv/
-├── App/
-│   └── BldcMtrDrv_Autosar.c       # AUTOSAR SW-C runnables (R_BldcMtrDrv_Init / Cyclic_1ms / Cyclic)
-├── Bsp/                           # Board Support Packages (pinout, shunt, ADC/VBUS scaling, SBC wiring)
-│   ├── Bsp_Board.h                # Common BSP contract
-│   ├── host_sim/                  # Host SIL BSP
-│   ├── ra4m1_tle9563/             # Arduino UNO R4 Minima + Infineon BLDC Shield TLE9563-3QX
-│   └── rh850_f1k/                 # Renesas RH850/F1K + TLE9563-3QX
-├── Cfg/                           # Hardware-agnostic motor, startup & telemetry configuration headers
-│   ├── Motor_Cfg.h                # Pole pairs, VBUS UV/OV, OC, blanking, stall thresholds
-│   ├── Start_Cfg.h                # IPD pulse timing, Align fallback, Open-Loop ramp & handoff
-│   └── Telemetry_Cfg.h            # Non-blocking UART telemetry frame IDs
-├── Core/                          # 100% portable ISO C99 control algorithms (zero MCU/SBC headers)
-│   ├── Ctn/                       # 6-step commutation, BEMF ZC tracker & Q15 countdown engine
-│   ├── Ipd/                       # Inductance-sense rotor position detection + Align fallback
-│   ├── Math/                      # Q15 fixed-point math & IIR filter helpers
-│   ├── Mtr/                       # 7-state motor FSM & electrical/stall protection manager
-│   ├── Sense/                     # Integer-only ADC raw -> current (mA) & VBUS (mV) scaling
-│   ├── Strt/                      # Open-loop acceleration ramp & closed-loop ZC handoff
-│   └── Telemetry/                 # Non-blocking framed UART telemetry serializer
-├── Drivers/GateDrv/               # Pluggable gate-driver / SBC adapters implementing GateDrv_If_t
-│   ├── tle9563/                   # Infineon TLE9563-3QX low-level driver + adapter
-│   └── discrete/                  # Discrete 6-MOSFET half-bridge reference adapter
-├── Interfaces/                    # Pure HAL & GateDrv contracts (hal_pwm, hal_gpio, hal_adc, hal_tmr, ...)
-├── Ports/                         # Target MCU / SIL implementations of Interfaces/hal_*.h
+├── CplxDrv/BldcMtrDrv/            # Self-contained Complex Driver package
+│   ├── BldcMtrDrv.c               # Driver Interaction Layer (Below RTE): Init / FastStep / Cyclic_1ms / Cyclic_10ms
+│   ├── Cfg/                       # Hardware-agnostic Motor_Cfg.h, Start_Cfg.h, Telemetry_Cfg.h
+│   ├── Core/                      # 100% portable ISO C99 control: Mtr (7-state FSM), Ctn (Q15), Ipd, Strt, Sense, Math, Telemetry
+│   ├── Hal/                # Pure HAL & GateDrv contracts (hal_pwm, hal_gpio, hal_adc, hal_tmr, gatedrv_if, ...)
+│   ├── GateDrv/                   # Pluggable gate-driver / SBC adapters implementing GateDrv_If_t
+│   │   ├── tle9563/               # Infineon TLE9563-3QX driver + adapter (exported as CplxDrv/BldcMtrDrv/Sbc/tle9563/)
+│   │   └── discrete/              # Discrete 6-MOSFET half-bridge reference adapter (zero SPI)
+│   └── Bsp/                       # Board Support Packages (pinout, shunt, ADC/VBUS scaling, SBC wiring)
+│       ├── Bsp_Board.h            # Common BSP contract
+│       ├── host_sim/              # Host SIL BSP (TLE9563 or Discrete)
+│       ├── ra4m1_tle9563/         # Arduino UNO R4 Minima (RA4M1) + TLE9563-3QX or Discrete
+│       └── rh850_f1k/             # Renesas RH850/F1K + TLE9563-3QX or Discrete
+├── Os/                            # Portable cooperative OS scheduler (1 ms, 2 ms, 5 ms, 10 ms tasks)
+│   ├── Os.h                       # Task IDs, hook registration, stats & overrun counters
+│   └── Os.c                       # 1 ms BLDC FSM, 10 ms TLE9563/GateDrv cyclic task (via Os_Port_StartTick1ms)
+├── Bsw/                           # Target MCU / SIL Basic Software implementations of Hal/BldcMtrDrv_Hal_*.h
 │   ├── host_sim/                  # Host SIL HAL + physical 6-MOSFET & Maxon EC-i 40 plant model
-│   ├── ra4m1_fsp/                 # Standalone bare-metal RA4M1 port (FSP, ra_gen, linker script, Ra4m1_Main.c)
-│   └── rh850_f1k/                 # Renesas RH850/F1K HAL port (TAUD0, ADCA0, OSTM, CSIH, RLIN30)
+│   ├── ra4m1_fsp/                 # Standalone bare-metal RA4M1 BSW (FSP, SysTick 1 ms, ra_gen, linker, Ra4m1_Main.c)
+│   └── rh850_f1k/                 # Renesas RH850/F1K BSW (TAUD0, ADCA0, OSTM0/1/2, CSIH0, RLIN30)
 ├── Tests/
-│   └── test_bldcmtrdrv.c          # 12 unit & closed-loop SIL test suites
+│   └── test_bldcmtrdrv.c          # 14 unit, OS scheduler & closed-loop SIL test suites
 ├── Tools/
+│   ├── ArchRender/                # Offline Mermaid renderer + pure-Python obstacle-avoiding curve router
 │   ├── Build/                     # Cross-compile toolchain & scripts (build_ra4m1.ps1, flash_e2lite.ps1)
+│   ├── Export/                    # Minimal target & SBC project exporter (ra4m1 | rh850 | host_sim × tle9563 | discrete)
 │   └── SimServer/                 # Real-time C99 SIL server, Win32 Studio launcher & WebGL2 frontend
 ├── Docs/                          # Architecture diagrams, RA4M1 guide & reference datasheets/manuals
 ├── BldcMtrDrv_Studio.cmd          # One-click Windows launcher for BldcMtrDrv SIL Studio
-└── CMakeLists.txt                 # Multi-target CMake build system
+└── CMakeLists.txt                 # Multi-target, single-SBC-capable CMake build system
 ```
 
 ### Motor Control State Machine
@@ -122,7 +121,7 @@ BldcMtrDrv/
 cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DBLDCMTRDRV_PORT=host_sim
 cmake --build build
 
-# Run all 12 unit & closed-loop SIL test suites
+# Run all 14 unit, OS scheduler & closed-loop SIL test suites
 .\build\bldcmtrdrv_tests.exe
 # or via CTest:
 ctest --test-dir build --output-on-failure
@@ -182,7 +181,7 @@ cmake -S . -B build_ra4m1 -G Ninja `
 cmake --build build_ra4m1
 ```
 
-**Typical Footprint (`Release`):** ~31.7 KB Flash (`12.1%` of 256 KB), ~10.3 KB static `.data/.bss` in 32 KB SRAM.
+**Typical Footprint (`Release`):** ~30.1 KB Flash (`11.5%` of 256 KB), ~1.25 KB static `.data/.bss` in 32 KB SRAM (TLE9563); ~25.7 KB Flash (`9.8%`), ~0.9 KB SRAM (Discrete GateDrv).
 
 ### Hardware Signal Summary (UNO R4 Minima ↔ Infineon BLDC Shield TLE9563-3QX)
 
@@ -231,9 +230,23 @@ Flashing at `0x00000000` replaces the Arduino DFU bootloader. Restore it anytime
 
 ---
 
-## Renesas RH850/F1K Port (`Ports/rh850_f1k/`)
+## Renesas RH850/F1K BSW (`Bsw/rh850_f1k/`)
 
-The `rh850_f1k` port maps `Interfaces/hal_*.h` onto RH850/F1K automotive peripherals (`TAUD0` 16 kHz PWM + master ISR, `ADCA0` EOC, `OSTM1` commutation countdown, `CSIH` SPI, `RLIN30` non-blocking UART, `PPR2` BEMF comparators). Configure with `-DBLDCMTRDRV_PORT=rh850_f1k` using your Renesas CC-RH / GHS / GCC RH850 CMake toolchain file.
+The `rh850_f1k` port maps `Hal/BldcMtrDrv_Hal_*.h` onto RH850/F1K automotive peripherals (`TAUD0` 16 kHz PWM + master ISR, `ADCA0` EOC, `OSTM0` 80 MHz free-running ticks, `OSTM1` commutation countdown, `OSTM2` 1 ms periodic OS tick, `CSIH0` SPI, `RLIN30` non-blocking UART, `PPR2` BEMF comparators). Configure with `-DBLDCMTRDRV_PORT=rh850_f1k` using your Renesas CC-RH / GHS / GCC RH850 CMake toolchain file.
+
+---
+
+## Minimal Target & SBC Export (`Tools/Export/`)
+
+Export a clean, standalone copy containing **only** the folders required for a chosen target (`ra4m1`, `rh850`, `host_sim`) and SBC (`tle9563`, `discrete`):
+
+```powershell
+# Interactive selection menu
+Tools\Export\export_target.cmd
+
+# Direct CLI example (RA4M1 + TLE9563)
+Tools\Export\export_target.cmd --target ra4m1 --sbc tle9563 --out D:\Export\Bldc_RA4M1_TLE9563 --clean
+```
 
 ---
 

@@ -6,18 +6,19 @@
  *          recovery at duty < 20, and drop-in TLE9563 / Discrete GateDrv swap).
  */
 
-#include "../Bsp/Bsp_Board.h"
-#include "../Cfg/Motor_Cfg.h"
-#include "../Cfg/Start_Cfg.h"
-#include "../Cfg/Telemetry_Cfg.h"
-#include "../Core/Math/Q15.h"
-#include "../Core/Mtr/Mtr.h"
-#include "../Core/Telemetry/Telemetry.h"
-#include "../Drivers/GateDrv/discrete/Discrete_GateDrv.h"
-#include "../Drivers/GateDrv/tle9563/TLE9563_Adapter.h"
-#include "../Interfaces/hal_gpio.h"
-#include "../Interfaces/hal_pwm.h"
-#include "../Ports/host_sim/HostSim_Hal.h"
+#include "Bsp_Board.h"
+#include "Motor_Cfg.h"
+#include "Start_Cfg.h"
+#include "Telemetry_Cfg.h"
+#include "Q15.h"
+#include "Mtr.h"
+#include "Telemetry.h"
+#include "Discrete_GateDrv.h"
+#include "TLE9563_Adapter.h"
+#include "BldcMtrDrv_Hal_gpio.h"
+#include "BldcMtrDrv_Hal_pwm.h"
+#include "HostSim_BldcMtrDrv_Hal.h"
+#include "Os.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -499,10 +500,10 @@ static void test_sw_xor_3pin_mode_identical_behavior(void)
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
 
     /* Enable 3-pin Software XOR mode inside HAL (no physical XOR IC) */
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
-    ASSERT_TRUE(Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN);
     HostSim_SetBemfComparators(1U, 0U, 1U); /* Initial XOR = 0 */
-    ASSERT_TRUE(Hal_Gpio_Read(HAL_PIN_BEMF_XOR) == 0U);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Gpio_Read(HAL_PIN_BEMF_XOR) == 0U);
 
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
     HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V);
@@ -527,7 +528,7 @@ static void test_sw_xor_3pin_mode_identical_behavior(void)
         HostSim_AdvanceTimeUs(2000U); /* past the open-loop blanking window */
         HostSim_SetBemfComparators(k_comp[idx][0], k_comp[idx][1], k_comp[idx][2]);
         HostSim_TriggerPwm16kHzIsr();  /* sample pins when in 16 kHz mode */
-        ASSERT_TRUE(Hal_Gpio_Read(HAL_PIN_BEMF_XOR) ==
+        ASSERT_TRUE(BldcMtrDrv_Hal_Gpio_Read(HAL_PIN_BEMF_XOR) ==
                     (uint8_t)(k_comp[idx][0] ^ k_comp[idx][1] ^ k_comp[idx][2]));
         HostSim_AdvanceTimeUs(2000U); /* ZC-scheduled countdown expires */
         ASSERT_TRUE(mtr.ctn.sector == (uint8_t)((idx + 1U) % 6U));
@@ -577,14 +578,14 @@ static void test_6pwm_3pwm_and_halfbridge_deadtime(void)
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
 
     /* Default mode is 6-PWM (trapezoidal), dead-time = 250 ns */
-    ASSERT_TRUE(Hal_Pwm_GetMode() == HAL_PWM_MODE_6PWM);
-    ASSERT_TRUE(Hal_Pwm_GetDeadTimeNs() == MOTOR_CFG_PWM_DEAD_TIME_NS);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetMode() == HAL_PWM_MODE_6PWM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetDeadTimeNs() == MOTOR_CFG_PWM_DEAD_TIME_NS);
 
     /* Switch to 3-PWM (future FOC) and back to 6-PWM at standstill */
     ASSERT_TRUE(Mtr_SetPwmMode(&mtr, HAL_PWM_MODE_3PWM) == HAL_OK);
-    ASSERT_TRUE(Hal_Pwm_GetMode() == HAL_PWM_MODE_3PWM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetMode() == HAL_PWM_MODE_3PWM);
     ASSERT_TRUE(Mtr_SetPwmMode(&mtr, HAL_PWM_MODE_6PWM) == HAL_OK);
-    ASSERT_TRUE(Hal_Pwm_GetMode() == HAL_PWM_MODE_6PWM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetMode() == HAL_PWM_MODE_6PWM);
 
     /* Force sector 0 (A = PWM 60%, B = GND, C = FLOAT) and inspect 6 MOSFETs */
     Ctn_ForceSector(&mtr.ctn, 0U, 600U);
@@ -609,7 +610,7 @@ static void test_6pwm_3pwm_and_halfbridge_deadtime(void)
 
     /* Violate NVMFWS2D9N04XM turn-off + fall time (dead_time = 10 ns < 23.6 ns)
      * -> inverter detects shoot-through & fires INTN -> MTR_STATE_FAULT! */
-    Hal_Pwm_SetDeadTimeNs(10U);
+    BldcMtrDrv_Hal_Pwm_SetDeadTimeNs(10U);
     HostSim_StepPlantClosedLoop(&plant, &cal, 1U, 20U, 5U);
     ASSERT_TRUE(plant.inv.shoot_through_fault == 1U);
     Mtr_Step(&mtr);
@@ -640,7 +641,7 @@ static void test_closed_loop_sil_maxon_eci40(void)
 
     HostSim_Reset();
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
 
     /* Configure real Maxon EC-i 40 (18 V nominal, 7 pole pairs) with 15 deg comparator lag */
@@ -738,7 +739,7 @@ static void test_closed_loop_sil_reverse_and_reversal(void)
     {
         HostSim_Reset();
         ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
-        Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+        BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
         ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
 
         MotorPlant_GetDefaultParams(&params);
@@ -902,11 +903,11 @@ static void test_pwm_16khz_bemf_sampling_mode(void)
     /* --- Part A: Mid-period switching glitch immunity & synchronous capture --- */
     HostSim_Reset();
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
-    ASSERT_TRUE(Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_EXT_IRQ);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_EXT_IRQ);
 
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
-    Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
-    ASSERT_TRUE(Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ);
 
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
     HostSim_SetBemfComparators(1U, 0U, 0U); /* Code 4 -> XOR = 1 */
@@ -935,7 +936,7 @@ static void test_pwm_16khz_bemf_sampling_mode(void)
 
     /* Also verify 1-pin HW_XOR mode in synchronous 16 kHz PWM ISR */
     prev_zc = meas.valid_zc_count;
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_HW_XOR);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_HW_XOR);
     HostSim_TriggerBemfZcEdge(HAL_GPIO_EDGE_FALLING); /* Pin=0, must NOT fire async */
     Mtr_GetMeasurements(&mtr, &meas);
     ASSERT_TRUE(meas.valid_zc_count == prev_zc);
@@ -951,8 +952,8 @@ static void test_pwm_16khz_bemf_sampling_mode(void)
     /* --- Part B: Full closed-loop Maxon EC-i 40 SIL run using 16 kHz PWM sampling --- */
     HostSim_Reset();
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
-    Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
 
     MotorPlant_GetDefaultParams(&params);
@@ -1032,8 +1033,8 @@ static void test_pwm_16khz_bemf_sampling_mode(void)
      *     (250 us control tick, identical to the SIL Studio server loop) --- */
     HostSim_Reset();
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
-    Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
     MotorPlant_GetDefaultParams(&params);
     params.vbus_V               = 18.0;
@@ -1095,8 +1096,8 @@ static uint8_t Test_RunRa4m1Startup(uint8_t comp_inverted,
     HostSim_SetPlantCompTerminalModel(1U);
     HostSim_SetPlantCompInverted(comp_inverted);
     if (Bsp_Init(&gatedrv, &cal) != HAL_OK) { return 0xFFU; }
-    Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
-    Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
     if (Mtr_Init(&mtr, &gatedrv, &cal) != HAL_OK) { return 0xFFU; }
     MotorPlant_GetDefaultParams(&params);
     params.vbus_V               = 18.0;
@@ -1179,6 +1180,64 @@ static void test_ra4m1_zc_sync_startup_and_polarity_diag(void)
     ASSERT_TRUE(diag.polarity == CTN_POLARITY_INVERTED);
 }
 
+static uint32_t g_test_os_hook_cnt[OS_TASK_COUNT];
+
+static void Test_OsHook_1ms(void)  { g_test_os_hook_cnt[OS_TASK_1MS]++; }
+static void Test_OsHook_2ms(void)  { g_test_os_hook_cnt[OS_TASK_2MS]++; }
+static void Test_OsHook_5ms(void)  { g_test_os_hook_cnt[OS_TASK_5MS]++; }
+static void Test_OsHook_10ms(void) { g_test_os_hook_cnt[OS_TASK_10MS]++; }
+
+/**
+ * 14. Portable Os/ scheduler (1 ms, 2 ms, 5 ms, 10 ms tasks via Hal_Tmr OS tick)
+ *     - 1 ms task drives BLDC motor state machine (R_BldcMtrDrv_Cyclic_1ms)
+ *     - 10 ms task drives TLE9563 / GateDrv cyclic task (R_BldcMtrDrv_Cyclic_10ms)
+ */
+static void test_os_periodic_scheduler(void)
+{
+    Os_Stats_t stats;
+    uint32_t   ms;
+    uint32_t   spi_before;
+    uint32_t   spi_after;
+
+    HostSim_Reset();
+    R_BldcMtrDrv_Init();
+
+    memset(g_test_os_hook_cnt, 0, sizeof(g_test_os_hook_cnt));
+    Os_Init();
+    Os_RegisterTaskHook(OS_TASK_1MS,  Test_OsHook_1ms);
+    Os_RegisterTaskHook(OS_TASK_2MS,  Test_OsHook_2ms);
+    Os_RegisterTaskHook(OS_TASK_5MS,  Test_OsHook_5ms);
+    Os_RegisterTaskHook(OS_TASK_10MS, Test_OsHook_10ms);
+
+    ASSERT_TRUE(Os_Start() == HAL_OK);
+    spi_before = HostSim_GetSpiTxCount();
+
+    /* Advance 20 ms in 1 ms steps, dispatching cooperative OS tasks each tick. */
+    for (ms = 0U; ms < 20U; ms++)
+    {
+        HostSim_AdvanceTimeUs(1000U);
+        (void)Os_RunSchedulerStep();
+    }
+
+    spi_after = HostSim_GetSpiTxCount();
+    Os_Stop();
+    Os_GetStats(&stats);
+
+    ASSERT_TRUE(stats.tick_ms == 20U);
+    ASSERT_TRUE(stats.run_cnt[OS_TASK_1MS]  == 20U);
+    ASSERT_TRUE(stats.run_cnt[OS_TASK_2MS]  == 10U);
+    ASSERT_TRUE(stats.run_cnt[OS_TASK_5MS]  == 4U);
+    ASSERT_TRUE(stats.run_cnt[OS_TASK_10MS] == 2U);
+    ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_1MS]  == 20U);
+    ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_2MS]  == 10U);
+    ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_5MS]  == 4U);
+    ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_10MS] == 2U);
+    ASSERT_TRUE(stats.overrun_cnt[OS_TASK_1MS]  == 0U);
+    ASSERT_TRUE(stats.overrun_cnt[OS_TASK_10MS] == 0U);
+    /* TLE9563 cyclic task + watchdog ran in 10 ms task (generated SPI frames). */
+    ASSERT_TRUE(spi_after > spi_before);
+}
+
 int main(void)
 {
     printf("Running BldcMtrDrv sensorless Q15 + 6-MOSFET SIL test suite...\n");
@@ -1195,6 +1254,7 @@ int main(void)
     RUN_TEST(test_closed_loop_sil_reverse_and_reversal);
     RUN_TEST(test_pwm_16khz_bemf_sampling_mode);
     RUN_TEST(test_ra4m1_zc_sync_startup_and_polarity_diag);
+    RUN_TEST(test_os_periodic_scheduler);
     printf("ALL %d SENSORLESS & SIL TEST SUITES PASSED!\n", g_tests_run);
     return 0;
 }

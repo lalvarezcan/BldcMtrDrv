@@ -5,6 +5,55 @@ Records architecture-relevant deltas detected in the source tree and reflected i
 
 ---
 
+## Rev 2026-12-13 — Portable Periodic OS Scheduler (`Os/`), MCU 1 ms OS Tick HAL & 1 ms / 10 ms Task Split
+
+Verified with `build/bldcmtrdrv_tests.exe` (**14/14 SIL suites PASS**) and `build_ra4m1/bldcmtrdrv_ra4m1.elf` (**30,100 B Flash / 1,248 B RAM**, 0 warnings).
+
+- **Portable OS Scheduler (`Os/Os.h`, `Os/Os.c`)**: added cooperative `1 ms`, `2 ms`, `5 ms`, and `10 ms` periodic task dispatcher with hook registration, run counters, overrun detection, and `50 us` fast sub-ms hook (`R_BldcMtrDrv_FastStep`).
+  - `1 ms` task (`Os_Task_1ms`): executes the BLDC motor state machine (`R_BldcMtrDrv_Cyclic_1ms`).
+  - `10 ms` task (`Os_Task_10ms`): executes the `TLE9563` / GateDrv driver cyclic task & external SBC watchdog (`R_BldcMtrDrv_Cyclic_10ms`).
+- **MCU 1 ms OS Tick HAL (`Interfaces/hal_tmr.h`)**: added `Os_Port_StartTick1ms()` / `Os_Port_StopTick1ms()` implemented on **RA4M1** (`SysTick` @ 1 kHz), **RH850/F1K** (`OSTM2` 1 ms interval timer @ 80 MHz PCLK), and **Host Sim** (virtual 1 ms tick accumulator in `HostSim_AdvanceTicks`).
+- **Consolidated `CplxDrv/BldcMtrDrv/BldcMtrDrv.c`**: removed standalone `Dil/` folder; `BldcMtrDrv.c` lives at the root of `CplxDrv/BldcMtrDrv/`.
+- **Collision-Free `BldcMtrDrv_Hal_*` API & Files**: kept the folder as `CplxDrv/BldcMtrDrv/Hal/`, named all 9 contract headers `BldcMtrDrv_Hal_*.h`, prefixed all 45 HAL functions with `BldcMtrDrv_Hal_*` (e.g., `BldcMtrDrv_Hal_Adc_Init`, `Os_Port_StartTick1ms`), and named BSW HAL files `{Ra4m1,Rh850,HostSim}_BldcMtrDrv_Hal.c` (exported without MCU prefix as `Bsw/BldcMtrDrv_Hal.c`).
+- **Self-Contained `CplxDrv/BldcMtrDrv/` & `Bsw/` Layout**: moved `Bsp/` and `GateDrv/` inside `CplxDrv/BldcMtrDrv/` (`CplxDrv/BldcMtrDrv/{BldcMtrDrv.c,Cfg,Core,Hal,GateDrv,Bsp}`), removed `Drivers/`, and renamed `Ports/` to `Bsw/` (`Bsw/{host_sim,ra4m1_fsp,rh850_f1k}`).
+- **Minimal Target & SBC Exporter (`Tools/Export/`)**: exports `CplxDrv/BldcMtrDrv/{BldcMtrDrv.c,Cfg,Core,Hal}`, `Os/`, `Bsw/` (MCU prefixes stripped: `BldcMtrDrv_Hal.c`, `Main.c`, `Startup.c`), `CplxDrv/BldcMtrDrv/Bsp/` (`Bsp_Board.c`, `Bsp_Pins.h`), and only the selected SBC (`tle9563` exported as **`CplxDrv/BldcMtrDrv/Sbc/tle9563/`**).
+
+---
+
+## Rev 2026-12-12 (b) — DIL Consolidated into `CplxDrv/BldcMtrDrv/`, Minimal Target/SBC Exporter & Crossing-Minimizing Curve Router
+
+- **Consolidated DIL Entry Point**: moved `Dil/BldcMtrDrv_Dil.c` to `CplxDrv/BldcMtrDrv/BldcMtrDrv.c` and removed the standalone `Dil/` folder so the entire Complex Driver (`BldcMtrDrv.c` + `Cfg/` + `Core/` + `Interfaces/`) ships as a single self-contained directory.
+- **Single-SBC Build Support**: updated `CMakeLists.txt`, all three BSPs (`Bsp_HostSim.c`, `Bsp_Ra4m1Tle9563.c`, `Bsp_Rh850Tle9563.c`), and `Ports/ra4m1_fsp/Ra4m1_Main.c` to compile cleanly with either `tle9563` or `discrete` alone.
+- **Minimal Target & SBC Exporter (`Tools/Export/`)**: added `export_target.py` and `export_target.cmd` to export minimal standalone packages for `ra4m1`, `rh850`, or `host_sim` with either `tle9563` or `discrete`.
+- **Reusable Offline Curve Router (`Tools/ArchRender/`)**: added `route_svg.py` / `edge_router.js` implementing angular bearing port ordering, crossing-penalized visibility-channel A* river routing, obstacle-verified Bezier curves (0 box collisions), and iterative same-face port untangling.
+
+---
+
+## Rev 2026-12-12 — Complex Driver Packaging (`CplxDrv/BldcMtrDrv/`), DIL (`Dil/`), Local RA4M1 Startup & SUP_STAT Debouncer
+
+Baseline: architecture set dated 2026-12-10. Verified with `build/bldcmtrdrv_tests.exe` (**13/13 SIL suites PASS**) and `build_ra4m1/bldcmtrdrv_ra4m1.elf` (**29,556 B Flash / 1,184 B RAM**, 0 warnings).
+
+### 1. Project Folder Restructuring (Below-RTE Complex Device Driver Layout)
+
+- **Portable Complex Driver Package (`CplxDrv/BldcMtrDrv/`)**: consolidated all hardware- and SBC-agnostic layers (`Cfg/`, `Core/`, `Interfaces/`) under `CplxDrv/BldcMtrDrv/` with zero internal code changes.
+- **Driver Interaction Layer (`Dil/BldcMtrDrv_Dil.c`)**: renamed `App/BldcMtrDrv_Autosar.c` to `Dil/BldcMtrDrv_Dil.c` to reflect its true AUTOSAR role below the RTE bridging RTE runnables to `Bsp/` and `CplxDrv/BldcMtrDrv/`.
+- **Hardware-Dependent Layers Unchanged at Root**: `Drivers/GateDrv/`, `Bsp/`, `Ports/`, `Tests/`, and `Tools/` remain at the repository root.
+
+### 2. Software Updates (Dec 10–12)
+
+- **Local RA4M1 Startup (`Ports/ra4m1_fsp/Ra4m1_Startup.c`)**: local Cortex-M4F fixed vector table at `0x00000000` and `Reset_Handler` replacing precompiled `startup.o` in `libfsp.a` for clean source-level debugging in Renesas e2 studio / GDB.
+- **TLE9563 `SUP_STAT` Fault Debouncer (`Drivers/GateDrv/tle9563/TLE9563_Adapter.h/.c`)**: added supply-fault maturation (50 ms), dematuration (100 ms), and re-probe (100 ms) debouncer evaluated in the 10 ms `ServiceWatchdog` cyclic call.
+
+### Diagram updates
+
+| File | Change |
+|------|--------|
+| `static_architecture.*` | Updated Layer 1 (`Dil/BldcMtrDrv_Dil.c`), `CplxDrv/BldcMtrDrv/{Cfg,Core,Interfaces}`, `TLE9563_Adapter` (`SUP_STAT` debouncer), and `Ports/ra4m1_fsp` (`Ra4m1_Startup.c` + footprint). |
+| `dynamic_architecture.*` | Updated participant labels to `Dil/BldcMtrDrv_Dil.c` and `CplxDrv/Core/*`. |
+| `portability_map.*` | Updated Tier 1 (`CplxDrv/BldcMtrDrv/{Core,Interfaces}`), Tier 2 (`CplxDrv/.../Cfg`, `Dil/`), Tier 4 (`Ra4m1_Startup.c`), and Playbook Steps 1–2. |
+
+---
+
 ## Rev 2026-12-10 — Cycle-by-Cycle Current Limiter, ZC-Sync Startup, Polarity Self-Check & e2 studio Bring-Up
 
 Baseline: architecture set dated 2026-12-08. Verified with `build/bldcmtrdrv_tests.exe`: **13/13 SIL suites PASS**.

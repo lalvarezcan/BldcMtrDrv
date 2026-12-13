@@ -1,15 +1,14 @@
 flowchart TB
     %% =========================================================================
-    %% STATIC ARCHITECTURE — BldcMtrDrv (Sensorless BEMF XOR + 6-PWM/3-PWM + SIL)
+    %% STATIC ARCHITECTURE — BldcMtrDrv (Planar Bus-Routed Layered View)
     %% Multi-MCU / Multi-SBC 3-Phase Sensorless BLDC Controller (ISO C99, Q15)
-    %% Rev 2026-12-07: Hal_Gpio_RejectZcEdge() contract, 16 kHz sample-token
-    %% rollback in all ports, Ctn 16 kHz latency compensation & quantized-poll
-    %% guard, rotor-angle-locked Studio scope trigger.
     %% =========================================================================
 
     classDef appNode fill:#0f172a,stroke:#0284c7,stroke-width:2.2px,color:#f8fafc
     classDef cfgNode fill:#fffbeb,stroke:#d97706,stroke-width:1.8px,color:#451a03
     classDef coreNode fill:#ecfdf5,stroke:#059669,stroke-width:1.8px,color:#064e3b
+    classDef busNode fill:#4c1d95,stroke:#7c3aed,stroke-width:2.2px,color:#f5f3ff
+    classDef cfgBusNode fill:#92400e,stroke:#d97706,stroke-width:2.0px,color:#fffbeb
     classDef ifNode fill:#f5f3ff,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
     classDef drvNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.8px,color:#1e3a8a
     classDef bspNode fill:#fefce8,stroke:#ca8a04,stroke-width:1.8px,color:#713f12
@@ -18,77 +17,83 @@ flowchart TB
     classDef hwNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
 
     %% =========================================================================
-    %% 1. APPLICATION LAYER & PURE MOTOR CONFIGURATION
+    %% 1. DRIVER INTERACTION LAYER (DIL), HOST SIL WORKBENCH & PURE CONFIG
     %% =========================================================================
-    subgraph L_APP ["1. Application Adapter Layer (App/) & Host SIL Workbench (Tools/)"]
+    subgraph L_APP ["1. Periodic OS Scheduler (Os/), Driver Interaction Layer (BldcMtrDrv.c) & Host SIL Studio"]
         direction LR
-        AppSwc["<b>App/BldcMtrDrv_Autosar.c</b><br/>Thin AUTOSAR SW-C (BldcMtrDrv)<br/>Init() · FastStep(50µs) · Cyclic_1ms() · Cyclic()<br/>e2 studio Live-Watch (g_cmd_* / g_mon_* / diag)"]
-        ToolSim["<b>Tools/SimServer/ (Studio + Concurrent SimServer)</b><br/>bldcmtrdrv_studio (Win32 App) · BldcMtrDrv_Studio.cmd<br/>SimServer (PhysicsThread · 32768 Ring @ 5µs · /api/frame)<br/>Rotor-Angle-Locked Scope Trigger · EXT_IRQ / 16 kHz ZC Toggle<br/>sim_worker.js (Web Worker ODE) · WebGL2 charts.js · schematic.js"]
+        ToolSim["<b>Tools/SimServer/ (Studio + Concurrent SimServer)</b><br/>bldcmtrdrv_studio (Win32 App) · BldcMtrDrv_Studio.cmd<br/>SimServer (PhysicsThread · 32768 Ring @ 5µs · /api/frame)<br/>Rotor-Angle-Locked Scope · EXT_IRQ / 16 kHz ZC Toggle<br/>sim_worker.js (Web Worker ODE) · WebGL2 charts.js"]
+        OsSched["<b>Os/ (Os.h / Os.c / Os_Port.h)</b><br/>Cooperative Periodic Scheduler (Zero HW Headers)<br/>1 ms: BLDC Motor FSM · 2 ms &amp; 5 ms: Hook Slots<br/>10 ms: TLE9563 / GateDrv Cyclic Task + SBC Wdg<br/>50 µs FastStep · Overrun &amp; Tick Stats"]
+        AppSwc["<b>BldcMtrDrv.c</b><br/>(CplxDrv/BldcMtrDrv/)<br/>Driver Interaction Layer (Below AUTOSAR RTE)<br/>Init() · FastStep(50µs) · Cyclic_1ms() · Cyclic_10ms()<br/>e2 studio Live-Watch (g_cmd_* / g_mon_* / diag)"]
     end
 
-    subgraph L_CFG ["Pure Motor & Startup Config (Cfg/) — Integer/Q15 Only · Zero MCU/SBC Symbols"]
+    subgraph L_CFG ["CplxDrv/BldcMtrDrv/Cfg/ — Pure Motor & Startup Config (Integer/Q15 · Zero HW Symbols)"]
         direction LR
-        CfgMtr["<b>Cfg/Motor_Cfg.h</b><br/>Maxon EC-i 40 (7 Pole Pairs · 8400 RPM)<br/>VBUS 13.5–24.0 V (UV 12V / OV 26V) · Duty 0..1000<br/>6/3-PWM · Dead-Time 250 ns · 16 kHz I-Lim (12A)<br/>Phase Adv 0..30° · Q15 Blanking · Stall &lt;20"]
-        CfgStrt["<b>Cfg/Start_Cfg.h</b><br/>IPD / Align (Optional Skip) · I-Lim (6A / 8A)<br/>ZC-Sync Open-Loop (Q15 Blanking) or Blind Ramp<br/>Legacy Debounced XOR Opt · Handoff (6 ZCs)"]
         CfgTelem["<b>Cfg/Telemetry_Cfg.h</b><br/>STX 0x02 · ETX 0x03<br/>Frame IDs 0x01–0x07 (Sector)"]
+        CfgStrt["<b>Cfg/Start_Cfg.h</b><br/>IPD / Align (Optional Skip) · I-Lim (6A / 8A)<br/>ZC-Sync Open-Loop (Q15 Blanking) or Blind Ramp<br/>Legacy Debounced XOR Opt · Handoff (6 ZCs)"]
+        CfgMtr["<b>Cfg/Motor_Cfg.h</b><br/>Maxon EC-i 40 (7 Pole Pairs · 8400 RPM)<br/>VBUS 13.5–24.0 V (UV 12V / OV 26V) · Duty 0..1000<br/>6/3-PWM · Dead-Time 250 ns · 16 kHz I-Lim (12A)<br/>Phase Adv 0..30° · Q15 Blanking · Stall &lt;20"]
     end
 
+    BusCfg["<b>Compile-Time Config Bus (Cfg/*.h)</b> · Pure Integer / Q15 Macros (Zero MCU/SBC Symbols)"]
+
     %% =========================================================================
-    %% 2. HARDWARE- & SBC-AGNOSTIC SENSORLESS CORE (Q15, ZERO FLOAT)
+    %% 2. HARDWARE- & SBC-AGNOSTIC COMPLEX DRIVER CORE (Q15, ZERO FLOAT)
     %% =========================================================================
-    subgraph L_CORE ["2. Portable Sensorless Motor Control Core (Core/) — ISO C99 · Q15 Fixed-Point · Handle-Based"]
+    subgraph L_CORE ["2. Portable Complex Driver Core (CplxDrv/BldcMtrDrv/Core/) — ISO C99 · Q15 · Handle-Based"]
         direction LR
+        CoreTelem["<b>Core/Telemetry (Telemetry_t)</b><br/>Non-Blocking Binary Framing<br/>[STX][LEN][ID][DATA][CRC8][ETX]<br/>Telemetry_SendAll() · SendSector()"]
         CoreMtr["<b>Core/Mtr (Mtr_t)</b><br/>FSM: 0:STANDSTILL → 1:IPD → 2:ALIGN<br/>→ 3:OPEN_LOOP → 4:RUNNING → 5:STALL (+6:FAULT)<br/>Per-State I-Lim · Coast-to-Stop (40 ms ZC)<br/>Mtr_SetPwmMode() · Mtr_GetStartupDiag()"]
-        CoreIpd["<b>Core/Ipd (Ipd_t + Align_t)</b><br/>1: Inductance Sense (6-Vector Peak I)<br/>2: Forced Align (Fixed or Xorshift32<br/>Pseudo-Random Sector 0..5)"]
         CoreStrt["<b>Core/Strt (Strt_t)</b><br/>3: ZC-Sync Open-Loop (3-Pin SW_XOR)<br/>or Blind Dwell Ramp Fallback (HW_XOR)<br/>Consecutive ZC-Driven Handoff"]
+        CoreIpd["<b>Core/Ipd (Ipd_t + Align_t)</b><br/>1: Inductance Sense (6-Vector Peak I)<br/>2: Forced Align (Fixed or Xorshift32<br/>Pseudo-Random Sector 0..5)"]
         CoreCtn["<b>Core/Ctn (Ctn_t)</b><br/>6-Step Half-Bridge · 16 kHz Integral I-Limiter<br/>ZC-Sync Startup + 6-Bin Polarity Self-Check<br/>3-Pin FWD/REV Lock · −½ PWM Comp · Poll Guard<br/>RejectZcEdge() · Legacy Debounced XOR Opt"]
         CoreMath["<b>Core/Math/Q15.h + Core/Sense</b><br/>Q15 Fixed-Point Math (Zero Float)<br/>Q15 IIR · Phase Delay Fraction<br/>Linear Integer CSA &amp; VBUS Scaling"]
-        CoreTelem["<b>Core/Telemetry (Telemetry_t)</b><br/>Non-Blocking Binary Framing<br/>[STX][LEN][ID][DATA][CRC8][ETX]<br/>Telemetry_SendAll() · SendSector()"]
     end
 
+    %% Planar Bus Node breaking K_{3,3} between Core/* and Hal/*
+    BusHal["<b>HAL &amp; GateDrv Contract Bus (CplxDrv/BldcMtrDrv/Hal/)</b> · Flat #include · Zero Silicon Headers"]
+
     %% =========================================================================
-    %% 3. STABLE HARDWARE- & SBC-AGNOSTIC CONTRACTS (INTERFACES/)
+    %% 3. STABLE HARDWARE- & SBC-AGNOSTIC CONTRACTS (Hal/)
     %% =========================================================================
-    subgraph L_IF ["3. Stable C99 Contracts (Interfaces/) — Zero #ifdef MCU_* or Silicon Headers"]
+    subgraph L_IF ["3. Stable C99 HAL & GateDrv Contracts (CplxDrv/BldcMtrDrv/Hal/)"]
         direction LR
-        IfGate["<b>gatedrv_if.h</b><br/>GateDrv_If_t / GateDrv_Ops_t<br/>init · stage · set_pwm_mode<br/>cyclic · wdg · faults · set_csa"]
-        IfPwm["<b>hal_pwm.h</b><br/>SetMode(6PWM/3PWM) · DeadTimeNs<br/>SetHalfBridge(PWM/LOW/FLOAT)<br/>SetDuty · AllOff"]
-        IfAdc["<b>hal_adc.h</b><br/>Event-Driven EOC<br/>RegisterEocCb()"]
-        IfGpio["<b>hal_gpio.h</b><br/>HW_XOR / SW_XOR_3PIN · Fault IRQ<br/>Sample: EXT_IRQ or PWM_16KHZ<br/>RejectZcEdge() (16 kHz Token Rollback)"]
-        IfTmr["<b>hal_tmr.h</b><br/>GetTicks() · TickFreqHz<br/>StartCommCountdownTicks()"]
-        IfSpi["<b>hal_spi.h</b><br/>Byte-Array Transfer<br/>(Endian-Safe)"]
-        IfUart["<b>hal_uart.h</b><br/>Non-Blocking TX<br/>Ring-Buffer Write()"]
-        IfSys["<b>hal_irq.h + hal_wdog.h</b><br/>Enter/ExitCritical()<br/>Wdog_Refresh()"]
+        IfUart["<b>BldcMtrDrv_Hal_uart.h</b><br/>Non-Blocking TX<br/>Ring-Buffer Write()"]
+        IfGpio["<b>BldcMtrDrv_Hal_gpio.h</b><br/>HW_XOR / SW_XOR_3PIN<br/>Sample: EXT_IRQ / 16kHz<br/>RejectZcEdge() · Fault IRQ"]
+        IfGate["<b>gatedrv_if.h</b><br/>GateDrv_If_t / Ops_t<br/>init · stage · pwm_mode<br/>cyclic · wdg · faults · csa"]
+        IfSpi["<b>BldcMtrDrv_Hal_spi.h</b><br/>Byte-Array Transfer<br/>(Endian-Safe)"]
+        IfAdc["<b>BldcMtrDrv_Hal_adc.h</b><br/>Event-Driven EOC<br/>RegisterEocCb()"]
+        IfTmr["<b>BldcMtrDrv_Hal_tmr.h</b><br/>GetTicks() · TickFreqHz<br/>StartCommCountdown()"]
+        IfPwm["<b>BldcMtrDrv_Hal_pwm.h</b><br/>SetMode(6/3-PWM) · DT<br/>SetHalfBridge(PWM/LO/FLT)<br/>SetDuty · AllOff"]
+        IfSys["<b>BldcMtrDrv_Hal_irq.h + BldcMtrDrv_Hal_wdog.h</b><br/>Enter/ExitCritical()<br/>Wdog_Refresh()"]
     end
 
     %% =========================================================================
     %% 4. PLUGGABLE GATE DRIVERS (DRIVERS/GATEDRV/) & BOARD SUPPORT (BSP/)
     %% =========================================================================
-    subgraph L_DRV_BSP ["4. Pluggable Gate-Driver Backends (Drivers/GateDrv/) & Board Wiring (Bsp/)"]
+    subgraph L_DRV_BSP ["4. Pluggable Gate-Driver Backends (CplxDrv/BldcMtrDrv/GateDrv/) & Board Wiring (Bsp/)"]
         direction LR
 
-        subgraph L_GATEDRV ["Drivers/GateDrv/ — Drop-In SBC / Bridge Adapters (MCU-Agnostic)"]
+        subgraph L_GATEDRV ["CplxDrv/BldcMtrDrv/GateDrv/ — SBC / Bridge Adapters (Exported as Sbc/ for TLE9563)"]
             direction LR
-            DrvTle["<b>tle9563/ (TLE9563_Adapter)</b><br/>Charge Pump · CSA 20V/V · 6-PWM/3-PWM<br/>Pre-Chg/Chg/Dischg/Static Gate Currents<br/>VDS 800mV · Clears DSOV + All Startup Diags"]
-            DrvDisc["<b>discrete/ (Discrete_GateDrv)</b><br/>Implements GateDrv_Ops_t (6PWM/3PWM)<br/>GPIO Enable + Fault Pin (Zero SPI)<br/>Reference Non-SBC Bridge Adapter"]
+            DrvDisc["<b>discrete/ (Discrete_GateDrv)</b><br/>Implements GateDrv_Ops_t (6/3-PWM)<br/>GPIO Enable + Fault Pin (Zero SPI)<br/>Reference Non-SBC Bridge Adapter"]
+            DrvTle["<b>tle9563/ (TLE9563_Adapter)</b><br/>Charge Pump · CSA 20V/V · 6/3-PWM<br/>Gate Currents · VDS 800mV · Clears DSOV<br/>SUP_STAT Debouncer (50/100/100ms)"]
         end
 
-        subgraph L_BSP ["Bsp/ — Board Pinout, Clocks & Analog Calibration (Bsp_Board.h / Bsp_Init)"]
+        subgraph L_BSP ["CplxDrv/BldcMtrDrv/Bsp/ — Board Pinout, Clocks & Analog Calibration (Bsp_Board.h / Bsp_Init)"]
             direction LR
-            BspRa4["<b>Bsp/ra4m1_tle9563/ (UNO R4 Minima)</b><br/>48 MHz HOCO · 5.0V AVCC0 · 5mΩ Shunt<br/>LM339 Active-Low BEMF (D5/D6/D7) · VIN/8.33"]
-            BspRh850["<b>Bsp/rh850_f1k/</b><br/>80 MHz Ticks · 5.0V ADCA0<br/>40 V/V CSA · PORT8 EN"]
             BspSim["<b>Bsp/host_sim/</b><br/>48 MHz Sim Ticks · Selectable<br/>TLE9563 or Discrete GateDrv"]
+            BspRh850["<b>Bsp/rh850_f1k/</b><br/>80 MHz Ticks · 5.0V ADCA0<br/>40 V/V CSA · PORT8 EN"]
+            BspRa4["<b>Bsp/ra4m1_tle9563/ (UNO R4)</b><br/>48 MHz HOCO · 5.0V AVCC0 · 5mΩ Shunt<br/>LM339 Active-Low BEMF (D5/D6/D7) · VIN/8.33"]
         end
     end
 
     %% =========================================================================
-    %% 5. MCU HAL PORTS (PORTS/) — SELECTED BY CMAKE (BLDCMTRDRV_PORT)
+    %% 5. MCU BSW HAL PORTS (BSW/) — SELECTED BY CMAKE (BLDCMTRDRV_PORT)
     %% =========================================================================
-    subgraph L_PORTS ["5. MCU HAL Ports (Ports/) — Build-Time Selection via CMakeLists.txt"]
+    subgraph L_PORTS ["5. MCU Basic Software (Bsw/) — Build-Time Selection via CMakeLists.txt"]
         direction LR
-        PortRa4["<b>Ports/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Main.c + ra_gen/ + fsp/libfsp.a + .ld<br/>GPT1/2/3/4/7 6-PWM · GPT1 16kHz→GPT5→ADC0<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf/.bin/.hex/.srec"]
-        PortRh850["<b>Ports/rh850_f1k/ (Rh850_Hal.c)</b><br/>TAUD0 6/3-PWM + DT · TAUD0 16kHz BEMF Poll Opt<br/>OSTM0 80MHz · OSTM1 Countdown<br/>INTP EXT_IRQ HW/SW XOR &amp; INTN · CSIH0 · RLIN30<br/>16 kHz Sample-Token Change Detect + Rollback"]
-        PortSim["<b>Ports/host_sim/ (HostSim_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + Token Rollback<br/>Tests/test_bldcmtrdrv.c (13 Automated SIL Suites)"]
+        PortSim["<b>Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + 1 ms OS Tick<br/>Tests/test_bldcmtrdrv.c (14 Automated SIL Suites)"]
+        PortRh850["<b>Bsw/rh850_f1k/ (Rh850_BldcMtrDrv_Hal.c)</b><br/>TAUD0 6/3-PWM + DT · TAUD0 16kHz BEMF Poll Opt<br/>OSTM0 80MHz · OSTM1 Countdown · OSTM2 1ms OS<br/>INTP EXT_IRQ HW/SW XOR &amp; INTN · CSIH0 · RLIN30<br/>16 kHz Sample-Token Change Detect + Rollback"]
+        PortRa4["<b>Bsw/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Startup.c + Ra4m1_Main.c + ra_gen/ + .ld<br/>GPT1/2/3/4/7 6-PWM · SysTick 1ms OS Tick<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf (30.1KB/1.2KB)"]
     end
 
     %% =========================================================================
@@ -96,83 +101,97 @@ flowchart TB
     %% =========================================================================
     subgraph L_HW ["6. Target MCU & External Hardware"]
         direction LR
-        McuHw["<b>Any Target MCU</b><br/>RA4M1 · RH850/F1K · RISC-V · STM32 · Host PC"]
-        ExtDrv["<b>Any SBC / Gate Driver</b><br/>TLE9563-3QX · DRV83xx · Discrete Bridge"]
-        ExtComp["<b>3-Phase BEMF Comparators (+ Optional XOR)</b><br/>1-Pin Physical XOR OR 3 Direct Pins<br/>(0°..30° Comparator Phase Shift)"]
-        ExtMotor["<b>6×NVMFWS2D9N04XM Inverter + Maxon EC-i 40</b><br/>Complementary HS/LS PWM + DT · 13.5–24 V Bus<br/>Sensorless (No Hall) · 10mΩ Shunt · VBUS Div"]
         ExtHost["<b>Host Logger / BldcMtrDrv Studio</b><br/>UART Console · 60 FPS Desktop/Web Scope"]
+        ExtComp["<b>3-Phase BEMF Comparators (+ Optional XOR)</b><br/>1-Pin Physical XOR OR 3 Direct Pins<br/>(0°..30° Comparator Phase Shift)"]
+        McuHw["<b>Any Target MCU</b><br/>RA4M1 · RH850/F1K · RISC-V · STM32 · Host PC"]
+        ExtMotor["<b>6×NVMFWS2D9N04XM Inverter + Maxon EC-i 40</b><br/>Complementary HS/LS PWM + DT · 13.5–24 V Bus<br/>Sensorless (No Hall) · Shunt · VBUS Divider"]
+        ExtDrv["<b>Any SBC / Gate Driver</b><br/>TLE9563-3QX · DRV83xx · Discrete Bridge"]
     end
 
     %% =========================================================================
-    %% DEPENDENCIES & INVERTED CALLBACKS
+    %% PLANAR BUS-ROUTED CONNECTIONS (0..49)
     %% =========================================================================
 
-    AppSwc --> CoreMtr
+    %% [0..4] OS, DIL & Studio -> Core / BSP (Teal / Blue)
+    ToolSim --> CoreMtr
+    OsSched -->|"1/2/5/10 ms"| AppSwc
     AppSwc --> CoreTelem
-    AppSwc --> IfSys
+    AppSwc --> CoreMtr
     AppSwc -.->|"Bsp_Init()"| L_BSP
 
-    ToolSim --> CoreMtr
-    ToolSim -.->|"Bsp_Init() + Plant Step"| PortSim
-    ToolSim ==>|"IEEE-754 Binary /api/frame + WebGL2 UI"| ExtHost
+    %% [4..11] Compile-Time Config Bus (Amber Dashed — Planar Fan-In / Fan-Out)
+    CfgTelem -.-> BusCfg
+    CfgStrt -.-> BusCfg
+    CfgMtr -.-> BusCfg
+    BusCfg -.-> CoreTelem
+    BusCfg -.-> CoreMtr
+    BusCfg -.-> CoreStrt
+    BusCfg -.-> CoreIpd
+    BusCfg -.-> CoreCtn
 
-    CfgMtr -.-> CoreMtr
-    CfgMtr -.-> CoreCtn
-    CfgStrt -.-> CoreIpd
-    CfgStrt -.-> CoreStrt
-    CfgTelem -.-> CoreTelem
-
-    CoreMtr --> CoreIpd
+    %% [12..18] Internal Core Control Flow (Teal Solid)
     CoreMtr --> CoreStrt
+    CoreMtr --> CoreIpd
     CoreMtr --> CoreCtn
     CoreMtr --> CoreMath
-    CoreIpd --> CoreCtn
     CoreStrt --> CoreCtn
+    CoreIpd --> CoreCtn
     CoreCtn --> CoreMath
 
-    CoreMtr --> IfGate
-    CoreMtr --> IfPwm
-    CoreMtr --> IfAdc
-    CoreMtr --> IfGpio
-    CoreMtr --> IfTmr
-    CoreMtr --> IfSys
-    CoreIpd --> IfPwm
-    CoreIpd --> IfTmr
-    CoreStrt --> IfTmr
-    CoreCtn --> IfPwm
-    CoreCtn -->|"Read · RejectZcEdge()"| IfGpio
-    CoreCtn --> IfTmr
-    CoreCtn --> IfSys
-    CoreMath --> IfSys
-    CoreTelem --> IfUart
+    %% [19..24] Core -> HAL Contract Bus (Purple Solid — Breaks K_{3,3}!)
+    CoreTelem -->|"UART"| BusHal
+    CoreMtr -->|"Gate·PWM·ADC·GPIO·TMR·IRQ"| BusHal
+    CoreStrt -->|"TMR"| BusHal
+    CoreIpd -->|"PWM·TMR"| BusHal
+    CoreCtn -->|"PWM·GPIO(RejectZc)·TMR·IRQ"| BusHal
+    CoreMath -->|"IRQ"| BusHal
 
-    IfGate <-.-|"implements"| DrvTle
+    %% [25..32] HAL Contract Bus -> Individual Interface Headers (Purple Solid)
+    BusHal --> IfUart
+    BusHal --> IfGpio
+    BusHal --> IfGate
+    BusHal --> IfSpi
+    BusHal --> IfAdc
+    BusHal --> IfTmr
+    BusHal --> IfPwm
+    BusHal --> IfSys
+
+    %% [33..36] Interfaces <-> Gate Drivers (Blue Dashed — Clean Vertical)
+    IfGpio -.->|"used by"| DrvDisc
     IfGate <-.-|"implements"| DrvDisc
-    IfSpi -->|"used by"| DrvTle
-    IfGpio -->|"used by"| DrvDisc
+    IfGate <-.-|"implements"| DrvTle
+    IfSpi -.->|"used by"| DrvTle
 
-    DrvTle --- BspRa4
-    DrvTle --- BspRh850
+    %% [37..42] Gate Drivers <-> BSP <-> MCU Ports (Gold Solid + Blue Dashed)
     DrvDisc --- BspSim
-
-    IfPwm <-.-|"implements HAL"| PortRa4
-    IfTmr <-.-|"implements HAL"| PortRh850
-    IfUart <-.-|"implements HAL"| PortSim
-    BspRa4 --> PortRa4
-    BspRh850 --> PortRh850
+    DrvTle --- BspRh850
+    DrvTle --- BspRa4
     BspSim --> PortSim
+    BspRh850 --> PortRh850
+    BspRa4 --> PortRa4
 
-    PortRa4 --> McuHw
-    PortRh850 --> McuHw
+    %% [43..45] HAL Contract Implementation by MCU Ports (Blue Dashed)
+    L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortSim
+    L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortRh850
+    L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortRa4
+
+    %% [46..48] MCU Ports -> Target MCU Hardware (Rose Solid)
     PortSim --> McuHw
+    PortRh850 --> McuHw
+    PortRa4 --> McuHw
 
-    McuHw <==>|"SPI (or GPIO EN) · 6-PWM/3-PWM · Fault IRQ"| ExtDrv
-    ExtDrv ==>|"6× Gate Drive (HS/LS + Dead-Time)"| ExtMotor
-    ExtMotor ==>|"Phase Voltages (U/V/W)"| ExtComp
-    ExtComp ==>|"1-Pin BEMF_XOR OR 3-Pin COMP_A/B/C (SW XOR)"| McuHw
-    ExtMotor ==>|"Shunt/CSA · VBUS (13.5–24 V)"| McuHw
+    %% [49..55] Physical / External Hardware Buses (Thick Dark Slate)
+    ToolSim ==>|"Binary /api/frame + WebGL2 UI"| ExtHost
     McuHw ==>|"UART TX (Non-Blocking Ring)"| ExtHost
+    ExtComp ==>|"BEMF_XOR or 3-Pin COMP_A/B/C"| McuHw
+    McuHw <==>|"SPI / GPIO EN · 6/3-PWM · INTN"| ExtDrv
+    ExtDrv ==>|"6× Gate Drive (HS/LS + DT)"| ExtMotor
+    ExtMotor ==>|"Phase Voltages (U/V/W)"| ExtComp
+    ExtMotor ==>|"Shunt/CSA · VBUS (13.5–24 V)"| McuHw
 
+    %% =========================================================================
+    %% SUBGRAPH & NODE STYLING
+    %% =========================================================================
     style L_APP fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0c4a6e
     style L_CFG fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
     style L_CORE fill:#ecfdf5,stroke:#059669,stroke-width:2px,color:#065f46
@@ -183,12 +202,25 @@ flowchart TB
     style L_PORTS fill:#ffe4e6,stroke:#e11d48,stroke-width:2px,color:#881337
     style L_HW fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a
 
-    class AppSwc appNode
+    class AppSwc,OsSched appNode
     class ToolSim toolNode
     class CfgMtr,CfgStrt,CfgTelem cfgNode
+    class BusCfg cfgBusNode
     class CoreMtr,CoreIpd,CoreStrt,CoreCtn,CoreMath,CoreTelem coreNode
+    class BusHal busNode
     class IfGate,IfPwm,IfAdc,IfGpio,IfTmr,IfSpi,IfUart,IfSys ifNode
     class DrvTle,DrvDisc drvNode
     class BspRa4,BspRh850,BspSim bspNode
     class PortRa4,PortRh850,PortSim portNode
     class McuHw,ExtDrv,ExtComp,ExtMotor,ExtHost hwNode
+
+    %% =========================================================================
+    %% SEMANTIC CONNECTOR SYMBOLOGY
+    %% =========================================================================
+    linkStyle 0,1,2,3,13,14,15,16,17,18,19 stroke:#059669,stroke-width:2.4px
+    linkStyle 5,6,7,8,9,10,11,12 stroke:#d97706,stroke-width:2.2px,stroke-dasharray:7 4
+    linkStyle 20,21,22,23,24,25,26,27,28,29,30,31,32,33 stroke:#7c3aed,stroke-width:2.4px
+    linkStyle 4,34,35,36,37,44,45,46 stroke:#2563eb,stroke-width:2.4px,stroke-dasharray:7 4
+    linkStyle 38,39,40,41,42,43 stroke:#ca8a04,stroke-width:2.4px
+    linkStyle 47,48,49 stroke:#e11d48,stroke-width:2.4px
+    linkStyle 50,51,52,53,54,55,56 stroke:#0f172a,stroke-width:3.4px

@@ -1,0 +1,82 @@
+/**
+ * @file    CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/Bsp_Ra4m1Pins.h
+ * @brief   Board-specific pinout, clock, timer, ADC, SPI, and UART parameters
+ *          for the Arduino UNO R4 Minima (Renesas RA4M1 R7FA4M1AB3CFM) mated
+ *          with the Infineon BLDC Shield TLE9563-3QX.
+ *          Strictly confined to Bsp/ and Ports/ra4m1_fsp/ (never in Core/).
+ *
+ * Arduino UNO R4 Minima <-> Infineon BLDC Shield TLE9563-3QX Signal Map:
+ *  - D3  (P104 / GPT1 GTIOC1B) -> PWM1 (HS1, Phase U high-side)
+ *  - D0  (P301 / GPT4 GTIOC4B) -> PWM6 (LS3, Phase W low-side)
+ *  - D9  (P303 / GPT7 GTIOC7B) -> PWM3 (HS2, Phase V high-side)
+ *  - D1  (P302 / GPT4 GTIOC4A) -> PWM4 (LS2, Phase V low-side)
+ *  - D10 (P112 / GPT3 GTIOC3B) -> PWM5 (HS3, Phase W high-side)
+ *  - D4  (P103 / GPT2 GTIOC2A) -> PWM2 (LS1, Phase U low-side)
+ *  - D5  (P102 / GPIO input)   -> BEMF_U_IO (active-low LM339 comparator)
+ *  - D6  (P106 / GPIO input)   -> BEMF_V_IO (active-low LM339 comparator)
+ *  - D7  (P107 / GPIO input)   -> BEMF_W_IO (active-low LM339 comparator)
+ *  - D2  (P105 / ICU IRQ0)     -> INTN (TLE9563 active-low open-drain fault)
+ *  - D8  (P304 / GPIO output)  -> CSN  (SPI1 software chip-select, active-low)
+ *  - D11 (P109 / SPI1 MOSIB)   -> SDI  (via 33R R41)
+ *  - D12 (P110 / SPI1 MISOB)   -> SDO  (via 33R R42)
+ *  - D13 (P111 / SPI1 RSPCKB)  -> CLK  (via 33R R43)
+ *  - A5  (P100 / ADC0 AN022)   -> CSO  (TLE9563 Current Sense Amplifier output)
+ *  - VIN (P500 / ADC0 AN016)   -> UNO R4 Minima onboard VIN divider (8.33x)
+ *  - SWD Header TX/RX (P501/P502 / SCI1) -> Telemetry UART (115200 8N1)
+ *  - SWD Debug (P108 SWDIO, P300 SWCLK)  -> Preserved untouched for E2 Lite
+ */
+
+#ifndef BSP_RA4M1_PINS_H
+#define BSP_RA4M1_PINS_H
+
+#include <stdint.h>
+
+/* PWM & high-resolution CPU-tick timer timing (RA4M1 HOCO / PCLKD = 48 MHz) */
+#define BSP_PWM_FREQ_HZ             (16000U)
+#define BSP_PWM_DEAD_TIME_NS        (250U)
+#define BSP_PWM_BLANK_DELAY_US      (2U)
+#define BSP_PWM_PERIOD_COUNTS       (1500U)   /**< 48 MHz / (2 * 1500) = 16 kHz */
+#define BSP_PWM_TIMER_CLOCK_HZ      (48000000U)
+#define BSP_TMR_TICK_FREQ_HZ        (48000000U)
+
+/* Analog front-end & TLE9563-3QX BLDC Shield parameters (UNO R4 Minima 5 V) */
+#define BSP_ADC_REF_MV              (5000)    /**< UNO R4 Minima AVCC0 = 5.0 V  */
+#define BSP_ADC_COUNTS_MAX          (4095U)   /**< 12-bit ADC0 full-scale       */
+#define BSP_ADC_CH_CSA              (22U)     /**< A5 = P100 = ADC0 AN022 (CSO) */
+#define BSP_ADC_CH_VBUS             (16U)     /**< P500 = ADC0 AN016 (5V AVCC)  */
+#define BSP_HAS_VBUS_ADC            (0U)      /**< TLE956x shield has no VBUS ADC pin (TLE9563 supervises VS internally) */
+#define BSP_NOMINAL_VBUS_RAW        (1770U)   /**< 18.0 V nominal raw count when BSP_HAS_VBUS_ADC == 0 */
+#define BSP_VBUS_DIV_NUM            (833U)    /**< UNO R4 Minima AVCC factor    */
+#define BSP_VBUS_DIV_DEN            (100U)
+#define BSP_TLE9563_VCC1_MV         (5000)    /**< TLE9563 5 V SBC rail (VCC1)  */
+#define BSP_SHUNT_MOHM              (5)       /**< BLDC Shield R33 = 5 mOhm/2W  */
+#define BSP_CSA_VOS_MV              (0)
+#define BSP_CSA_INIT_GAIN_VV        (40U)     /**< Match bldc-legacy CSA_gain_40vv */
+
+/* BEMF comparator polarity: match bldc-legacy CtnHwAb_getBemfPinLevel (non-inverted). */
+#define BSP_BEMF_COMP_INVERTED      (0U)
+
+/* GPIO pin mapping (RA4M1 port & pin indices for Arduino UNO R4 Minima) */
+#define BSP_BEMF_XOR_PORT           (1U)  /**< D5 = P102 (fallback HW_XOR)      */
+#define BSP_BEMF_XOR_PIN            (2U)
+#define BSP_BEMF_COMP_A_PORT        (1U)  /**< D5 = P102 -> BEMF_U_IO           */
+#define BSP_BEMF_COMP_A_PIN         (2U)
+#define BSP_BEMF_COMP_B_PORT        (1U)  /**< D6 = P106 -> BEMF_V_IO           */
+#define BSP_BEMF_COMP_B_PIN         (6U)
+#define BSP_BEMF_COMP_C_PORT        (1U)  /**< D7 = P107 -> BEMF_W_IO           */
+#define BSP_BEMF_COMP_C_PIN         (7U)
+#define BSP_SPI_CS_PORT             (3U)  /**< D8 = P304 -> CSN (active-low)    */
+#define BSP_SPI_CS_PIN              (4U)
+#define BSP_INTN_PORT               (1U)  /**< D2 = P105 -> INTN (ICU IRQ0)     */
+#define BSP_INTN_PIN                (5U)
+#define BSP_GATEDRV_EN_PORT         (0U)  /**< P012 (onboard TX LED / unused)   */
+#define BSP_GATEDRV_EN_PIN          (12U)
+
+/* Non-blocking telemetry UART on SCI1 (SWD header P501 TXD1 / P502 RXD1) */
+#define BSP_UART_BAUD_HZ            (115200U)
+#define BSP_UART_TX_RING_SIZE       (128U)
+
+/* SPI1 clock frequency for TLE9563-3QX (Mode 1, LSB-first, max 6.0 MHz) */
+#define BSP_SPI_BITRATE_HZ          (4000000U)
+
+#endif /* BSP_RA4M1_PINS_H */

@@ -22,59 +22,101 @@ set(STRICT_C_FLAGS -Wall -Wextra -Werror -Wpedantic)
 # ----------------------------------------------------------------------------
 # 1. Hardware- and SBC-agnostic Core library (100% portable ISO C99)
 # ----------------------------------------------------------------------------
+set(CPLXDRV_DIR "${CMAKE_CURRENT_SOURCE_DIR}/CplxDrv/BldcMtrDrv")
+
 add_library(bldcmtrdrv_core STATIC
-    Core/Sense/Sense.c
-    Core/Ctn/Ctn.c
-    Core/Ipd/Ipd.c
-    Core/Strt/Strt.c
-    Core/Mtr/Mtr.c
-    Core/Telemetry/Telemetry.c
+    CplxDrv/BldcMtrDrv/Core/Sense/Sense.c
+    CplxDrv/BldcMtrDrv/Core/Ctn/Ctn.c
+    CplxDrv/BldcMtrDrv/Core/Ipd/Ipd.c
+    CplxDrv/BldcMtrDrv/Core/Strt/Strt.c
+    CplxDrv/BldcMtrDrv/Core/Mtr/Mtr.c
+    CplxDrv/BldcMtrDrv/Core/Telemetry/Telemetry.c
 )
-target_include_directories(bldcmtrdrv_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(bldcmtrdrv_core PUBLIC
+    ${CPLXDRV_DIR}/Hal
+    ${CPLXDRV_DIR}/Cfg
+    ${CPLXDRV_DIR}/Core/Math
+    ${CPLXDRV_DIR}/Core/Sense
+    ${CPLXDRV_DIR}/Core/Ctn
+    ${CPLXDRV_DIR}/Core/Ipd
+    ${CPLXDRV_DIR}/Core/Strt
+    ${CPLXDRV_DIR}/Core/Mtr
+    ${CPLXDRV_DIR}/Core/Telemetry
+)
 target_compile_options(bldcmtrdrv_core PRIVATE ${STRICT_C_FLAGS})
 
 # ----------------------------------------------------------------------------
-# 2. Pluggable Gate-Driver / SBC libraries
+# 2. Pluggable Gate-Driver / SBC libraries (auto-detected for minimal exports)
+#    Supports CplxDrv/BldcMtrDrv/GateDrv/tle9563 (repo) and
+#    CplxDrv/BldcMtrDrv/Sbc/tle9563 (exported TLE9563 package)
 # ----------------------------------------------------------------------------
-# Vendor Infineon TLE9563 low-level driver (relaxed flags for MISRA vendor code)
-add_library(tle9563_vendor STATIC
-    Drivers/GateDrv/tle9563/TLE9563.c
-    Drivers/GateDrv/tle9563/TLE9563_RegLayer.c
-    Drivers/GateDrv/tle9563/TLE9563_ServiceLayer.c
-    Drivers/GateDrv/tle9563/TLE9563_FuncLayer.c
-)
-target_include_directories(tle9563_vendor PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/Drivers/GateDrv/tle9563
-)
-target_compile_options(tle9563_vendor PRIVATE -Wno-unused-parameter -Wno-unused-variable -Wno-comment)
+if(EXISTS "${CPLXDRV_DIR}/Sbc/tle9563/TLE9563_Adapter.c")
+    set(TLE9563_DIR "${CPLXDRV_DIR}/Sbc/tle9563")
+elseif(EXISTS "${CPLXDRV_DIR}/GateDrv/tle9563/TLE9563_Adapter.c")
+    set(TLE9563_DIR "${CPLXDRV_DIR}/GateDrv/tle9563")
+endif()
 
-# TLE9563 GateDrv_If_t adapter (strict warnings)
-add_library(gatedrv_tle9563 STATIC
-    Drivers/GateDrv/tle9563/TLE9563_Adapter.c
-)
-target_link_libraries(gatedrv_tle9563 PUBLIC tle9563_vendor)
-target_compile_options(gatedrv_tle9563 PRIVATE ${STRICT_C_FLAGS})
+if(DEFINED TLE9563_DIR)
+    # Vendor Infineon TLE9563 low-level driver (relaxed flags for MISRA vendor code)
+    add_library(tle9563_vendor STATIC
+        ${TLE9563_DIR}/TLE9563.c
+        ${TLE9563_DIR}/TLE9563_RegLayer.c
+        ${TLE9563_DIR}/TLE9563_ServiceLayer.c
+        ${TLE9563_DIR}/TLE9563_FuncLayer.c
+    )
+    target_include_directories(tle9563_vendor PUBLIC
+        ${TLE9563_DIR}
+        ${CPLXDRV_DIR}/Hal
+    )
+    target_compile_options(tle9563_vendor PRIVATE -Wno-unused-parameter -Wno-unused-variable -Wno-comment)
 
-# Discrete MOSFET bridge reference adapter (strict warnings)
-add_library(gatedrv_discrete STATIC
-    Drivers/GateDrv/discrete/Discrete_GateDrv.c
-)
-target_include_directories(gatedrv_discrete PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_options(gatedrv_discrete PRIVATE ${STRICT_C_FLAGS})
+    # TLE9563 GateDrv_If_t adapter (strict warnings)
+    add_library(gatedrv_tle9563 STATIC
+        ${TLE9563_DIR}/TLE9563_Adapter.c
+    )
+    target_link_libraries(gatedrv_tle9563 PUBLIC tle9563_vendor)
+    target_compile_options(gatedrv_tle9563 PRIVATE ${STRICT_C_FLAGS})
+endif()
+
+if(EXISTS "${CPLXDRV_DIR}/GateDrv/discrete/Discrete_GateDrv.c")
+    # Discrete MOSFET bridge reference adapter (strict warnings)
+    add_library(gatedrv_discrete STATIC
+        CplxDrv/BldcMtrDrv/GateDrv/discrete/Discrete_GateDrv.c
+    )
+    target_include_directories(gatedrv_discrete PUBLIC
+        ${CPLXDRV_DIR}/GateDrv/discrete
+        ${CPLXDRV_DIR}/Hal
+    )
+    target_compile_options(gatedrv_discrete PRIVATE ${STRICT_C_FLAGS})
+endif()
+
+if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
+    set(SELECTED_GATEDRV_TARGET gatedrv_discrete)
+else()
+    set(SELECTED_GATEDRV_TARGET gatedrv_tle9563)
+endif()
+if(NOT TARGET ${SELECTED_GATEDRV_TARGET})
+    message(FATAL_ERROR "Selected BLDCMTRDRV_GATEDRV='${BLDCMTRDRV_GATEDRV}' sources are not present in CplxDrv/BldcMtrDrv/GateDrv/ or Sbc/")
+endif()
 
 # ----------------------------------------------------------------------------
-# 3. Target MCU Port & BSP selection (build-time, zero #ifdef MCU_* in Core)
+# 3. Target MCU BSW Port & BSP selection (build-time, zero #ifdef MCU_* in Core)
 # ----------------------------------------------------------------------------
 if(BLDCMTRDRV_PORT STREQUAL "host_sim")
     add_library(bldcmtrdrv_port STATIC
-        Ports/host_sim/HostSim_Hal.c
-        Ports/host_sim/MotorPlant_Sim.c
-        Bsp/host_sim/Bsp_HostSim.c
-        App/BldcMtrDrv_Autosar.c
+        Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c
+        Bsw/host_sim/MotorPlant_Sim.c
+        CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c
+        CplxDrv/BldcMtrDrv/BldcMtrDrv.c
+        Os/Os.c
+    )
+    target_include_directories(bldcmtrdrv_port PUBLIC
+        ${CPLXDRV_DIR}/Bsp
+        ${CMAKE_CURRENT_SOURCE_DIR}/Os
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bsw/host_sim
     )
     if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
-        target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_DISCRETE_GATEDRV)
+        target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_USE_DISCRETE_GATEDRV)
     endif()
     if(BLDCMTRDRV_BEMF_MODE STREQUAL "sw_xor")
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_SW_XOR_3PIN)
@@ -82,52 +124,59 @@ if(BLDCMTRDRV_PORT STREQUAL "host_sim")
     if(BLDCMTRDRV_BEMF_SAMPLE STREQUAL "pwm_16khz")
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_PWM_16KHZ_BEMF_SAMPLE)
     endif()
-    target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core gatedrv_tle9563 gatedrv_discrete)
+    target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
     target_compile_options(bldcmtrdrv_port PRIVATE ${STRICT_C_FLAGS})
 
     # Host unit & integration test executable (verifies BOTH TLE9563 & Discrete)
-    add_executable(bldcmtrdrv_tests Tests/test_bldcmtrdrv.c)
-    target_link_libraries(bldcmtrdrv_tests PRIVATE bldcmtrdrv_port)
-    target_compile_options(bldcmtrdrv_tests PRIVATE ${STRICT_C_FLAGS})
-
-    # Real-time 60 FPS SIL Web Simulator Server (bridges C99 plant + firmware to browser UI)
-    add_executable(bldcmtrdrv_sim_server Tools/SimServer/SimServer_Main.c)
-    target_link_libraries(bldcmtrdrv_sim_server PRIVATE bldcmtrdrv_port)
-    target_compile_options(bldcmtrdrv_sim_server PRIVATE -O2 -Wall -Wextra)
-    if(WIN32)
-        target_link_libraries(bldcmtrdrv_sim_server PRIVATE ws2_32)
-
-        # Standalone Windows desktop application launcher (chromeless app window, no console)
-        add_executable(bldcmtrdrv_studio WIN32
-            Tools/SimServer/DesktopLauncher_Win32.c
-            Tools/SimServer/DesktopLauncher.rc
-        )
-        target_compile_options(bldcmtrdrv_studio PRIVATE -O2 -Wall -Wextra)
-        target_link_libraries(bldcmtrdrv_studio PRIVATE ws2_32 shell32 advapi32)
-    else()
-        target_link_libraries(bldcmtrdrv_sim_server PRIVATE m)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_bldcmtrdrv.c" AND TARGET gatedrv_tle9563 AND TARGET gatedrv_discrete)
+        add_executable(bldcmtrdrv_tests Tests/test_bldcmtrdrv.c)
+        target_link_libraries(bldcmtrdrv_tests PRIVATE bldcmtrdrv_port gatedrv_tle9563 gatedrv_discrete)
+        target_compile_options(bldcmtrdrv_tests PRIVATE ${STRICT_C_FLAGS})
+        enable_testing()
+        add_test(NAME BldcMtrDrvUnitAndIntegrationTests COMMAND bldcmtrdrv_tests)
     endif()
 
-    enable_testing()
-    add_test(NAME BldcMtrDrvUnitAndIntegrationTests COMMAND bldcmtrdrv_tests)
+    # Real-time 60 FPS SIL Web Simulator Server (bridges C99 plant + firmware to browser UI)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tools/SimServer/SimServer_Main.c")
+        add_executable(bldcmtrdrv_sim_server Tools/SimServer/SimServer_Main.c)
+        target_link_libraries(bldcmtrdrv_sim_server PRIVATE bldcmtrdrv_port)
+        target_compile_options(bldcmtrdrv_sim_server PRIVATE -O2 -Wall -Wextra)
+        if(WIN32)
+            target_link_libraries(bldcmtrdrv_sim_server PRIVATE ws2_32)
+
+            # Standalone Windows desktop application launcher (chromeless app window, no console)
+            add_executable(bldcmtrdrv_studio WIN32
+                Tools/SimServer/DesktopLauncher_Win32.c
+                Tools/SimServer/DesktopLauncher.rc
+            )
+            target_compile_options(bldcmtrdrv_studio PRIVATE -O2 -Wall -Wextra)
+            target_link_libraries(bldcmtrdrv_studio PRIVATE ws2_32 shell32 advapi32)
+        else()
+            target_link_libraries(bldcmtrdrv_sim_server PRIVATE m)
+        endif()
+    endif()
 
 elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
-    set(RA4M1_FSP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Ports/ra4m1_fsp/fsp")
-    set(RA4M1_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Ports/ra4m1_fsp/ra_gen")
-    set(RA4M1_LD_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/Ports/ra4m1_fsp/linker/ra4m1_standalone.ld")
+    set(RA4M1_FSP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Bsw/ra4m1_fsp/fsp")
+    set(RA4M1_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Bsw/ra4m1_fsp/ra_gen")
+    set(RA4M1_LD_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/Bsw/ra4m1_fsp/linker/ra4m1_standalone.ld")
 
     add_library(bldcmtrdrv_port STATIC
-        Ports/ra4m1_fsp/Ra4m1_Hal.c
-        Ports/ra4m1_fsp/ra_gen/hal_data.c
-        Ports/ra4m1_fsp/ra_gen/pin_data.c
-        Bsp/ra4m1_tle9563/Bsp_Ra4m1Tle9563.c
-        App/BldcMtrDrv_Autosar.c
+        Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c
+        Bsw/ra4m1_fsp/ra_gen/hal_data.c
+        Bsw/ra4m1_fsp/ra_gen/pin_data.c
+        CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/Bsp_Ra4m1Tle9563.c
+        CplxDrv/BldcMtrDrv/BldcMtrDrv.c
+        Os/Os.c
     )
     target_compile_definitions(bldcmtrdrv_port PUBLIC
         _RA_CORE=CM4
         _RENESAS_RA_
     )
     target_include_directories(bldcmtrdrv_port PUBLIC
+        ${CPLXDRV_DIR}/Bsp
+        ${CPLXDRV_DIR}/Bsp/ra4m1_tle9563
+        ${CMAKE_CURRENT_SOURCE_DIR}/Os
         ${RA4M1_GEN_DIR}
         ${RA4M1_FSP_DIR}/includes/ra_cfg/fsp_cfg/bsp
         ${RA4M1_FSP_DIR}/includes/ra_cfg/fsp_cfg
@@ -147,9 +196,14 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
     else()
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_PWM_16KHZ_BEMF_SAMPLE)
     endif()
-    target_compile_definitions(tle9563_vendor PUBLIC
-        TLE9563_CRC_EN=0
-    )
+    if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
+        target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_USE_DISCRETE_GATEDRV)
+    endif()
+    if(TARGET tle9563_vendor)
+        target_compile_definitions(tle9563_vendor PUBLIC
+            TLE9563_CRC_EN=0
+        )
+    endif()
     target_compile_definitions(bldcmtrdrv_port PRIVATE
         CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U
     )
@@ -174,13 +228,14 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
         MOTOR_CFG_STALL_MISS_COUNT=50U
         MOTOR_CFG_START_TIMEOUT_MS=2000U
     )
-    target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core gatedrv_tle9563)
+    target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
     target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)
 
     # Standalone RA4M1 executable linked at flash 0x00000000 (no Arduino bootloader)
     add_executable(bldcmtrdrv_ra4m1.elf
-        Ports/ra4m1_fsp/Ra4m1_Main.c
-        Ports/ra4m1_fsp/ra_gen/vector_data.c
+        Bsw/ra4m1_fsp/Ra4m1_Startup.c
+        Bsw/ra4m1_fsp/Ra4m1_Main.c
+        Bsw/ra4m1_fsp/ra_gen/vector_data.c
     )
     target_link_libraries(bldcmtrdrv_ra4m1.elf PRIVATE
         bldcmtrdrv_port
@@ -214,9 +269,14 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
 
 elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
     add_library(bldcmtrdrv_port STATIC
-        Ports/rh850_f1k/Rh850_Hal.c
-        Bsp/rh850_f1k/Bsp_Rh850Tle9563.c
-        App/BldcMtrDrv_Autosar.c
+        Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c
+        CplxDrv/BldcMtrDrv/Bsp/rh850_f1k/Bsp_Rh850Tle9563.c
+        CplxDrv/BldcMtrDrv/BldcMtrDrv.c
+        Os/Os.c
+    )
+    target_include_directories(bldcmtrdrv_port PUBLIC
+        ${CPLXDRV_DIR}/Bsp
+        ${CMAKE_CURRENT_SOURCE_DIR}/Os
     )
     if(BLDCMTRDRV_BEMF_MODE STREQUAL "sw_xor")
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_SW_XOR_3PIN)
@@ -224,9 +284,14 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
     if(BLDCMTRDRV_BEMF_SAMPLE STREQUAL "pwm_16khz")
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_PWM_16KHZ_BEMF_SAMPLE)
     endif()
-    target_compile_definitions(tle9563_vendor PUBLIC
-        TLE9563_CRC_EN=0
-    )
+    if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
+        target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_USE_DISCRETE_GATEDRV)
+    endif()
+    if(TARGET tle9563_vendor)
+        target_compile_definitions(tle9563_vendor PUBLIC
+            TLE9563_CRC_EN=0
+        )
+    endif()
     target_compile_definitions(bldcmtrdrv_port PRIVATE
         CTN_CFG_LEGACY_XOR_LEVEL_MODE=1U
     )
@@ -251,7 +316,7 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
         MOTOR_CFG_STALL_MISS_COUNT=50U
         MOTOR_CFG_START_TIMEOUT_MS=2000U
     )
-    target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core gatedrv_tle9563)
+    target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
 
 else()
     message(FATAL_ERROR "Unsupported BLDCMTRDRV_PORT: ${BLDCMTRDRV_PORT}")
