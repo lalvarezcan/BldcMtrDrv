@@ -317,16 +317,19 @@
         <h2>1. Architecture &amp; FSP Integration Overview</h2>
         <p>The RA4M1 target port strictly preserves the layered architecture of <code>BldcMtrDrv</code>:</p>
         <ul>
-          <li><strong><code>Core/</code> &amp; <code>Interfaces/</code></strong>: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time <code>CTN_CFG_LEGACY_XOR_LEVEL_MODE</code> fast-handoff mode used on the RA4M1 + TLE9563 hardware.</li>
-          <li><strong><code>Drivers/GateDrv/tle9563/</code></strong>: Infineon TLE9563-3QX driver + <code>GateDrv_If_t</code> adapter with blocking init sequence matching <code>bldc-legacy</code> and configurable static CRC (<code>TLE9563_CRC_EN=0</code>, <code>0xA5</code>/<code>0x5A</code>).</li>
-          <li><strong><code>Bsp/ra4m1_tle9563/</code></strong>: Board-specific pinout, 5 m&Omega; shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), and 3-pin synchronous 16 kHz BEMF sampling.</li>
-          <li><strong><code>Ports/ra4m1_fsp/</code></strong>:
+          <li><strong><code>CplxDrv/BldcMtrDrv/Core/</code> &amp; <code>CplxDrv/BldcMtrDrv/Hal/</code></strong>: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time <code>CTN_CFG_LEGACY_XOR_LEVEL_MODE</code> fast-handoff mode used on the RA4M1 + TLE9563 hardware.</li>
+          <li><strong><code>CplxDrv/BldcMtrDrv/BldcMtrDrv.c</code></strong>: Driver Interaction Layer (DIL) below AUTOSAR RTE exposing <code>R_BldcMtrDrv_Init()</code>, <code>R_BldcMtrDrv_FastStep()</code>, <code>R_BldcMtrDrv_Cyclic_1ms()</code>, and <code>R_BldcMtrDrv_Cyclic_10ms()</code>, plus e&sup2; studio live-watch globals.</li>
+          <li><strong><code>CplxDrv/BldcMtrDrv/GateDrv/tle9563/</code></strong>: Infineon TLE9563-3QX driver + <code>GateDrv_If_t</code> adapter with blocking init sequence matching <code>bldc-legacy</code>, configurable static CRC (<code>TLE9563_CRC_EN=0</code>, <code>0xA5</code>/<code>0x5A</code>), and <code>SUP_STAT</code> supply-fault debouncer (50/100/100 ms).</li>
+          <li><strong><code>CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/</code></strong>: Board-specific pinout (<code>Bsp_Ra4m1Pins.h</code>, <code>Bsp_Ra4m1Tle9563.c</code>), 5 m&Omega; shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), nominal 18.0 V VBUS (<code>BSP_HAS_VBUS_ADC = 0U</code>), and 3-pin synchronous 16 kHz BEMF sampling.</li>
+          <li><strong><code>Os/</code></strong>: Portable cooperative periodic scheduler (<code>Os.h</code>, <code>Os.c</code>, <code>Os_Port.h</code>) driving the 50 &mu;s fast step (<code>R_BldcMtrDrv_FastStep</code>), 1 ms BLDC motor FSM (<code>R_BldcMtrDrv_Cyclic_1ms</code>), 2 ms / 5 ms hook slots, and 10 ms TLE9563 / GateDrv cyclic task (<code>R_BldcMtrDrv_Cyclic_10ms</code>).</li>
+          <li><strong><code>Bsw/ra4m1_fsp/</code></strong>:
             <ul>
               <li><code>fsp/</code>: Renesas FSP headers and precompiled <code>libfsp.a</code> derived from <a href="https://github.com/arduino/ArduinoCore-renesas/tree/main/variants/MINIMA" target="_blank" rel="noopener"><code>ArduinoCore-renesas/variants/MINIMA</code></a>.</li>
               <li><code>ra_gen/</code>: Custom FSP peripheral configurations (<code>hal_data.c/h</code>, <code>pin_data.c</code>, <code>vector_data.c/h</code>, <code>bsp_clock_cfg.h</code>, <code>common_data.h</code>).</li>
               <li><code>linker/ra4m1_standalone.ld</code>: Standalone linker script starting at <code>0x00000000</code> with RA4M1 Option-Setting Memory (<code>OFS0</code>/<code>OFS1</code>) protected at <code>0x00000400</code>.</li>
-              <li><code>Ra4m1_Hal.c</code>: Implementation of <code>Interfaces/hal_*.h</code> (synchronized 6-PWM across GPT1/2/3/4/7 with <code>GTCCRE</code> single-buffer transfers, GPT0 32-bit 48 MHz tick + 64-bit monotonic <code>Hal_Tmr_GetUs()</code> + commutation compare timer, ADC0 AN022 triggered at PWM crest, SPI1 Mode 1 LSB-first, ICU IRQ0 INTN, SCI1 telemetry UART, WDT0).</li>
-              <li><code>Ra4m1_Main.c</code>: Standalone entry point (<code>hal_entry</code> / <code>main</code>), <code>R_BSP_WarmStart</code>, 50 &mu;s fast FSM step + 1 kHz SysTick scheduler invoking <code>R_BldcMtrDrv_Init()</code>, <code>R_BldcMtrDrv_FastStep()</code>, <code>R_BldcMtrDrv_Cyclic_1ms()</code>, and <code>R_BldcMtrDrv_Cyclic()</code>, plus bare-metal <code>newlib-nano</code> syscall stubs.</li>
+              <li><code>Ra4m1_Startup.c</code>: Local Cortex-M4F fixed vector table at <code>0x00000000</code> and <code>Reset_Handler</code> replacing precompiled <code>startup.o</code> in <code>libfsp.a</code> for clean source-level debugging in e&sup2; studio / GDB.</li>
+              <li><code>Ra4m1_BldcMtrDrv_Hal.c</code>: Implementation of <code>Hal/BldcMtrDrv_Hal_*.h</code> and <code>Os/Os_Port.h</code> (synchronized 6-PWM across GPT1/2/3/4/7 with <code>GTCCRE</code> single-buffer transfers, GPT0 32-bit 48 MHz tick + 64-bit monotonic <code>BldcMtrDrv_Hal_Tmr_GetUs()</code> + commutation compare timer, 1 kHz SysTick via <code>Os_Port_StartTick1ms()</code>, ADC0 AN022 triggered at PWM crest, SPI1 Mode 1 LSB-first, ICU IRQ0 INTN, SCI1 telemetry UART, WDT0).</li>
+              <li><code>Ra4m1_Main.c</code>: Standalone entry point (<code>hal_entry</code> / <code>main</code>), <code>R_BSP_WarmStart</code>, TLE9563 direct register readback diagnostics, <code>Os_Init()</code> / <code>Os_Start()</code> / <code>Os_Run()</code> super-loop with a 1 ms TX LED heartbeat hook, plus bare-metal <code>newlib-nano</code> syscall stubs.</li>
             </ul>
           </li>
         </ul>
@@ -406,7 +409,7 @@
         <p>
           Because the image is flashed directly via SWD without the Arduino DFU bootloader
           (<code>0x00000000..0x00003FFF</code>), the linker script
-          <code>Ports/ra4m1_fsp/linker/ra4m1_standalone.ld</code> maps the RA4M1 memory as follows:
+          <code>Bsw/ra4m1_fsp/linker/ra4m1_standalone.ld</code> maps the RA4M1 memory as follows:
         </p>
         <div class="table-wrap">
           <table>
@@ -421,7 +424,7 @@
               <tr><td><code>0x00000000 &ndash; 0x0000003F</code></td><td><code>.fixed_vectors</code></td><td>Cortex-M4 vector table (Initial SP, <code>Reset_Handler</code>, <code>SysTick_Handler</code>, faults)</td></tr>
               <tr><td><code>0x00000040 &ndash; 0x000000BF</code></td><td><code>.application_vectors</code></td><td>RA4M1 ICU <code>IELSR0..31</code> peripheral ISRs (GPT1, GPT5, GPT0, ADC0, ICU0, SPI1, SCI1)</td></tr>
               <tr><td><code>0x00000400 &ndash; 0x0000043F</code></td><td><code>.rom_registers</code></td><td>RA4M1 Option-Setting Memory (<code>OFS0 = 0xFFFFFFFF</code>, <code>OFS1 = 0xFFFFFFFF</code>: WDT/IWDT stopped, LVD0 disabled)</td></tr>
-              <tr><td><code>0x00000500 &ndash; 0x0003FFFF</code></td><td><code>.text</code>, <code>.rodata</code></td><td>Application code and read-only data (~32 KB / 256 KB used)</td></tr>
+              <tr><td><code>0x00000500 &ndash; 0x0003FFFF</code></td><td><code>.text</code>, <code>.rodata</code></td><td>Application code and read-only data (~30.1 KB / 256 KB used)</td></tr>
               <tr><td><code>0x01010018 &ndash; 0x01010037</code></td><td><code>.id_code</code></td><td>OSIS ID Code (erased <code>0xFF..FF</code> = SWD unlocked for E2 Lite)</td></tr>
               <tr><td><code>0x20000000 &ndash; 0x20007FFF</code></td><td><code>.data</code>, <code>.bss</code>, stack</td><td>32 KB SRAM</td></tr>
             </tbody>
@@ -584,7 +587,7 @@ cmake --build build_ra4m1</code></pre>
             </ul>
           </li>
           <li>Click <strong>Debug</strong> to flash and halt at <code>main()</code> / <code>hal_entry()</code>.</li>
-          <li>Add global control &amp; monitoring symbols (<code>App/BldcMtrDrv_Autosar.c</code>) to e&sup2; studio <strong>Expressions</strong>:
+          <li>Add global control &amp; monitoring symbols (<code>CplxDrv/BldcMtrDrv/BldcMtrDrv.c</code>) to e&sup2; studio <strong>Expressions</strong>:
             <ul>
               <li><code>g_cmd_duty_permille</code> (<code>0..1000</code>, 0.1% resolution; e.g. <code>250</code> = 25%, <code>500</code> = 50%, <code>0</code> = stop / clear stall)</li>
               <li><code>g_cmd_direction</code> (<code>0</code> = FWD, <code>1</code> = REV)</li>

@@ -55,7 +55,7 @@ BldcMtrDrv/
 │   ├── BldcMtrDrv.c               # Driver Interaction Layer (Below RTE): Init / FastStep / Cyclic_1ms / Cyclic_10ms
 │   ├── Cfg/                       # Hardware-agnostic Motor_Cfg.h, Start_Cfg.h, Telemetry_Cfg.h
 │   ├── Core/                      # 100% portable ISO C99 control: Mtr (7-state FSM), Ctn (Q15), Ipd, Strt, Sense, Math, Telemetry
-│   ├── Hal/                # Pure HAL & GateDrv contracts (hal_pwm, hal_gpio, hal_adc, hal_tmr, gatedrv_if, ...)
+│   ├── Hal/                       # Pure HAL & GateDrv contracts (BldcMtrDrv_Hal_*.h, gatedrv_if.h)
 │   ├── GateDrv/                   # Pluggable gate-driver / SBC adapters implementing GateDrv_If_t
 │   │   ├── tle9563/               # Infineon TLE9563-3QX driver + adapter (exported as CplxDrv/BldcMtrDrv/Sbc/tle9563/)
 │   │   └── discrete/              # Discrete 6-MOSFET half-bridge reference adapter (zero SPI)
@@ -66,6 +66,7 @@ BldcMtrDrv/
 │       └── rh850_f1k/             # Renesas RH850/F1K + TLE9563-3QX or Discrete
 ├── Os/                            # Portable cooperative OS scheduler (1 ms, 2 ms, 5 ms, 10 ms tasks)
 │   ├── Os.h                       # Task IDs, hook registration, stats & overrun counters
+│   ├── Os_Port.h                  # MCU 1 ms OS tick timer contract (Os_Port_StartTick1ms / StopTick1ms)
 │   └── Os.c                       # 1 ms BLDC FSM, 10 ms TLE9563/GateDrv cyclic task (via Os_Port_StartTick1ms)
 ├── Bsw/                           # Target MCU / SIL Basic Software implementations of Hal/BldcMtrDrv_Hal_*.h
 │   ├── host_sim/                  # Host SIL HAL + physical 6-MOSFET & Maxon EC-i 40 plant model
@@ -188,10 +189,10 @@ cmake --build build_ra4m1
 | Function | Arduino Pins | RA4M1 Peripheral |
 |---|---|---|
 | 6-PWM (`PWM1..6`, 16 kHz, 250 ns DT) | `D3, D0, D9, D1, D10, D4` | `GPT1 / GPT4 / GPT7 / GPT3 / GPT2` |
-| 3-Phase BEMF Comparators (`BEMF_U/V/W`) | `D5, D6, D7` | `P102, P106, P107` (active-low LM339 inverted in HAL, sampled @ 16 kHz) |
+| 3-Phase BEMF Comparators (`BEMF_U/V/W`) | `D5, D6, D7` | `P102, P106, P107` (non-inverted LM339, sampled @ 16 kHz) |
 | SPI1 to TLE9563 (`CSN, SDI, SDO, CLK`) | `D8, D11, D12, D13` | `P304` (SW CS), `SPI1` Mode 1, LSB-first, 4 MHz |
 | Fault IRQ (`INTN`) | `D2` | `P105` (`ICU IRQ0`, falling edge) |
-| Current Sense (`CSO`) & `VBUS` | `A5`, onboard `VIN` | `ADC0 AN022` (5 mΩ shunt, 20 V/V), `ADC0 AN016` (`VIN / 8.33`) |
+| Current Sense (`CSO`) & `VBUS` | `A5`, onboard `VIN` | `ADC0 AN022` (5 mΩ shunt, 40 V/V), nominal 18.0 V (`BSP_HAS_VBUS_ADC=0`; TLE9563 supervises VS) |
 | Telemetry UART (115200 8N1) | SWD Header `TX/RX` | `SCI1` (`P501 TXD1` / `P502 RXD1`) |
 | SWD Debug (`SWDIO` / `SWCLK`) | 10-pin SWD `J4` | `P108` / `P300` (preserved untouched for E2 Lite) |
 

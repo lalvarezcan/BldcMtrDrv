@@ -2,7 +2,7 @@ flowchart TB
     %% =========================================================================
     %% PORTABILITY & MIGRATION MAP — BldcMtrDrv (Color-Coded by Hardware Coupling)
     %% Guides file/folder selection when porting to a DIFFERENT MCU & SBC
-    %% Rev 2026-12-07: BldcMtrDrv_Hal_gpio.h adds BldcMtrDrv_Hal_Gpio_RejectZcEdge() (port obligation)
+    %% Rev 2026-12-14: CplxDrv/Bsw/Os layout, BldcMtrDrv_Hal_* API & Os_Port.h contract
     %% =========================================================================
 
     classDef tierGreen fill:#dcfce7,stroke:#16a34a,stroke-width:2.4px,color:#14532d
@@ -58,7 +58,7 @@ flowchart TB
 
         subgraph Z_RED ["TIER 4 (RED) — MCU Basic Software (Bsw/) & PCB Wiring (DO NOT COPY · Write New)"]
             direction TB
-            R_PORTS["<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>• Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c (RH850 iodefine)<br/>→ Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, SPI, UART)"]
+            R_PORTS["<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>• Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c (RH850 iodefine)<br/>→ Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_BldcMtrDrv_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, Os_Port 1ms, SPI, UART)"]
             R_BSP["<b>CplxDrv/BldcMtrDrv/Bsp/&lt;board&gt;/</b> (PCB Pinout &amp; Cal)<br/>• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br/>• Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)<br/>→ Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br/>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC"]
         end
     end
@@ -95,7 +95,7 @@ flowchart TB
     G_CORE1 --> G_IF
     G_CORE2 --> G_IF
 
-    G_IF -.->|"implemented by (hal_spi / hal_gpio)"| Z_BLUE
+    G_IF -.->|"implemented by (BldcMtrDrv_Hal_spi / _gpio)"| Z_BLUE
     G_IF -.->|"implemented by (MCU peripherals)"| Z_RED
     R_BSP -->|"binds SBC"| B_TLE
     R_BSP -->|"configures HAL"| R_PORTS

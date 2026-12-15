@@ -5,6 +5,18 @@ Records architecture-relevant deltas detected in the source tree and reflected i
 
 ---
 
+## Rev 2026-12-14 — Architecture Audit & Code Alignment
+
+Synchronized all architecture diagrams (`static_architecture`, `dynamic_architecture`, `portability_map`) and documentation with the current `CplxDrv/Bsw/Os` source tree:
+
+- **OS 1 ms Tick Contract (`Os/Os_Port.h`)**: clarified that `Os_Port_StartTick1ms()` / `Os_Port_StopTick1ms()` are owned by `Os/Os_Port.h` (not `BldcMtrDrv_Hal_tmr.h`) and added the `Os_Port` port obligation to Tier 4 (RED) in `portability_map`.
+- **TLE9563-3QX Adapter & RA4M1/RH850 BSP Alignment**: updated `static_architecture` and `dynamic_architecture` to reflect `TLE9563_Adapter.c` (`150 mA` gate drive, `400 mV` VDS threshold with `6 µs` filter, clearing `DSOV` + `SUP_STAT`) and `Bsp_Ra4m1Pins.h` (`40 V/V` CSA gain, non-inverted BEMF comparators `BSP_BEMF_COMP_INVERTED = 0`, nominal `18.0 V` VBUS when `BSP_HAS_VBUS_ADC = 0`).
+- **Startup Parameters (`Cfg/Start_Cfg.h`)**: aligned `dynamic_architecture` IPD pulse (`15%`) and Align hold (`10%`) duties with `IPD_CFG_PULSE_DUTY = 150U` and `ALIGN_CFG_DUTY = 100U`.
+- **Naming Consistency**: replaced remaining legacy `hal_spi` / `hal_gpio` / `<Mcu>_Hal.c` / `Interfaces/hal_tmr.h` references with `BldcMtrDrv_Hal_*` and `Os/Os_Port.h` across `portability_map`, `architecture_changelog.md`, and `README.md`.
+- **RA4M1 Build & Flash Guide (`Docs/Build/RA4M1_Build_and_Flash_Guide.{md,html}`)**: updated all paths, links, and symbols from the pre-refactor layout (`Core/`, `Interfaces/`, `Drivers/GateDrv/`, `Bsp/`, `Ports/`, `App/BldcMtrDrv_Autosar.c`, `Ra4m1_Hal.c`) to the current `CplxDrv/BldcMtrDrv/`, `Bsw/ra4m1_fsp/`, and `Os/` layout, adding `Ra4m1_Startup.c`, `Os_Init()`/`Os_Start()`/`Os_Run()`, `BldcMtrDrv_Hal_*`, and the updated `~30.1 KB` Flash footprint.
+
+---
+
 ## Rev 2026-12-13 — Portable Periodic OS Scheduler (`Os/`), MCU 1 ms OS Tick HAL & 1 ms / 10 ms Task Split
 
 Verified with `build/bldcmtrdrv_tests.exe` (**14/14 SIL suites PASS**) and `build_ra4m1/bldcmtrdrv_ra4m1.elf` (**30,100 B Flash / 1,248 B RAM**, 0 warnings).
@@ -12,9 +24,9 @@ Verified with `build/bldcmtrdrv_tests.exe` (**14/14 SIL suites PASS**) and `buil
 - **Portable OS Scheduler (`Os/Os.h`, `Os/Os.c`)**: added cooperative `1 ms`, `2 ms`, `5 ms`, and `10 ms` periodic task dispatcher with hook registration, run counters, overrun detection, and `50 us` fast sub-ms hook (`R_BldcMtrDrv_FastStep`).
   - `1 ms` task (`Os_Task_1ms`): executes the BLDC motor state machine (`R_BldcMtrDrv_Cyclic_1ms`).
   - `10 ms` task (`Os_Task_10ms`): executes the `TLE9563` / GateDrv driver cyclic task & external SBC watchdog (`R_BldcMtrDrv_Cyclic_10ms`).
-- **MCU 1 ms OS Tick HAL (`Interfaces/hal_tmr.h`)**: added `Os_Port_StartTick1ms()` / `Os_Port_StopTick1ms()` implemented on **RA4M1** (`SysTick` @ 1 kHz), **RH850/F1K** (`OSTM2` 1 ms interval timer @ 80 MHz PCLK), and **Host Sim** (virtual 1 ms tick accumulator in `HostSim_AdvanceTicks`).
+- **MCU 1 ms OS Tick Port (`Os/Os_Port.h`)**: added `Os_Port_StartTick1ms()` / `Os_Port_StopTick1ms()` implemented on **RA4M1** (`SysTick` @ 1 kHz), **RH850/F1K** (`OSTM2` 1 ms interval timer @ 80 MHz PCLK), and **Host Sim** (virtual 1 ms tick accumulator in `HostSim_AdvanceTicks`).
 - **Consolidated `CplxDrv/BldcMtrDrv/BldcMtrDrv.c`**: removed standalone `Dil/` folder; `BldcMtrDrv.c` lives at the root of `CplxDrv/BldcMtrDrv/`.
-- **Collision-Free `BldcMtrDrv_Hal_*` API & Files**: kept the folder as `CplxDrv/BldcMtrDrv/Hal/`, named all 9 contract headers `BldcMtrDrv_Hal_*.h`, prefixed all 45 HAL functions with `BldcMtrDrv_Hal_*` (e.g., `BldcMtrDrv_Hal_Adc_Init`, `Os_Port_StartTick1ms`), and named BSW HAL files `{Ra4m1,Rh850,HostSim}_BldcMtrDrv_Hal.c` (exported without MCU prefix as `Bsw/BldcMtrDrv_Hal.c`).
+- **Collision-Free `BldcMtrDrv_Hal_*` API & Files**: kept the folder as `CplxDrv/BldcMtrDrv/Hal/`, named all 9 contract headers `BldcMtrDrv_Hal_*.h`, prefixed all 43 HAL functions with `BldcMtrDrv_Hal_*` (e.g., `BldcMtrDrv_Hal_Adc_Init`, `BldcMtrDrv_Hal_Tmr_GetUs`), and named BSW HAL files `{Ra4m1,Rh850,HostSim}_BldcMtrDrv_Hal.c` (exported without MCU prefix as `Bsw/BldcMtrDrv_Hal.c`).
 - **Self-Contained `CplxDrv/BldcMtrDrv/` & `Bsw/` Layout**: moved `Bsp/` and `GateDrv/` inside `CplxDrv/BldcMtrDrv/` (`CplxDrv/BldcMtrDrv/{BldcMtrDrv.c,Cfg,Core,Hal,GateDrv,Bsp}`), removed `Drivers/`, and renamed `Ports/` to `Bsw/` (`Bsw/{host_sim,ra4m1_fsp,rh850_f1k}`).
 - **Minimal Target & SBC Exporter (`Tools/Export/`)**: exports `CplxDrv/BldcMtrDrv/{BldcMtrDrv.c,Cfg,Core,Hal}`, `Os/`, `Bsw/` (MCU prefixes stripped: `BldcMtrDrv_Hal.c`, `Main.c`, `Startup.c`), `CplxDrv/BldcMtrDrv/Bsp/` (`Bsp_Board.c`, `Bsp_Pins.h`), and only the selected SBC (`tle9563` exported as **`CplxDrv/BldcMtrDrv/Sbc/tle9563/`**).
 

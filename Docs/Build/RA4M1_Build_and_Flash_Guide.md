@@ -8,15 +8,18 @@ This guide describes how to cross-compile **BldcMtrDrv** for the **Arduino UNO R
 
 The RA4M1 target port strictly preserves the layered architecture of `BldcMtrDrv`:
 
-- **`Core/` & `Interfaces/`**: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time `CTN_CFG_LEGACY_XOR_LEVEL_MODE` fast-handoff mode used on the RA4M1 + TLE9563 hardware.
-- **`Drivers/GateDrv/tle9563/`**: Infineon TLE9563-3QX driver + `GateDrv_If_t` adapter with blocking init sequence matching `bldc-legacy` and configurable static CRC (`TLE9563_CRC_EN=0`, `0xA5`/`0x5A`).
-- **`Bsp/ra4m1_tle9563/`**: Board-specific pinout, 5 mΩ shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (`BSP_BEMF_COMP_INVERTED = 0U`), and 3-pin synchronous 16 kHz BEMF sampling.
-- **`Ports/ra4m1_fsp/`**:
+- **`CplxDrv/BldcMtrDrv/Core/` & `CplxDrv/BldcMtrDrv/Hal/`**: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time `CTN_CFG_LEGACY_XOR_LEVEL_MODE` fast-handoff mode used on the RA4M1 + TLE9563 hardware.
+- **`CplxDrv/BldcMtrDrv/BldcMtrDrv.c`**: Driver Interaction Layer (DIL) below AUTOSAR RTE exposing `R_BldcMtrDrv_Init()`, `R_BldcMtrDrv_FastStep()`, `R_BldcMtrDrv_Cyclic_1ms()`, and `R_BldcMtrDrv_Cyclic_10ms()`, plus e² studio live-watch globals.
+- **`CplxDrv/BldcMtrDrv/GateDrv/tle9563/`**: Infineon TLE9563-3QX driver + `GateDrv_If_t` adapter with blocking init sequence matching `bldc-legacy`, configurable static CRC (`TLE9563_CRC_EN=0`, `0xA5`/`0x5A`), and `SUP_STAT` supply-fault debouncer (50/100/100 ms).
+- **`CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/`**: Board-specific pinout (`Bsp_Ra4m1Pins.h`, `Bsp_Ra4m1Tle9563.c`), 5 mΩ shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (`BSP_BEMF_COMP_INVERTED = 0U`), nominal 18.0 V VBUS (`BSP_HAS_VBUS_ADC = 0U`), and 3-pin synchronous 16 kHz BEMF sampling.
+- **`Os/`**: Portable cooperative periodic scheduler (`Os.h`, `Os.c`, `Os_Port.h`) driving the 50 µs fast step (`R_BldcMtrDrv_FastStep`), 1 ms BLDC motor FSM (`R_BldcMtrDrv_Cyclic_1ms`), 2 ms / 5 ms hook slots, and 10 ms TLE9563 / GateDrv cyclic task (`R_BldcMtrDrv_Cyclic_10ms`).
+- **`Bsw/ra4m1_fsp/`**:
   - `fsp/`: Renesas FSP headers and precompiled `libfsp.a` derived from [`ArduinoCore-renesas/variants/MINIMA`](https://github.com/arduino/ArduinoCore-renesas/tree/main/variants/MINIMA).
   - `ra_gen/`: Custom FSP peripheral configurations (`hal_data.c/h`, `pin_data.c`, `vector_data.c/h`, `bsp_clock_cfg.h`, `common_data.h`).
   - `linker/ra4m1_standalone.ld`: Standalone linker script starting at `0x00000000` with RA4M1 Option-Setting Memory (`OFS0`/`OFS1`) protected at `0x00000400`.
-  - `Ra4m1_Hal.c`: Implementation of `Interfaces/hal_*.h` (synchronized 6-PWM across GPT1/2/3/4/7 with `GTCCRE` single-buffer transfers, GPT0 32-bit 48 MHz tick + 64-bit monotonic `Hal_Tmr_GetUs()` + commutation compare timer, ADC0 AN022 triggered at PWM crest, SPI1 Mode 1 LSB-first, ICU IRQ0 INTN, SCI1 telemetry UART, WDT0).
-  - `Ra4m1_Main.c`: Standalone entry point (`hal_entry` / `main`), `R_BSP_WarmStart`, 50 µs fast FSM step + 1 kHz SysTick scheduler invoking `R_BldcMtrDrv_Init()`, `R_BldcMtrDrv_FastStep()`, `R_BldcMtrDrv_Cyclic_1ms()`, and `R_BldcMtrDrv_Cyclic()`, plus bare-metal `newlib-nano` syscall stubs (`_close`, `_lseek`, `_read`, `_write`).
+  - `Ra4m1_Startup.c`: Local Cortex-M4F fixed vector table at `0x00000000` and `Reset_Handler` replacing precompiled `startup.o` in `libfsp.a` for clean source-level debugging in e² studio / GDB.
+  - `Ra4m1_BldcMtrDrv_Hal.c`: Implementation of `Hal/BldcMtrDrv_Hal_*.h` and `Os/Os_Port.h` (synchronized 6-PWM across GPT1/2/3/4/7 with `GTCCRE` single-buffer transfers, GPT0 32-bit 48 MHz tick + 64-bit monotonic `BldcMtrDrv_Hal_Tmr_GetUs()` + commutation compare timer, 1 kHz SysTick via `Os_Port_StartTick1ms()`, ADC0 AN022 triggered at PWM crest, SPI1 Mode 1 LSB-first, ICU IRQ0 INTN, SCI1 telemetry UART, WDT0).
+  - `Ra4m1_Main.c`: Standalone entry point (`hal_entry` / `main`), `R_BSP_WarmStart`, TLE9563 direct register readback diagnostics, `Os_Init()` / `Os_Start()` / `Os_Run()` super-loop with a 1 ms TX LED heartbeat hook, plus bare-metal `newlib-nano` syscall stubs (`_close`, `_lseek`, `_read`, `_write`).
 
 ---
 
@@ -49,7 +52,7 @@ Matches the Arduino UNO R4 Minima header connected to the Infineon BLDC Shield T
 
 ## 3. TLE9563-3QX & Sensorless Startup / Closed-Loop Configuration
 
-The RA4M1 target configuration in [`CMakeLists.txt`](../../CMakeLists.txt) and [`Drivers/GateDrv/tle9563/TLE9563_Adapter.c`](../../Drivers/GateDrv/tle9563/TLE9563_Adapter.c) has been verified on hardware against the reference `bldc-legacy` setup:
+The RA4M1 target configuration in [`CMakeLists.txt`](../../CMakeLists.txt) and [`CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE9563_Adapter.c`](../../CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE9563_Adapter.c) has been verified on hardware against the reference `bldc-legacy` setup:
 
 ### TLE9563-3QX Gate Driver Initialization
 - **SPI Protocol**: Mode 1 (`CPOL=0, CPHA=1`), LSB-first, 4 MHz, static CRC pattern `0xA5`/`0x5A` (`TLE9563_CRC_EN=0`).
@@ -74,14 +77,14 @@ The RA4M1 target configuration in [`CMakeLists.txt`](../../CMakeLists.txt) and [
 
 ## 4. Standalone Flash Memory Map (No Bootloader)
 
-Because the image is flashed directly via SWD without the Arduino DFU bootloader (`0x00000000..0x00003FFF`), the linker script [`Ports/ra4m1_fsp/linker/ra4m1_standalone.ld`](../../Ports/ra4m1_fsp/linker/ra4m1_standalone.ld) maps the RA4M1 memory as follows:
+Because the image is flashed directly via SWD without the Arduino DFU bootloader (`0x00000000..0x00003FFF`), the linker script [`Bsw/ra4m1_fsp/linker/ra4m1_standalone.ld`](../../Bsw/ra4m1_fsp/linker/ra4m1_standalone.ld) maps the RA4M1 memory as follows:
 
 | Address Range | Section | Purpose |
 |---|---|---|
 | `0x00000000 – 0x0000003F` | `.fixed_vectors` | Cortex-M4 vector table (Initial SP, `Reset_Handler`, `SysTick_Handler`, faults) |
 | `0x00000040 – 0x000000BF` | `.application_vectors` | RA4M1 ICU `IELSR0..31` peripheral ISRs (GPT1, GPT5, GPT0, ADC0, ICU0, SPI1, SCI1) |
 | `0x00000400 – 0x0000043F` | `.rom_registers` | RA4M1 Option-Setting Memory (`OFS0 = 0xFFFFFFFF`, `OFS1 = 0xFFFFFFFF`: WDT/IWDT stopped, LVD0 disabled) |
-| `0x00000500 – 0x0003FFFF` | `.text`, `.rodata` | Application code and read-only data (~32 KB / 256 KB used) |
+| `0x00000500 – 0x0003FFFF` | `.text`, `.rodata` | Application code and read-only data (~30.1 KB / 256 KB used) |
 | `0x01010018 – 0x01010037` | `.id_code` | OSIS ID Code (erased `0xFF..FF` = SWD unlocked for E2 Lite) |
 | `0x20000000 – 0x20007FFF` | `.data`, `.bss`, stack | 32 KB SRAM |
 
@@ -225,7 +228,7 @@ Or specify a custom image or `rfp-cli.exe` location:
    - **Target Device:** `R7FA4M1AB`
    - **Connection Type:** `SWD`
 4. Click **Debug** to flash and halt at `main()` / `hal_entry()`.
-5. Add the following global control and monitoring symbols (defined in [`App/BldcMtrDrv_Autosar.c`](../../App/BldcMtrDrv_Autosar.c)) to the e² studio **Expressions** view to command and observe the motor live:
+5. Add the following global control and monitoring symbols (defined in [`CplxDrv/BldcMtrDrv/BldcMtrDrv.c`](../../CplxDrv/BldcMtrDrv/BldcMtrDrv.c)) to the e² studio **Expressions** view to command and observe the motor live:
    - `g_cmd_duty_permille` (`0..1000`, 0.1% resolution; e.g., `250` = 25%, `500` = 50%, `0` = stop / clear stall)
    - `g_cmd_direction` (`0` = FWD, `1` = REV)
    - `g_mon_state` (`0` = STANDSTILL, `3` = OPEN_LOOP, `4` = RUNNING, `5` = STALL, `6` = FAULT)

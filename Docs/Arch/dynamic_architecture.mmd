@@ -3,8 +3,8 @@ sequenceDiagram
     %% =========================================================================
     %% DYNAMIC ARCHITECTURE — BldcMtrDrv (Sensorless 6-PWM/3-PWM + Q15 + SIL)
     %% Full TLE9563 Init, States 0..5 + 6:FAULT, 3-Pin Sector Lock, Coast-Stop
-    %% Rev 2026-12-07: 16 kHz sample-token detect/rollback (RejectZcEdge),
-    %% half-PWM latency compensation, quantized-poll "already commutated" guard
+    %% Rev 2026-12-14: Os/ 1/2/5/10 ms scheduler (Os_Port.h), BldcMtrDrv_Hal_* API,
+    %% 400 mV VDS / 150 mA gate drive, 15% IPD / 10% Align, 16 kHz sample-token rollback
     %% =========================================================================
 
     participant App as Os/ + DIL (Below RTE)<br/>(Os.c + BldcMtrDrv.c / Studio)
@@ -27,8 +27,8 @@ sequenceDiagram
         App->>Mtr: Mtr_Init(&mtr, &gatedrv, &cal)
         Mtr->>Hal: BldcMtrDrv_Hal_Pwm_SetDeadTimeNs(250) + BldcMtrDrv_Hal_Pwm_SetMode(HAL_PWM_MODE_6PWM)
         Mtr->>Hal: Register ISRs: ADC EOC · BEMF_XOR ZC · Comm Countdown · Fault INTN
-        Mtr->>Gate: gatedrv.init() → TLE9563 SPI Init (Charge Pump · CSA 20V/V · Pre-Chg/Chg/Dischg/Static I)
-        Gate->>HW: SPI Write: VDS HS/LS 800mV · 6-PWM Mode · Clear DSOV + SUP/THERM/DEV/BUS/HS Status
+        Mtr->>Gate: gatedrv.init() → TLE9563 SPI Init (Charge Pump · CSA 40V/V HW / 20V/V Sim · 150mA Gate Drive)
+        Gate->>HW: SPI Write: VDS HS/LS 400mV (6µs filt) · 6-PWM Mode · Clear DSOV + SUP_STAT
         Mtr->>Hal: BldcMtrDrv_Hal_Gpio_EnableFaultIrq(INTN)
         App->>Hal: Os_Init() + Os_Start() → Os_Port_StartTick1ms(Os_TickIsr_1ms) [SysTick / OSTM2 / Sim]
         opt Optional Standstill Mode Switch (for Future FOC)
@@ -48,7 +48,7 @@ sequenceDiagram
         Mtr->>Ipd: Ipd_Init() [Enter State 1: MTR_STATE_INDUCTANCE_SENSE]
 
         loop 6 Diagnostic Vectors (0..5)
-            Ipd->>Ctn: Ctn_IpdStartCapture() + Ctn_ForceSector(vec, 25% pulse)
+            Ipd->>Ctn: Ctn_IpdStartCapture() + Ctn_ForceSector(vec, 15% pulse)
             HW-->>Hal: ADC EOC IRQ → Ctn_OnAdcCompleteIsr() records peak |I| (saliency saturation)
             Ipd->>Hal: BldcMtrDrv_Hal_Pwm_AllOff() [All HAL_HB_FLOAT] + settle decay
         end
@@ -60,7 +60,7 @@ sequenceDiagram
             Ipd-->>Mtr: IPD_RESULT_FAIL
             Mtr->>Ipd: Align_Init(FIXED or RANDOM xorshift32 sector 0..5)
             Note over Mtr: Fallback 1 (IPD) → 2 (MTR_STATE_ALIGN)
-            Ipd->>Ctn: Ctn_ForceSector(target_sector, 18% hold for 150 ms)
+            Ipd->>Ctn: Ctn_ForceSector(target_sector, 10% hold for 150 ms)
             Ipd-->>Mtr: Align_Step() == 1 (aligned_sector)
             Note over Mtr: Transition 2 (ALIGN) → 3 (OPEN_LOOP)
         end
@@ -156,7 +156,7 @@ sequenceDiagram
             App->>Gate: [10 ms Task] Mtr_ServiceGateDriver() [TLE9563 Cyclic] + Mtr_ServiceWatchdog()
         end
 
-        HW-->>Hal: Async INTN Fault IRQ (VDS > 800mV / DSOV / Shoot-Through) or Fast ISR OC
+        HW-->>Hal: Async INTN Fault IRQ (VDS > 400mV / DSOV / Shoot-Through) or Fast ISR OC
         Hal->>Mtr: Mtr_NotifyExternalFault() → BldcMtrDrv_Hal_Pwm_AllOff() + StopCountdown
         Note over Mtr: State = 6 (MTR_STATE_FAULT — requires Mtr_ClearFault() with duty < 20)
     end

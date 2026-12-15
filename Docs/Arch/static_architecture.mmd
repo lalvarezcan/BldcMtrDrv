@@ -67,7 +67,7 @@ flowchart TB
     end
 
     %% =========================================================================
-    %% 4. PLUGGABLE GATE DRIVERS (DRIVERS/GATEDRV/) & BOARD SUPPORT (BSP/)
+    %% 4. PLUGGABLE GATE DRIVERS (GateDrv/) & BOARD SUPPORT (Bsp/)
     %% =========================================================================
     subgraph L_DRV_BSP ["4. Pluggable Gate-Driver Backends (CplxDrv/BldcMtrDrv/GateDrv/) & Board Wiring (Bsp/)"]
         direction LR
@@ -75,14 +75,14 @@ flowchart TB
         subgraph L_GATEDRV ["CplxDrv/BldcMtrDrv/GateDrv/ — SBC / Bridge Adapters (Exported as Sbc/ for TLE9563)"]
             direction LR
             DrvDisc["<b>discrete/ (Discrete_GateDrv)</b><br/>Implements GateDrv_Ops_t (6/3-PWM)<br/>GPIO Enable + Fault Pin (Zero SPI)<br/>Reference Non-SBC Bridge Adapter"]
-            DrvTle["<b>tle9563/ (TLE9563_Adapter)</b><br/>Charge Pump · CSA 20V/V · 6/3-PWM<br/>Gate Currents · VDS 800mV · Clears DSOV<br/>SUP_STAT Debouncer (50/100/100ms)"]
+            DrvTle["<b>tle9563/ (TLE9563_Adapter)</b><br/>Charge Pump · CSA 10–60V/V · 6/3-PWM<br/>150mA Gate Drive · VDS 400mV (6µs) · Clears DSOV/SUP<br/>SUP_STAT Debouncer (50/100/100ms)"]
         end
 
         subgraph L_BSP ["CplxDrv/BldcMtrDrv/Bsp/ — Board Pinout, Clocks & Analog Calibration (Bsp_Board.h / Bsp_Init)"]
             direction LR
             BspSim["<b>Bsp/host_sim/</b><br/>48 MHz Sim Ticks · Selectable<br/>TLE9563 or Discrete GateDrv"]
             BspRh850["<b>Bsp/rh850_f1k/</b><br/>80 MHz Ticks · 5.0V ADCA0<br/>40 V/V CSA · PORT8 EN"]
-            BspRa4["<b>Bsp/ra4m1_tle9563/ (UNO R4)</b><br/>48 MHz HOCO · 5.0V AVCC0 · 5mΩ Shunt<br/>LM339 Active-Low BEMF (D5/D6/D7) · VIN/8.33"]
+            BspRa4["<b>Bsp/ra4m1_tle9563/ (UNO R4)</b><br/>48 MHz HOCO · 5.0V AVCC0 · 5mΩ · 40V/V CSA<br/>Non-Inv BEMF (D5/D6/D7) · 18V Nom VBUS (VS in SBC)"]
         end
     end
 
