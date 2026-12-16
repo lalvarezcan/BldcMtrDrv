@@ -26,6 +26,9 @@ __pycache__/
 *.pyc
 .vscode/
 .idea/
+.cproject
+.project
+.settings/vediagram.xml
 *.swp
 *.swo
 *~
