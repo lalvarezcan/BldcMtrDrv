@@ -5,6 +5,22 @@ Records architecture-relevant deltas detected in the source tree and reflected i
 
 ---
 
+## Rev 2026-12-15 — AUTOSAR Application Layer (`App/SpeedController` Q15 PI) & Runtime Environment (`Rte/`)
+
+Verified with `build/bldcmtrdrv_tests.exe` (**15/15 SIL suites PASS**) and `build_ra4m1/bldcmtrdrv_ra4m1.elf` (**32,180 B Flash / 1,320 B RAM** Debug, 0 warnings).
+
+- **AUTOSAR Application SW-C (`App/SpeedController.c`, `App/SpeedController.h`, `App/SpeedController_Cfg.h`)**:
+  - Mechanical speed PI controller (`0..8000 RPM` → `0..1000` permille duty, `0.1%` resolution) running at `5 ms` (`200 Hz`, `R_SpeedController_Cyclic_5ms`).
+  - Pure ISO C99 Q15 fixed-point math (zero float/double), Q30 sub-LSB integrator accumulator (zero steady-state deadzone down to `1 RPM`), conditional-integration anti-windup, and bumpless startup feedforward (`[200..250]` permille) during `STANDSTILL`/`IPD`/`ALIGN`/`OPEN_LOOP`.
+  - Tuned default Q15 gains (`Kp = 2.10` / `68813`, `Ki = 9.6 s⁻¹` / `ki_ts_q15 = 1573`) verified on closed-loop Maxon EC-i 40 SIL plant (`3000 → 2999 RPM`, `5000 → 4989 RPM`, `2000 → 2021 RPM`, `0 → STANDSTILL`).
+  - Compile-time architectural isolation via dedicated `bldcmtrdrv_app` CMake target whose include paths contain ONLY `App/` and `Rte/`.
+- **AUTOSAR Runtime Environment (`Rte/Rte_Type.h`, `Rte/Rte.h`, `Rte/Rte.c`, `Rte/Rte_SpeedController.h`, `Rte/Rte_BldcMtrDrv.h`)**:
+  - Mediates all Sender-Receiver ports (`RP_SpeedTarget`, `PP/RP_MotorCmd`, `PP/RP_MotorFeedback`, `PP_SpeedCtrlDiag`) with IRQ critical-section Exclusive Areas and Client-Server BSW service (`Rte_Call_CS_BswWdog_Refresh`).
+  - Centralizes OS-to-RTE task dispatch (`Rte_FastStep`, `Rte_Task_1ms`, `Rte_Task_2ms`, `Rte_Task_5ms`, `Rte_Task_10ms`) invoked by `Os/Os.c`, and exposes 32-bit aligned live-watch globals (`g_rte_target_rpm`, `g_rte_target_dir`, `g_rte_clear_fault`).
+- **Diagram updates**: updated `static_architecture`, `dynamic_architecture`, and `portability_map` (`.mmd`, `.html`, `.png`) plus `README.md`.
+
+---
+
 ## Rev 2026-12-14 — Architecture Audit & Code Alignment
 
 Synchronized all architecture diagrams (`static_architecture`, `dynamic_architecture`, `portability_map`) and documentation with the current `CplxDrv/Bsw/Os` source tree:

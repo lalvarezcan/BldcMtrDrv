@@ -13,12 +13,17 @@
 #include "hal_data.h"
 #include "Bsp_Ra4m1Pins.h"
 #include "Os.h"
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+#include "Rte.h"
+#endif
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
 #include "TLE9563_FuncLayer.h"
 #endif
 
+#ifndef BLDCMTRDRV_AUTOSAR_RTE
 /* Complex Driver init runnable defined in CplxDrv/BldcMtrDrv/BldcMtrDrv.c */
 extern void R_BldcMtrDrv_Init(void);
+#endif
 extern volatile uint8_t g_mon_state;
 
 /* Live-capture diagnostics recorded while state is ALIGN (2) or OPEN_LOOP (3). */
@@ -87,8 +92,13 @@ void R_BSP_WarmStart(bsp_warm_start_event_t event)
 
 void hal_entry(void)
 {
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    /* Initialize AUTOSAR RTE, Complex Driver (BldcMtrDrv), and App/SpeedController. */
+    (void)Rte_Start();
+#else
     /* Initialize BSP, gate driver, sensorless motor FSM, and telemetry. */
     R_BldcMtrDrv_Init();
+#endif
 
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
     /* Direct SPI readback from TLE9563 silicon to verify actual register contents. */

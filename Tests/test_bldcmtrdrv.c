@@ -19,6 +19,9 @@
 #include "BldcMtrDrv_Hal_pwm.h"
 #include "HostSim_BldcMtrDrv_Hal.h"
 #include "Os.h"
+#include "Rte.h"
+#include "SpeedController.h"
+#include "SpeedController_Cfg.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1238,6 +1241,185 @@ static void test_os_periodic_scheduler(void)
     ASSERT_TRUE(spi_after > spi_before);
 }
 
+/**
+ * 15. AUTOSAR App/SpeedController (Q15 PI + Anti-Windup) & Rte/ Integration:
+ *     (a) Pure Q15 PI unit verification: RPM clamping at 8000 RPM, duty [0..1000],
+ *         zero sub-LSB deadzone (1 RPM error), and conditional-integration anti-windup.
+ *     (b) Closed-loop SIL through full AUTOSAR stack:
+ *         App/SpeedController (5 ms) <-> Rte/ <-> CplxDrv/BldcMtrDrv (1 ms/10 ms)
+ *         <-> Os/ <-> Bsw/host_sim (Maxon EC-i 40 plant).
+ */
+static void test_speed_controller_q15_pi_and_rte(void)
+{
+    SpeedController_State_t sc;
+    uint16_t                duty;
+    uint16_t                duty_after_rev;
+    uint32_t                step;
+    int64_t                 i_acc_before;
+    int64_t                 i_acc_after;
+
+    /* ---- (a) Pure Q15 PI Unit & Anti-Windup Verification ---- */
+    memset(&sc, 0, sizeof(sc));
+    sc.kp_q15      = SPEEDCTRL_KP_Q15_DEFAULT;
+    sc.ki_ts_q15   = SPEEDCTRL_KI_TS_Q15_DEFAULT;
+    sc.initialized = 1U;
+
+    /* Zero error at 0 -> 0 duty, not saturated */
+    duty = SpeedController_ComputePiStep(&sc, 0U, 0U, 0U, 1000U);
+    ASSERT_TRUE(duty == 0U);
+    ASSERT_TRUE(sc.saturated == 0U);
+
+    /* Target above 8000 RPM is clamped to SPEEDCTRL_MAX_RPM (8000) */
+    duty = SpeedController_ComputePiStep(&sc, 12000U, 8000U, 0U, 1000U);
+    ASSERT_TRUE(sc.last_error_rpm == 0);
+    ASSERT_TRUE(duty == 0U);
+
+    /* Sub-LSB 1 RPM error integrates smoothly without quantization deadzone */
+    i_acc_before = sc.i_acc_q30;
+    for (step = 0U; step < 50U; step++)
+    {
+        (void)SpeedController_ComputePiStep(&sc, 3001U, 3000U, 0U, 1000U);
+    }
+    ASSERT_TRUE(sc.i_acc_q30 > i_acc_before);
+
+    /* Anti-windup: saturate output at 1000 permille under sustained large positive error */
+    memset(&sc, 0, sizeof(sc));
+    sc.kp_q15      = SPEEDCTRL_KP_Q15_DEFAULT;
+    sc.ki_ts_q15   = SPEEDCTRL_KI_TS_Q15_DEFAULT;
+    sc.initialized = 1U;
+    for (step = 0U; step < 300U; step++)
+    {
+        duty = SpeedController_ComputePiStep(&sc, 8000U, 0U, 0U, 1000U);
+    }
+    ASSERT_TRUE(duty == 1000U);
+    ASSERT_TRUE(sc.saturated == 1U);
+    i_acc_before = sc.i_acc_q30;
+    /* Additional 100 saturated steps must NOT wind up integrator further */
+    for (step = 0U; step < 100U; step++)
+    {
+        duty = SpeedController_ComputePiStep(&sc, 8000U, 0U, 0U, 1000U);
+    }
+    i_acc_after = sc.i_acc_q30;
+    ASSERT_TRUE(duty == 1000U);
+    ASSERT_TRUE(i_acc_after == i_acc_before);
+    ASSERT_TRUE(i_acc_after <= (((int64_t)32768) << 15U));
+
+    /* Reversing error must reduce duty IMMEDIATELY on the very next step (no windup lag) */
+    duty_after_rev = SpeedController_ComputePiStep(&sc, 2000U, 5000U, 0U, 1000U);
+    ASSERT_TRUE(duty_after_rev < 1000U);
+
+    /* ---- (b) Full AUTOSAR Closed-Loop SIL (App <-> Rte <-> CplxDrv <-> Os <-> Plant) ---- */
+    {
+        MotorPlant_t        plant;
+        MotorPlant_Params_t params;
+        Sense_Cal_t         cal = MakeDefaultCal();
+        Rte_MotorFeedback_t fb;
+        Rte_MotorCmd_t      cmd;
+        Rte_SpeedCtrlDiag_t diag;
+        uint32_t            ms;
+        uint32_t            sub;
+
+        HostSim_Reset();
+        ASSERT_TRUE(Rte_Start() == RTE_E_OK);
+        ASSERT_TRUE(Rte_IsStarted() == 1U);
+        BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+        Os_Init();
+        ASSERT_TRUE(Os_Start() == HAL_OK);
+
+        MotorPlant_GetDefaultParams(&params);
+        params.vbus_V               = 18.0;
+        params.comp_phase_shift_deg = 0.0;
+        MotorPlant_Init(&plant, &params, 0.35);
+        MotorPlant_SetLoadTorqueNm(&plant, 0.01);
+
+        /* Settle ADC readings before enabling speed target */
+        HostSim_StepPlantClosedLoop(&plant, &cal, 0U, 200U, 10U);
+
+        /* Step 1: Command 3000 RPM via AUTOSAR RTE */
+        Rte_SetSpeedTarget(3000U, RTE_MOTOR_DIR_FORWARD);
+        for (ms = 0U; ms < 1500U; ms++)
+        {
+            for (sub = 0U; sub < 4U; sub++)
+            {
+                Rte_GetMotorFeedback(&fb);
+                {
+                    uint8_t stage_en = (fb.state != RTE_MTR_STATE_STANDSTILL &&
+                                        fb.state != RTE_MTR_STATE_STALL &&
+                                        fb.state != RTE_MTR_STATE_FAULT) ? 1U : 0U;
+                    HostSim_StepPlantClosedLoop(&plant, &cal, stage_en, 250U, 5U);
+                }
+                Rte_FastStep();
+            }
+            (void)Os_RunSchedulerStep();
+        }
+
+        Rte_GetMotorFeedback(&fb);
+        Rte_GetMotorCmd(&cmd);
+        Rte_GetSpeedCtrlDiag(&diag);
+        printf("    [AUTOSAR PI SIL] 3000 RPM target -> meas=%u RPM (plant=%.0f RPM) duty=%u err=%d\n",
+               (unsigned)fb.speed_rpm, plant.speed_rpm, (unsigned)cmd.duty_permille, (int)diag.error_rpm);
+        ASSERT_TRUE(fb.state == RTE_MTR_STATE_RUNNING);
+        ASSERT_TRUE(fb.speed_rpm >= 2850U && fb.speed_rpm <= 3150U);
+
+        /* Step 2: Step up to 5000 RPM */
+        Rte_SetSpeedTarget(5000U, RTE_MOTOR_DIR_FORWARD);
+        for (ms = 0U; ms < 1200U; ms++)
+        {
+            for (sub = 0U; sub < 4U; sub++)
+            {
+                HostSim_StepPlantClosedLoop(&plant, &cal, 1U, 250U, 5U);
+                Rte_FastStep();
+            }
+            (void)Os_RunSchedulerStep();
+        }
+        Rte_GetMotorFeedback(&fb);
+        Rte_GetMotorCmd(&cmd);
+        printf("    [AUTOSAR PI SIL] 5000 RPM target -> meas=%u RPM (plant=%.0f RPM) duty=%u\n",
+               (unsigned)fb.speed_rpm, plant.speed_rpm, (unsigned)cmd.duty_permille);
+        ASSERT_TRUE(fb.state == RTE_MTR_STATE_RUNNING);
+        ASSERT_TRUE(fb.speed_rpm >= 4850U && fb.speed_rpm <= 5150U);
+
+        /* Step 3: Step down to 2000 RPM (must stay RUNNING, never drop to STANDSTILL) */
+        Rte_SetSpeedTarget(2000U, RTE_MOTOR_DIR_FORWARD);
+        for (ms = 0U; ms < 1200U; ms++)
+        {
+            for (sub = 0U; sub < 4U; sub++)
+            {
+                HostSim_StepPlantClosedLoop(&plant, &cal, 1U, 250U, 5U);
+                Rte_FastStep();
+            }
+            (void)Os_RunSchedulerStep();
+        }
+        Rte_GetMotorFeedback(&fb);
+        Rte_GetMotorCmd(&cmd);
+        printf("    [AUTOSAR PI SIL] 2000 RPM target -> meas=%u RPM (plant=%.0f RPM) duty=%u\n",
+               (unsigned)fb.speed_rpm, plant.speed_rpm, (unsigned)cmd.duty_permille);
+        ASSERT_TRUE(fb.state == RTE_MTR_STATE_RUNNING);
+        ASSERT_TRUE(fb.speed_rpm >= 1850U && fb.speed_rpm <= 2150U);
+
+        /* Step 4: Command 0 RPM -> clean coast-stop to STANDSTILL */
+        Rte_SetSpeedTarget(0U, RTE_MOTOR_DIR_FORWARD);
+        for (ms = 0U; ms < 600U; ms++)
+        {
+            Rte_GetMotorFeedback(&fb);
+            uint8_t stage_en = (fb.state != RTE_MTR_STATE_STANDSTILL) ? 1U : 0U;
+            for (sub = 0U; sub < 4U; sub++)
+            {
+                HostSim_StepPlantClosedLoop(&plant, &cal, stage_en, 250U, 5U);
+                Rte_FastStep();
+            }
+            (void)Os_RunSchedulerStep();
+        }
+        Rte_GetMotorFeedback(&fb);
+        Rte_GetMotorCmd(&cmd);
+        ASSERT_TRUE(cmd.duty_permille == 0U);
+        ASSERT_TRUE(fb.state == RTE_MTR_STATE_STANDSTILL);
+
+        Os_Stop();
+        (void)Rte_Stop();
+    }
+}
+
 int main(void)
 {
     printf("Running BldcMtrDrv sensorless Q15 + 6-MOSFET SIL test suite...\n");
@@ -1255,6 +1437,7 @@ int main(void)
     RUN_TEST(test_pwm_16khz_bemf_sampling_mode);
     RUN_TEST(test_ra4m1_zc_sync_startup_and_polarity_diag);
     RUN_TEST(test_os_periodic_scheduler);
+    RUN_TEST(test_speed_controller_q15_pi_and_rte);
     printf("ALL %d SENSORLESS & SIL TEST SUITES PASSED!\n", g_tests_run);
     return 0;
 }

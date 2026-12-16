@@ -35,6 +35,26 @@ if ($Clean -and (Test-Path $BuildDir)) {
     Remove-Item -Recurse -Force $BuildDir
 }
 
+# Auto-discover Arm GNU Toolchain if arm-none-eabi-gcc is not already in PATH
+if (-not (Get-Command "arm-none-eabi-gcc" -ErrorAction SilentlyContinue)) {
+    $armSearchRoots = @(
+        "C:\Program Files\Arm GNU Toolchain*",
+        "C:\Program Files (x86)\Arm GNU Toolchain*",
+        "C:\Program Files (x86)\GNU Arm Embedded Toolchain*",
+        "C:\Renesas"
+    )
+    foreach ($pattern in $armSearchRoots) {
+        $found = Get-ChildItem -Path $pattern -Filter "arm-none-eabi-gcc.exe" -Recurse -ErrorAction SilentlyContinue |
+                 Sort-Object FullName -Descending |
+                 Select-Object -First 1
+        if ($found) {
+            $env:PATH = "$($found.DirectoryName);$env:PATH"
+            Write-Host "Toolchain : $($found.DirectoryName) (auto-detected)" -ForegroundColor Yellow
+            break
+        }
+    }
+}
+
 # Verify required tools
 foreach ($tool in @("cmake", "ninja", "arm-none-eabi-gcc")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {

@@ -109,11 +109,31 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     Ctn_Measurements_t meas;
     int32_t            abs_i;
     uint16_t           cmd_duty = g_cmd_duty_permille;
-    Ctn_Direction_t    cmd_dir  = (g_cmd_direction != 0U)
-                                ? CTN_DIR_REVERSE
-                                : CTN_DIR_FORWARD;
+    uint8_t            cmd_dir_raw = g_cmd_direction;
+    uint8_t            cmd_clear_fault = g_cmd_clear_fault;
+    Ctn_Direction_t    cmd_dir;
 
     g_mon_heartbeat_1ms++;
+
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    (void)Rte_Read_RP_MotorCmd_DutyPermille(&cmd_duty);
+    (void)Rte_Read_RP_MotorCmd_Direction(&cmd_dir_raw);
+    (void)Rte_Read_RP_MotorCmd_ClearFault(&cmd_clear_fault);
+    g_cmd_duty_permille = cmd_duty;
+    g_cmd_direction     = cmd_dir_raw;
+    if (g_cmd_clear_fault != 0U)
+    {
+        cmd_clear_fault   = 1U;
+        g_cmd_clear_fault = 0U;
+    }
+#else
+    if (g_cmd_clear_fault != 0U)
+    {
+        g_cmd_clear_fault = 0U;
+    }
+#endif
+
+    cmd_dir = (cmd_dir_raw != 0U) ? CTN_DIR_REVERSE : CTN_DIR_FORWARD;
 
     if (cmd_duty > HAL_PWM_DUTY_MAX)
     {
@@ -122,9 +142,8 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     }
     Mtr_SetCommand(&g_motor, cmd_duty, cmd_dir);
 
-    if (g_cmd_clear_fault != 0U)
+    if (cmd_clear_fault != 0U)
     {
-        g_cmd_clear_fault  = 0U;
         g_mon_peak_curr_mA = 0;
         (void)Mtr_ClearFault(&g_motor);
     }
@@ -172,6 +191,14 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
         g_mon_diag_polarity         = (uint8_t)diag.polarity;
     }
 
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    (void)Rte_Write_PP_MotorFeedback_SpeedRpm(meas.speed_rpm);
+    (void)Rte_Write_PP_MotorFeedback_CurrentMa(meas.current_mA);
+    (void)Rte_Write_PP_MotorFeedback_VbusMv(meas.vbus_mV);
+    (void)Rte_Write_PP_MotorFeedback_State(g_mon_state);
+    (void)Rte_Write_PP_MotorFeedback_FaultFlags(g_mon_fault_flags);
+#endif
+
     Telemetry_SendAll(&g_telemetry,
                       meas.speed_rpm,
                       meas.current_mA,
@@ -181,7 +208,11 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
                       g_mon_fault_flags,
                       meas.sector);
 
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    (void)Rte_Call_CS_BswWdog_Refresh();
+#else
     BldcMtrDrv_Hal_Wdog_Refresh();
+#endif
 }
 
 /**

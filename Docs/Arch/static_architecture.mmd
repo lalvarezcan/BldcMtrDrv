@@ -5,6 +5,7 @@ flowchart TB
     %% =========================================================================
 
     classDef appNode fill:#0f172a,stroke:#0284c7,stroke-width:2.2px,color:#f8fafc
+    classDef rteNode fill:#312e81,stroke:#6366f1,stroke-width:2.4px,color:#eef2ff
     classDef cfgNode fill:#fffbeb,stroke:#d97706,stroke-width:1.8px,color:#451a03
     classDef coreNode fill:#ecfdf5,stroke:#059669,stroke-width:1.8px,color:#064e3b
     classDef busNode fill:#4c1d95,stroke:#7c3aed,stroke-width:2.2px,color:#f5f3ff
@@ -17,13 +18,15 @@ flowchart TB
     classDef hwNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
 
     %% =========================================================================
-    %% 1. DRIVER INTERACTION LAYER (DIL), HOST SIL WORKBENCH & PURE CONFIG
+    %% 1. AUTOSAR APP LAYER (App/), RTE (Rte/), OS SCHEDULER (Os/) & SIL STUDIO
     %% =========================================================================
-    subgraph L_APP ["1. Periodic OS Scheduler (Os/), Driver Interaction Layer (BldcMtrDrv.c) & Host SIL Studio"]
+    subgraph L_APP ["1. AUTOSAR App Layer (App/), RTE (Rte/), Periodic OS (Os/), CDD (BldcMtrDrv.c) & SIL Studio"]
         direction LR
         ToolSim["<b>Tools/SimServer/ (Studio + Concurrent SimServer)</b><br/>bldcmtrdrv_studio (Win32 App) · BldcMtrDrv_Studio.cmd<br/>SimServer (PhysicsThread · 32768 Ring @ 5µs · /api/frame)<br/>Rotor-Angle-Locked Scope · EXT_IRQ / 16 kHz ZC Toggle<br/>sim_worker.js (Web Worker ODE) · WebGL2 charts.js"]
-        OsSched["<b>Os/ (Os.h / Os.c / Os_Port.h)</b><br/>Cooperative Periodic Scheduler (Zero HW Headers)<br/>1 ms: BLDC Motor FSM · 2 ms &amp; 5 ms: Hook Slots<br/>10 ms: TLE9563 / GateDrv Cyclic Task + SBC Wdg<br/>50 µs FastStep · Overrun &amp; Tick Stats"]
-        AppSwc["<b>BldcMtrDrv.c</b><br/>(CplxDrv/BldcMtrDrv/)<br/>Driver Interaction Layer (Below AUTOSAR RTE)<br/>Init() · FastStep(50µs) · Cyclic_1ms() · Cyclic_10ms()<br/>e2 studio Live-Watch (g_cmd_* / g_mon_* / diag)"]
+        AppSpeed["<b>App/SpeedController.c + _Cfg.h</b><br/>AUTOSAR SW-C (Isolated: App/ &amp; Rte/ Only)<br/>Q15 Mechanical Speed PI (Zero Float · 0..8000 RPM)<br/>Q30 Acc + Conditional Anti-Windup → 0..1000 Duty<br/>Bumpless Startup · Kp=2.10 · Ki=9.6 s⁻¹ (5 ms)"]
+        OsSched["<b>Os/ (Os.h / Os.c / Os_Port.h)</b><br/>Cooperative Periodic Scheduler (Zero HW Headers)<br/>1 ms: Rte_Task_1ms · 5 ms: Rte_Task_5ms (Speed PI)<br/>10 ms: Rte_Task_10ms (TLE9563) · 2 ms Slot<br/>50 µs Rte_FastStep · Overrun &amp; Tick Stats"]
+        RteLayer["<b>Rte/ (Rte.c · Rte_Type.h · Rte_*.h)</b><br/>AUTOSAR Classic Runtime Environment<br/>SR Ports: RP_SpeedTarget · PP/RP_MotorCmd · Feedback<br/>CS Port: BSW Wdog · Exclusive Areas (IRQ Critical)<br/>Live-Watch: g_rte_target_rpm / _dir / _clear_fault"]
+        AppSwc["<b>BldcMtrDrv.c</b><br/>(CplxDrv/BldcMtrDrv/ · CDD Below RTE)<br/>Init() · FastStep(50µs) · Cyclic_1ms() · Cyclic_10ms()<br/>Reads Rte_Read_RP_MotorCmd · Writes Feedback<br/>e2 studio Live-Watch (g_cmd_* / g_mon_* / diag)"]
     end
 
     subgraph L_CFG ["CplxDrv/BldcMtrDrv/Cfg/ — Pure Motor & Startup Config (Integer/Q15 · Zero HW Symbols)"]
@@ -91,9 +94,9 @@ flowchart TB
     %% =========================================================================
     subgraph L_PORTS ["5. MCU Basic Software (Bsw/) — Build-Time Selection via CMakeLists.txt"]
         direction LR
-        PortSim["<b>Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + 1 ms OS Tick<br/>Tests/test_bldcmtrdrv.c (14 Automated SIL Suites)"]
+        PortSim["<b>Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + 1 ms OS Tick<br/>Tests/test_bldcmtrdrv.c (15 Automated SIL Suites)"]
         PortRh850["<b>Bsw/rh850_f1k/ (Rh850_BldcMtrDrv_Hal.c)</b><br/>TAUD0 6/3-PWM + DT · TAUD0 16kHz BEMF Poll Opt<br/>OSTM0 80MHz · OSTM1 Countdown · OSTM2 1ms OS<br/>INTP EXT_IRQ HW/SW XOR &amp; INTN · CSIH0 · RLIN30<br/>16 kHz Sample-Token Change Detect + Rollback"]
-        PortRa4["<b>Bsw/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Startup.c + Ra4m1_Main.c + ra_gen/ + .ld<br/>GPT1/2/3/4/7 6-PWM · SysTick 1ms OS Tick<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf (30.1KB/1.2KB)"]
+        PortRa4["<b>Bsw/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Startup.c + Ra4m1_Main.c (Rte_Start) + .ld<br/>GPT1/2/3/4/7 6-PWM · SysTick 1ms OS Tick<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf (32.2KB Dbg / 1.3KB RAM)"]
     end
 
     %% =========================================================================
@@ -112,9 +115,11 @@ flowchart TB
     %% PLANAR BUS-ROUTED CONNECTIONS (0..49)
     %% =========================================================================
 
-    %% [0..4] OS, DIL & Studio -> Core / BSP (Teal / Blue)
+    %% [0..6] App, RTE, OS, CDD & Studio -> Core / BSP (Teal / Indigo / Blue)
     ToolSim --> CoreMtr
-    OsSched -->|"1/2/5/10 ms"| AppSwc
+    AppSpeed <-->|"SR: SpeedTarget / Feedback / Duty"| RteLayer
+    OsSched -->|"1/2/5/10 ms + FastStep"| RteLayer
+    RteLayer <-->|"SR: MotorCmd / Feedback · CS: Wdog"| AppSwc
     AppSwc --> CoreTelem
     AppSwc --> CoreMtr
     AppSwc -.->|"Bsp_Init()"| L_BSP
@@ -162,10 +167,10 @@ flowchart TB
     IfGate <-.-|"implements"| DrvTle
     IfSpi -.->|"used by"| DrvTle
 
-    %% [37..42] Gate Drivers <-> BSP <-> MCU Ports (Gold Solid + Blue Dashed)
-    DrvDisc --- BspSim
-    DrvTle --- BspRh850
-    DrvTle --- BspRa4
+    %% [40..45] Gate Drivers -> BSP -> MCU Ports (Gold Solid, directed for Dagre barycenter order)
+    DrvDisc --> BspSim
+    DrvTle --> BspRh850
+    DrvTle --> BspRa4
     BspSim --> PortSim
     BspRh850 --> PortRh850
     BspRa4 --> PortRa4
@@ -202,7 +207,8 @@ flowchart TB
     style L_PORTS fill:#ffe4e6,stroke:#e11d48,stroke-width:2px,color:#881337
     style L_HW fill:#f1f5f9,stroke:#475569,stroke-width:2px,color:#0f172a
 
-    class AppSwc,OsSched appNode
+    class AppSwc,OsSched,AppSpeed appNode
+    class RteLayer rteNode
     class ToolSim toolNode
     class CfgMtr,CfgStrt,CfgTelem cfgNode
     class BusCfg cfgBusNode
@@ -215,12 +221,13 @@ flowchart TB
     class McuHw,ExtDrv,ExtComp,ExtMotor,ExtHost hwNode
 
     %% =========================================================================
-    %% SEMANTIC CONNECTOR SYMBOLOGY
+    %% SEMANTIC CONNECTOR SYMBOLOGY (0..58)
     %% =========================================================================
-    linkStyle 0,1,2,3,13,14,15,16,17,18,19 stroke:#059669,stroke-width:2.4px
-    linkStyle 5,6,7,8,9,10,11,12 stroke:#d97706,stroke-width:2.2px,stroke-dasharray:7 4
-    linkStyle 20,21,22,23,24,25,26,27,28,29,30,31,32,33 stroke:#7c3aed,stroke-width:2.4px
-    linkStyle 4,34,35,36,37,44,45,46 stroke:#2563eb,stroke-width:2.4px,stroke-dasharray:7 4
-    linkStyle 38,39,40,41,42,43 stroke:#ca8a04,stroke-width:2.4px
-    linkStyle 47,48,49 stroke:#e11d48,stroke-width:2.4px
-    linkStyle 50,51,52,53,54,55,56 stroke:#0f172a,stroke-width:3.4px
+    linkStyle 0,4,5,15,16,17,18,19,20,21 stroke:#059669,stroke-width:2.4px
+    linkStyle 1,2,3 stroke:#4f46e5,stroke-width:2.6px
+    linkStyle 7,8,9,10,11,12,13,14 stroke:#d97706,stroke-width:2.2px,stroke-dasharray:7 4
+    linkStyle 22,23,24,25,26,27,28,29,30,31,32,33,34,35 stroke:#7c3aed,stroke-width:2.4px
+    linkStyle 6,36,37,38,39,46,47,48 stroke:#2563eb,stroke-width:2.4px,stroke-dasharray:7 4
+    linkStyle 40,41,42,43,44,45 stroke:#ca8a04,stroke-width:2.4px
+    linkStyle 49,50,51 stroke:#e11d48,stroke-width:2.4px
+    linkStyle 52,53,54,55,56,57,58 stroke:#0f172a,stroke-width:3.4px

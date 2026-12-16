@@ -2,7 +2,7 @@ flowchart TB
     %% =========================================================================
     %% PORTABILITY & MIGRATION MAP — BldcMtrDrv (Color-Coded by Hardware Coupling)
     %% Guides file/folder selection when porting to a DIFFERENT MCU & SBC
-    %% Rev 2026-12-14: CplxDrv/Bsw/Os layout, BldcMtrDrv_Hal_* API & Os_Port.h contract
+    %% Rev 2026-12-15: App/SpeedController (Q15 PI), AUTOSAR Rte/, CplxDrv/Bsw/Os layout
     %% =========================================================================
 
     classDef tierGreen fill:#dcfce7,stroke:#16a34a,stroke-width:2.4px,color:#14532d
@@ -28,10 +28,10 @@ flowchart TB
     %% =========================================================================
     %% ROW 2: AMBER — CONFIG & APPLICATION ENTRY
     %% =========================================================================
-    subgraph Z_AMBER ["TIER 2 (AMBER) — Motor Parameters & Driver Interaction Layer (DIL) · COPY & TUNE"]
+    subgraph Z_AMBER ["TIER 2 (AMBER) — Motor/PI Config, AUTOSAR RTE & CDD Entry · COPY & TUNE / ADAPT"]
         direction LR
-        A_CFG["<b>CplxDrv/BldcMtrDrv/Cfg/</b> (3 headers)<br/>• Motor_Cfg.h (pole pairs, VBUS UV/OV,<br/>  dead-time, 6/3-PWM, 16 kHz I-lim, OC/stall)<br/>• Start_Cfg.h (IPD, Align, ZC-Sync Open-Loop)<br/>• Telemetry_Cfg.h (frame IDs, STX/ETX)"]
-        A_APP["<b>BldcMtrDrv.c</b> (DIL · Below RTE)<br/>• CplxDrv/BldcMtrDrv/BldcMtrDrv.c<br/>• Init / FastStep / Cyclic_1ms / Cyclic_10ms<br/>• Bridges Os/ or RTE scheduler to<br/>  Bsp_Init() + CplxDrv/BldcMtrDrv/Core/"]
+        A_CFG["<b>Motor &amp; Speed PI Config</b> (4 headers)<br/>• CplxDrv/.../Cfg/Motor_Cfg.h, Start_Cfg.h, Telemetry_Cfg.h<br/>• App/SpeedController_Cfg.h (MAX_RPM=8000,<br/>  Q15 PI Kp/Ki, 5 ms rate, startup duty bounds)"]
+        A_APP["<b>Rte/ &amp; BldcMtrDrv.c</b> (AUTOSAR Integration)<br/>• Rte/ (Rte.c, Rte.h, Rte_Type.h, Rte_SpeedController.h,<br/>  Rte_BldcMtrDrv.h — or replace w/ AUTOSAR RTE gen)<br/>• CplxDrv/BldcMtrDrv/BldcMtrDrv.c (CDD below RTE)"]
     end
 
     %% =========================================================================
@@ -40,7 +40,7 @@ flowchart TB
     subgraph Z_GREEN ["TIER 1 (GREEN) — 100% Portable Complex Driver (CplxDrv/BldcMtrDrv/) · COPY AS-IS (Zero HW Symbols)"]
         direction LR
         G_CORE1["<b>CplxDrv/BldcMtrDrv/Core/ — Control</b><br/>• Core/Mtr/ (Mtr.h, Mtr.c)<br/>• Core/Ctn/ (Ctn.h, Ctn.c)<br/>• Core/Ipd/ (Ipd.h, Ipd.c)<br/>• Core/Strt/ (Strt.h, Strt.c)"]
-        G_CORE2["<b>Core/ Support + Os/ Scheduler</b><br/>• Core/Math/ (Q15.h) · Core/Sense/ · Core/Telemetry/<br/>• Os/ (Os.h, Os.c, Os_Port.h — 1/2/5/10 ms periodic tasks)<br/>• CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.h (generic API)"]
+        G_CORE2["<b>App/ SW-C, Core/ Support &amp; Os/ Scheduler</b><br/>• App/SpeedController.c/.h (Q15 PI + Anti-Windup, App/+Rte/ only)<br/>• Core/Math/ (Q15.h) · Core/Sense/ · Core/Telemetry/<br/>• Os/ (Os.h, Os.c, Os_Port.h — 1/2/5/10 ms periodic tasks)<br/>• CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.h (generic API)"]
         G_IF["<b>CplxDrv/BldcMtrDrv/Hal/</b> (10)<br/>• BldcMtrDrv_Hal_types.h · gatedrv_if.h<br/>• BldcMtrDrv_Hal_pwm.h · BldcMtrDrv_Hal_adc.h · BldcMtrDrv_Hal_gpio.h<br/>• BldcMtrDrv_Hal_tmr.h · BldcMtrDrv_Hal_spi.h<br/>• BldcMtrDrv_Hal_uart.h · BldcMtrDrv_Hal_irq.h · BldcMtrDrv_Hal_wdog.h"]
     end
 
@@ -68,7 +68,7 @@ flowchart TB
     %% =========================================================================
     subgraph Z_SLATE ["TIER 5 (SLATE) — Host-PC SIL Simulator, Unit Tests & Build · OPTIONAL DEV / CI ONLY"]
         direction LR
-        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal, MotorPlant_Sim)<br/>• CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (14 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
+        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal, MotorPlant_Sim)<br/>• CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (15 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
         S_TOOLS["<b>Studio, Exporter &amp; ArchRender Tools</b><br/>• BldcMtrDrv_Studio.cmd · Tools/SimServer/<br/>• Tools/Export/ (minimal target &amp; SBC exporter)<br/>• Tools/ArchRender/ (offline curve-routed Mermaid)<br/>• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)"]
     end
 
@@ -77,8 +77,8 @@ flowchart TB
     %% =========================================================================
     subgraph PLAYBOOK ["4-STEP PORTING PLAYBOOK — Integrating BldcMtrDrv into a New Project (New MCU + New SBC)"]
         direction LR
-        P1["<b>1. Copy GREEN As-Is</b><br/>CplxDrv/BldcMtrDrv/{Core,<br/>Hal} + Os/ + Bsp_Board.h<br/>or run Tools/Export/"]
-        P2["<b>2. Copy &amp; Tune AMBER</b><br/>CplxDrv/.../Cfg/*.h for<br/>motor/VBUS; adapt<br/>BldcMtrDrv.c for RTE / main()"]
+        P1["<b>1. Copy GREEN As-Is</b><br/>App/SpeedController + Os/ +<br/>CplxDrv/.../{Core,Hal}<br/>+ Bsp_Board.h (0 edits)"]
+        P2["<b>2. Copy &amp; Tune AMBER</b><br/>Cfg/*.h + SpeedController_Cfg.h;<br/>keep Rte/ or swap with<br/>AUTOSAR RTE generator"]
         P3["<b>3. Swap BLUE for SBC</b><br/>Create CplxDrv/BldcMtrDrv/<br/>GateDrv/&lt;sbc&gt;/ (or Sbc/)<br/>implementing GateDrv_Ops_t"]
         P4["<b>4. Write RED for MCU/PCB</b><br/>Create Bsw/&lt;mcu&gt;/*BldcMtrDrv_Hal.c<br/>+ CplxDrv/BldcMtrDrv/Bsp/<br/>&amp; add to build system"]
         P1 --> P2 --> P3 --> P4
@@ -89,7 +89,7 @@ flowchart TB
     %% =========================================================================
     LEGEND ~~~ Z_AMBER
 
-    A_APP -->|"calls Mtr / Telemetry"| G_CORE1
+    A_APP -->|"RTE SR/CS + CDD"| G_CORE1
     A_CFG -.->|"compile-time params"| G_CORE1
     A_CFG -.->|"compile-time params"| G_CORE2
     G_CORE1 --> G_IF

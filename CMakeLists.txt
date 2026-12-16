@@ -46,6 +46,25 @@ target_include_directories(bldcmtrdrv_core PUBLIC
 target_compile_options(bldcmtrdrv_core PRIVATE ${STRICT_C_FLAGS})
 
 # ----------------------------------------------------------------------------
+# 1b. AUTOSAR Application Layer (App/) — 100% isolated from CplxDrv/ and Bsw/
+#     Includes ONLY App/ and Rte/ (compile-time boundary enforcement).
+# ----------------------------------------------------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/App/SpeedController.c" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Rte/Rte.c")
+    add_library(bldcmtrdrv_app STATIC
+        App/SpeedController.c
+    )
+    target_include_directories(bldcmtrdrv_app PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/App
+        ${CMAKE_CURRENT_SOURCE_DIR}/Rte
+    )
+    target_compile_options(bldcmtrdrv_app PRIVATE ${STRICT_C_FLAGS})
+
+    set(BLDCMTRDRV_HAS_APP_RTE TRUE)
+else()
+    set(BLDCMTRDRV_HAS_APP_RTE FALSE)
+endif()
+
+# ----------------------------------------------------------------------------
 # 2. Pluggable Gate-Driver / SBC libraries (auto-detected for minimal exports)
 #    Supports CplxDrv/BldcMtrDrv/GateDrv/tle9563 (repo) and
 #    CplxDrv/BldcMtrDrv/Sbc/tle9563 (exported TLE9563 package)
@@ -109,12 +128,17 @@ if(BLDCMTRDRV_PORT STREQUAL "host_sim")
         CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c
         CplxDrv/BldcMtrDrv/BldcMtrDrv.c
         Os/Os.c
+        $<$<BOOL:${BLDCMTRDRV_HAS_APP_RTE}>:Rte/Rte.c>
     )
     target_include_directories(bldcmtrdrv_port PUBLIC
         ${CPLXDRV_DIR}/Bsp
         ${CMAKE_CURRENT_SOURCE_DIR}/Os
         ${CMAKE_CURRENT_SOURCE_DIR}/Bsw/host_sim
     )
+    if(BLDCMTRDRV_HAS_APP_RTE)
+        target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_AUTOSAR_RTE=1)
+        target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_app)
+    endif()
     if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
         target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_USE_DISCRETE_GATEDRV)
     endif()
@@ -168,7 +192,12 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
         CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/Bsp_Ra4m1Tle9563.c
         CplxDrv/BldcMtrDrv/BldcMtrDrv.c
         Os/Os.c
+        $<$<BOOL:${BLDCMTRDRV_HAS_APP_RTE}>:Rte/Rte.c>
     )
+    if(BLDCMTRDRV_HAS_APP_RTE)
+        target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_AUTOSAR_RTE=1)
+        target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_app)
+    endif()
     target_compile_definitions(bldcmtrdrv_port PUBLIC
         _RA_CORE=CM4
         _RENESAS_RA_
@@ -273,7 +302,12 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
         CplxDrv/BldcMtrDrv/Bsp/rh850_f1k/Bsp_Rh850Tle9563.c
         CplxDrv/BldcMtrDrv/BldcMtrDrv.c
         Os/Os.c
+        $<$<BOOL:${BLDCMTRDRV_HAS_APP_RTE}>:Rte/Rte.c>
     )
+    if(BLDCMTRDRV_HAS_APP_RTE)
+        target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_AUTOSAR_RTE=1)
+        target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_app)
+    endif()
     target_include_directories(bldcmtrdrv_port PUBLIC
         ${CPLXDRV_DIR}/Bsp
         ${CMAKE_CURRENT_SOURCE_DIR}/Os

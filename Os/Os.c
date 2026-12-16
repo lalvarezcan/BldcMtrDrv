@@ -9,12 +9,17 @@
 #include "Os_Port.h"
 #include "BldcMtrDrv_Hal_irq.h"
 #include "BldcMtrDrv_Hal_tmr.h"
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+#include "Rte.h"
+#endif
 #include <stddef.h>
 
-/* Complex Driver runnables defined in CplxDrv/BldcMtrDrv/BldcMtrDrv.c */
+#ifndef BLDCMTRDRV_AUTOSAR_RTE
+/* Direct Complex Driver runnables when built without AUTOSAR RTE */
 extern void R_BldcMtrDrv_FastStep(void);
 extern void R_BldcMtrDrv_Cyclic_1ms(void);
 extern void R_BldcMtrDrv_Cyclic_10ms(void);
+#endif
 
 #define OS_PERIOD_1MS   (1U)
 #define OS_PERIOD_2MS   (2U)
@@ -34,7 +39,11 @@ static volatile uint8_t  g_os_pending[OS_TASK_COUNT]        = {0U, 0U, 0U, 0U};
 static volatile uint32_t g_os_overrun_cnt[OS_TASK_COUNT]    = {0U, 0U, 0U, 0U};
 static uint32_t          g_os_run_cnt[OS_TASK_COUNT]        = {0U, 0U, 0U, 0U};
 static Os_Hook_t         g_os_task_hooks[OS_TASK_COUNT]     = {NULL, NULL, NULL, NULL};
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+static Os_Hook_t         g_os_fast_hook                     = Rte_FastStep;
+#else
 static Os_Hook_t         g_os_fast_hook                     = R_BldcMtrDrv_FastStep;
+#endif
 static uint32_t          g_os_fast_period_us                = 50U;
 
 /* --------------------------------------------------------------------------
@@ -43,8 +52,12 @@ static uint32_t          g_os_fast_period_us                = 50U;
 
 static void Os_Task_1ms(void)
 {
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    Rte_Task_1ms();
+#else
     /* BLDC motor state machine (Standstill -> IPD -> Align -> Open-Loop -> Running -> Stall/Fault) */
     R_BldcMtrDrv_Cyclic_1ms();
+#endif
 
     if (g_os_task_hooks[OS_TASK_1MS] != NULL)
     {
@@ -54,6 +67,10 @@ static void Os_Task_1ms(void)
 
 static void Os_Task_2ms(void)
 {
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    Rte_Task_2ms();
+#endif
+
     if (g_os_task_hooks[OS_TASK_2MS] != NULL)
     {
         g_os_task_hooks[OS_TASK_2MS]();
@@ -62,6 +79,10 @@ static void Os_Task_2ms(void)
 
 static void Os_Task_5ms(void)
 {
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    Rte_Task_5ms();
+#endif
+
     if (g_os_task_hooks[OS_TASK_5MS] != NULL)
     {
         g_os_task_hooks[OS_TASK_5MS]();
@@ -70,8 +91,12 @@ static void Os_Task_5ms(void)
 
 static void Os_Task_10ms(void)
 {
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    Rte_Task_10ms();
+#else
     /* TLE9563 / GateDrv driver cyclic task & external SBC watchdog service */
     R_BldcMtrDrv_Cyclic_10ms();
+#endif
 
     if (g_os_task_hooks[OS_TASK_10MS] != NULL)
     {
@@ -96,7 +121,11 @@ void Os_Init(void)
         g_os_run_cnt[i]     = 0U;
         g_os_task_hooks[i]  = NULL;
     }
+#ifdef BLDCMTRDRV_AUTOSAR_RTE
+    g_os_fast_hook      = Rte_FastStep;
+#else
     g_os_fast_hook      = R_BldcMtrDrv_FastStep;
+#endif
     g_os_fast_period_us = 50U;
     BldcMtrDrv_Hal_Irq_ExitCritical(s);
 }

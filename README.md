@@ -6,6 +6,9 @@
 
 ## Key Features
 
+- **AUTOSAR Application Speed Controller (`App/SpeedController.c`) & RTE (`Rte/`)**:
+  - Pure ISO C99 fixed-point Q15 mechanical speed PI controller (`0..8000 RPM` → `0..1000` duty, `0.1%` resolution) with Q30 sub-LSB integrator accumulator, conditional-integration anti-windup, and bumpless startup (`5 ms` periodic runnable).
+  - Compile-time isolated from `CplxDrv/` and `Bsw/` (`App/` includes ONLY `App/` and `Rte/`); communicates exclusively through AUTOSAR Sender-Receiver / Client-Server ports (`Rte_SpeedController.h`, `Rte_BldcMtrDrv.h`).
 - **100% Portable Complex Driver (`CplxDrv/BldcMtrDrv/`)**: Self-contained ISO C99 package (`BldcMtrDrv.c`, `Core/`, `Hal/`, `Cfg/`) with flat `#include`s, zero MCU registers, zero vendor SDK headers, and zero floating-point math in real-time control paths (`-Wall -Wextra -Werror -Wpedantic`).
 - **Portable Periodic OS Scheduler (`Os/Os.h`, `Os/Os.c`)**:
   - Cooperative `1 ms`, `2 ms`, `5 ms`, and `10 ms` periodic tasks backed by each MCU's dedicated 1 ms OS timer via `Os_Port_StartTick1ms()` (**RA4M1 SysTick**, **RH850/F1K OSTM2**, **Host Sim virtual 1 ms tick**).
@@ -51,6 +54,14 @@ See [`Docs/Arch/architecture_changelog.md`](Docs/Arch/architecture_changelog.md)
 
 ```text
 BldcMtrDrv/
+├── App/                           # AUTOSAR Application Layer (isolated: includes ONLY App/ & Rte/)
+│   ├── SpeedController.c/.h       # Q15 mechanical speed PI controller (0..8000 RPM -> 0..1000 duty, anti-windup)
+│   └── SpeedController_Cfg.h      # Max RPM, Q15 PI gains (Kp, Ki*Ts), startup duty bounds
+├── Rte/                           # AUTOSAR Runtime Environment (SR/CS ports, Exclusive Areas, task dispatch)
+│   ├── Rte_Type.h                 # Standard AUTOSAR types & SR data structures
+│   ├── Rte.h / Rte.c              # Rte_Start/Stop, Rte_Task_1/2/5/10ms, live-watch g_rte_target_rpm
+│   ├── Rte_SpeedController.h      # SW-C contract for App/SpeedController.c
+│   └── Rte_BldcMtrDrv.h           # CDD contract for CplxDrv/BldcMtrDrv/BldcMtrDrv.c
 ├── CplxDrv/BldcMtrDrv/            # Self-contained Complex Driver package
 │   ├── BldcMtrDrv.c               # Driver Interaction Layer (Below RTE): Init / FastStep / Cyclic_1ms / Cyclic_10ms
 │   ├── Cfg/                       # Hardware-agnostic Motor_Cfg.h, Start_Cfg.h, Telemetry_Cfg.h
@@ -73,7 +84,7 @@ BldcMtrDrv/
 │   ├── ra4m1_fsp/                 # Standalone bare-metal RA4M1 BSW (FSP, SysTick 1 ms, ra_gen, linker, Ra4m1_Main.c)
 │   └── rh850_f1k/                 # Renesas RH850/F1K BSW (TAUD0, ADCA0, OSTM0/1/2, CSIH0, RLIN30)
 ├── Tests/
-│   └── test_bldcmtrdrv.c          # 14 unit, OS scheduler & closed-loop SIL test suites
+│   └── test_bldcmtrdrv.c          # 15 unit, OS scheduler, AUTOSAR Q15 PI & closed-loop SIL test suites
 ├── Tools/
 │   ├── ArchRender/                # Offline Mermaid renderer + pure-Python obstacle-avoiding curve router
 │   ├── Build/                     # Cross-compile toolchain & scripts (build_ra4m1.ps1, flash_e2lite.ps1)
@@ -122,7 +133,7 @@ BldcMtrDrv/
 cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=gcc -DBLDCMTRDRV_PORT=host_sim
 cmake --build build
 
-# Run all 14 unit, OS scheduler & closed-loop SIL test suites
+# Run all 15 unit, OS scheduler, AUTOSAR Q15 PI & closed-loop SIL test suites
 .\build\bldcmtrdrv_tests.exe
 # or via CTest:
 ctest --test-dir build --output-on-failure
@@ -182,7 +193,7 @@ cmake -S . -B build_ra4m1 -G Ninja `
 cmake --build build_ra4m1
 ```
 
-**Typical Footprint (`Release`):** ~30.1 KB Flash (`11.5%` of 256 KB), ~1.25 KB static `.data/.bss` in 32 KB SRAM (TLE9563); ~25.7 KB Flash (`9.8%`), ~0.9 KB SRAM (Discrete GateDrv).
+**Typical Footprint (`Release` / `Debug`):** ~33.5 KB Flash (`12.8%` of 256 KB), ~1.3 KB static `.data/.bss` in 32 KB SRAM (TLE9563 + App/SpeedController + Rte).
 
 ### Hardware Signal Summary (UNO R4 Minima ↔ Infineon BLDC Shield TLE9563-3QX)
 
