@@ -1,0 +1,21 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:1304
+    %% Function: BldcMtrDrv_Hal_Tmr_GetUs
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Tmr_GetUs(void)</b><br/>Return a monotonic microsecond timestamp accumulated in 64-bit ticks...."])
+    A2["static uint32_t s_prev_cnt = 0U<br/>static uint64_t s_acc_ticks = 0ULL<br/>Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>uint32_t now_cnt = R_GPT0-&gt;GTCNT"]
+    A3["s_acc_ticks += (uint64_t)(uint32_t)(now_cnt - s_prev_cnt)<br/>s_prev_cnt = now_cnt<br/>ticks = s_acc_ticks<br/>BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    R4(["Return (uint32_t)(ticks / (uint64_t)(BSP_TMR_TICK_FREQ_H..."])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> R4
+
+    class S1 startNode
+    class A2,A3 actNode
+    class R4 retNode

@@ -1,0 +1,45 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:400
+    %% Function: test_stall_and_duty_lt_20_recovery
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_stall_and_duty_lt_20_recovery(void)</b><br/>Unit test 6: verify that missing BEMF zero-crossings in State 4 (RUNN..."])
+    A2["uint16_t ipd_raws[6] = { RAW_I_5A_UNI, RAW_I_1A_UNI, RAW_I_...<br/>Hal_Gpio_Edge_t edge = HAL_GPIO_EDGE_RISING<br/>HostSim_Reset()<br/>ASSERT_TRUE(Bsp_Init(&amp;gatedrv, &amp;cal) == HAL_OK)"]
+    A3["ASSERT_TRUE(Mtr_Init(&amp;mtr, &amp;gatedrv, &amp;cal) == HAL_OK)<br/>HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V)<br/>Mtr_SetCommand(&amp;mtr, 500U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)"]
+    A4["DriveIpdSequence(&amp;mtr, ipd_raws)"]
+    L5{"Loop: i = 0U; i &lt; 10U &amp;&amp; Mtr_GetState(&amp;mtr) != MTR_ST...?"}
+    A6["HostSim_AdvanceTimeUs(2000U)<br/>HostSim_TriggerBemfZcEdge(edge)<br/>edge = (edge == HAL_GPIO_EDGE_RISING) ? HAL_GPIO_EDGE_FALLI...<br/>Mtr_Step(&amp;mtr)"]
+    A7["ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_RUNNING)"]
+    L8{"Loop: i = 0U; i &lt; (MOTOR_CFG_STALL_MISS_COUNT + 2U); i++?"}
+    A9["HostSim_AdvanceTimeUs(5000U)<br/>Mtr_Step(&amp;mtr)"]
+    D10{"Mtr_GetState(&amp;mtr) == MTR_STATE_STALL?"}
+    A11["ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_STALL)<br/>ASSERT_TRUE((Mtr_GetFaultFlags(&amp;mtr) &amp; MTR_FAULT_STALL) != 0U)<br/>Mtr_SetCommand(&amp;mtr, 20U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)"]
+    A12["ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_STALL)<br/>Mtr_SetCommand(&amp;mtr, 19U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_STANDSTILL)"]
+    A13["ASSERT_TRUE((Mtr_GetFaultFlags(&amp;mtr) &amp; MTR_FAULT_STALL) == 0U)"]
+    E14(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> L5
+    L5 -->|"Yes"| A6
+    A6 --> L5
+    L5 -->|"No"| A7
+    A7 --> L8
+    L8 -->|"Yes"| A9
+    A9 --> D10
+    D10 -->|"No"| L8
+    L8 -->|"No"| A11
+    D10 -->|"Yes"| A11
+    A11 --> A12
+    A12 --> A13
+    A13 --> E14
+
+    class S1 startNode
+    class E14 endNode
+    class L5,L8,D10 decNode
+    class A2,A3,A4,A6,A7,A9,A11,A12,A13 actNode

@@ -1,0 +1,87 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:436
+    %% Function: HostSim_StepPlantClosedLoop
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_StepPlantClosedLoop(MotorPlant_t *p_plant, const Sense_Cal_t *p_cal, uint...)</b><br/>Closed-loop SIL simulation driver: integrates the physical motor and..."])
+    A2["uint32_t elapsed = 0U"]
+    D3{"(p_plant == NULL) || (p_cal == NULL) || (step_us ==...?"}
+    R4(["Return"])
+    L5{"While: elapsed &lt; total_us?"}
+    A6["uint32_t dt_us = ((total_us - elapsed) &lt; step_us) ? (total_...<br/>dt_s = (double)dt_us * 1.0e-6<br/>MotorPlant_Step(p_plant, g_sim.hb_mode, g_sim.pwm_duty, g_s...<br/>HostSim_AdvanceTimeUs(dt_us)"]
+    D7{"(p_plant-&gt;inv.shoot_through_fault != 0U) || (p_plan...?"}
+    A8["HostSim_SetPinInput(HAL_PIN_GATEDRV_FAULT, 0U)<br/>HostSim_TriggerFaultIrq(HAL_PIN_GATEDRV_FAULT)"]
+    D9{"p_plant-&gt;bemf_valid != 0U?"}
+    D10{"g_sim.bemf_mode == HAL_BEMF_MODE_SW_XOR_3PIN?"}
+    L11{"Loop: ph = 0U; ph &lt; 3U; ph++?"}
+    A12["comp[ph] = p_plant-&gt;comp_out[ph]"]
+    D13{"g_sim.plant_comp_terminal != 0U?"}
+    D14{"(g_sim.hb_mode[ph] == HAL_HB_PWM) &amp;&amp; (g_sim.pwm_dut...?"}
+    A15["comp[ph] = 1U"]
+    D16{"(g_sim.hb_mode[ph] == HAL_HB_LOW) || (g_sim.hb_mode...?"}
+    A17["comp[ph] = 0U"]
+    D18{"g_sim.hb_mode[ph] == HAL_HB_HIGH?"}
+    A19["comp[ph] = 1U"]
+    D20{"g_sim.plant_comp_inverted != 0U?"}
+    A21["comp[ph] ^= 1U"]
+    A22["HostSim_SetBemfComparators(comp[0], comp[1], comp[2])"]
+    D23{"p_plant-&gt;comp_xor != g_sim.plant_prev_xor?"}
+    A24["g_sim.plant_prev_xor = p_plant-&gt;comp_xor<br/>HostSim_TriggerBemfZcEdge((p_plant-&gt;comp_xor != 0U) ? HAL_G..."]
+    A25["g_sim.plant_pwm_accum_ticks += (dt_us * HOSTSIM_TICKS_PER_US)"]
+    L26{"While: g_sim.plant_pwm_accum_ticks &gt;= HOSTSIM_PWM_PERI...?"}
+    A27["g_sim.plant_pwm_accum_ticks -= HOSTSIM_PWM_PERIOD_TICKS<br/>HostSim_TriggerPwm16kHzIsr()<br/>raw_i = MotorPlant_GetAdcRawCurrent(p_plant, p_cal)<br/>raw_v = MotorPlant_GetAdcRawVbus(p_plant, p_cal)"]
+    A28["HostSim_TriggerAdcEoc(raw_i, raw_v)"]
+    A29["elapsed += dt_us"]
+    E30(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| L5
+    L5 -->|"Yes"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| D10
+    D10 -->|"Yes"| L11
+    L11 -->|"Yes"| A12
+    A12 --> D13
+    D13 -->|"Yes"| D14
+    D14 -->|"Yes"| A15
+    D14 -->|"No"| D16
+    D16 -->|"Yes"| A17
+    D16 -->|"No"| D18
+    D18 -->|"Yes"| A19
+    A15 --> D20
+    A17 --> D20
+    A19 --> D20
+    D18 -->|"No"| D20
+    D13 -->|"No"| D20
+    D20 -->|"Yes"| A21
+    A21 --> L11
+    D20 -->|"No"| L11
+    L11 -->|"No"| A22
+    D10 -->|"No"| D23
+    D23 -->|"Yes"| A24
+    A22 --> A25
+    A24 --> A25
+    D23 -->|"No"| A25
+    D9 -->|"No"| A25
+    A25 --> L26
+    L26 -->|"Yes"| A27
+    A27 --> A28
+    A28 --> L26
+    L26 -->|"No"| A29
+    A29 --> L5
+    L5 -->|"No"| E30
+
+    class S1 startNode
+    class E30 endNode
+    class D3,L5,D7,D9,D10,L11,D13,D14,D16,D18,D20,D23,L26 decNode
+    class A2,A6,A8,A12,A15,A17,A19,A21,A22,A24,A25,A27,A28,A29 actNode
+    class R4 retNode

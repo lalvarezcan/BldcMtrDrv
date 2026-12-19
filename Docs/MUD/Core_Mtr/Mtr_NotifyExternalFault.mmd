@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Mtr/Mtr.c:716
+    %% Function: Mtr_NotifyExternalFault
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Mtr_NotifyExternalFault(Mtr_t *p_ctx)</b><br/>ISR-safe handler for an external gate-driver hardware fault (INTN). I..."])
+    A2["BldcMtrDrv_Hal_Tmr_StopCommCountdown()<br/>BldcMtrDrv_Hal_Pwm_AllOff()"]
+    D3{"p_ctx != NULL?"}
+    A4["p_ctx-&gt;ctn.closed_loop_en = 0U<br/>p_ctx-&gt;ctn.startup_sync_en = 0U<br/>p_ctx-&gt;ctn.ilim_mA = 0<br/>p_ctx-&gt;isr_fault_pending = (uint16_t)(p_ctx-&gt;isr_fault_pend..."]
+    E5(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> E5
+    D3 -->|"No"| E5
+
+    class S1 startNode
+    class E5 endNode
+    class D3 decNode
+    class A2,A4 actNode

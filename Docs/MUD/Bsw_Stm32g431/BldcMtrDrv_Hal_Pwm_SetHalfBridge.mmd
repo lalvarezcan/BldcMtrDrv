@@ -1,0 +1,38 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:641
+    %% Function: BldcMtrDrv_Hal_Pwm_SetHalfBridge
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase, Hal_HalfBridgeMode_t hb_mode, u...)</b><br/>Command a single half-bridge phase to FLOAT, LOW, HIGH, or PWM mode. *"])
+    D2{"phase &gt;= HAL_PWM_PHASE_COUNT?"}
+    R3(["Return"])
+    A4["ch = Stm32_PhaseToLlChannel(phase)"]
+    SW5{"Switch: hb_mode"}
+    A6["BldcMtrDrv_Hal_Pwm_Disable(phase)"]
+    A7["LL_TIM_OC_SetMode(TIM1, ch, LL_TIM_OCMODE_PWM1)<br/>BldcMtrDrv_Hal_Pwm_SetDuty(phase, 0U)<br/>BldcMtrDrv_Hal_Pwm_Enable(phase)"]
+    A8["LL_TIM_OC_SetMode(TIM1, ch, LL_TIM_OCMODE_FORCED_ACTIVE)<br/>BldcMtrDrv_Hal_Pwm_Enable(phase)"]
+    A9["LL_TIM_OC_SetMode(TIM1, ch, LL_TIM_OCMODE_PWM1)<br/>BldcMtrDrv_Hal_Pwm_SetDuty(phase, duty_permille)<br/>BldcMtrDrv_Hal_Pwm_Enable(phase)"]
+    E10(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> SW5
+    SW5 -->|"HAL_HB_FLOAT"| A6
+    SW5 -->|"HAL_HB_LOW"| A7
+    SW5 -->|"HAL_HB_HIGH"| A8
+    SW5 -->|"HAL_HB_PWM / default"| A9
+    A6 --> E10
+    A7 --> E10
+    A8 --> E10
+    A9 --> E10
+
+    class S1 startNode
+    class E10 endNode
+    class D2,SW5 decNode
+    class A4,A6,A7,A8,A9 actNode
+    class R3 retNode

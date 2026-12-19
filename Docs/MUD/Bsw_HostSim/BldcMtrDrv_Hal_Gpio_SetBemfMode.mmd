@@ -1,0 +1,19 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:888
+    %% Function: BldcMtrDrv_Hal_Gpio_SetBemfMode
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Gpio_SetBemfMode(Hal_BemfMode_t mode)</b><br/>Configure the BEMF comparator input topology (1-pin HW_XOR or 3-pin S..."])
+    A2["g_sim.bemf_mode = mode<br/>g_sim.sw_xor_prev = Sim_ReadBemfXorLevel()<br/>g_sim.sw_sample_prev = Sim_ReadBemfSampleToken()<br/>g_sim.sw_sample_rollback = g_sim.sw_sample_prev"]
+    E3(["End"])
+
+    S1 --> A2
+    A2 --> E3
+
+    class S1 startNode
+    class E3 endNode
+    class A2 actNode

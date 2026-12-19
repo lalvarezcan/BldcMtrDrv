@@ -1,0 +1,36 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:800
+    %% Function: TLE956x_ReadRegSync
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_ReadRegSync(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t *p_val_o...)</b><br/>Queue and synchronously flush a single 16-bit register readback."])
+    D2{"(p_drv == NULL) || (p_val_out == NULL)?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["st = TLE956x_QueueReadReg(p_drv, addr)"]
+    D5{"st != HAL_OK?"}
+    R6(["Return st"])
+    A7["st = TLE956x_FlushSync(p_drv, max_polls)"]
+    D8{"st != HAL_OK?"}
+    R9(["Return st"])
+    A10["*p_val_out = (uint16_t)(((uint16_t)p_drv-&gt;rx_buf[2] &lt;&lt; 8U)..."]
+    R11(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| A7
+    A7 --> D8
+    D8 -->|"Yes"| R9
+    D8 -->|"No"| A10
+    A10 --> R11
+
+    class S1 startNode
+    class D2,D5,D8 decNode
+    class A4,A7,A10 actNode
+    class R3,R6,R9,R11 retNode

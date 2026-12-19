@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:86
+    %% Function: Stm32_GetPort
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Stm32_GetPort(uint8_t port_idx)</b><br/>Resolve a BSP GPIO port index to its CMSIS"])
+    SW2{"Switch: port_idx"}
+    R3(["Return GPIOA"])
+    R4(["Return GPIOB"])
+    R5(["Return GPIOC"])
+    R6(["Return GPIOA"])
+
+    S1 --> SW2
+    SW2 -->|"BSP_PORT_A"| R3
+    SW2 -->|"BSP_PORT_B"| R4
+    SW2 -->|"BSP_PORT_C"| R5
+    SW2 -->|"default"| R6
+
+    class S1 startNode
+    class SW2 decNode
+    class R3,R4,R5,R6 retNode

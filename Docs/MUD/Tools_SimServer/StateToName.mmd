@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:253
+    %% Function: StateToName
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>StateToName(Mtr_State_t st)</b><br/>Convert a motor controller state enum value into a human-readable ASC..."])
+    SW2{"Switch: st"}
+    R3(["Return 'STANDSTILL'"])
+    R4(["Return 'IPD_SENSE'"])
+    R5(["Return 'ALIGN'"])
+    R6(["Return 'OPEN_LOOP'"])
+    R7(["Return 'RUNNING'"])
+    R8(["Return 'STALL'"])
+    R9(["Return 'FAULT'"])
+    R10(["Return 'UNKNOWN'"])
+
+    S1 --> SW2
+    SW2 -->|"MTR_STATE_STANDSTILL"| R3
+    SW2 -->|"MTR_STATE_INDUCTANCE_SENSE"| R4
+    SW2 -->|"MTR_STATE_ALIGN"| R5
+    SW2 -->|"MTR_STATE_OPEN_LOOP"| R6
+    SW2 -->|"MTR_STATE_RUNNING"| R7
+    SW2 -->|"MTR_STATE_STALL"| R8
+    SW2 -->|"MTR_STATE_FAULT"| R9
+    SW2 -->|"default"| R10
+
+    class S1 startNode
+    class SW2 decNode
+    class R3,R4,R5,R6,R7,R8,R9,R10 retNode

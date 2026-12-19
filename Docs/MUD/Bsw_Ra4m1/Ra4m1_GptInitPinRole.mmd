@@ -1,0 +1,29 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:310
+    %% Function: Ra4m1_GptInitPinRole
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ra4m1_GptInitPinRole(const Ra4m1_PwmPin_t *p_pin, uint32_t gtio)</b><br/>Program static GTIOR pin action and output-enable bits for a GPT pin...."])
+    A2["uint32_t gtior = p_pin-&gt;p_reg-&gt;GTIOR"]
+    D3{"p_pin-&gt;is_pin_b != 0U?"}
+    A4["gtior &amp;= GPT_GTIOR_A_MASK<br/>gtior |= ((gtio &amp; 0x1FUL) &lt;&lt; 16U) | GPT_GTIOR_OBE_BIT"]
+    A5["gtior &amp;= GPT_GTIOR_B_MASK<br/>gtior |= (gtio &amp; 0x1FUL) | GPT_GTIOR_OAE_BIT"]
+    A6["p_pin-&gt;p_reg-&gt;GTIOR = gtior"]
+    E7(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    D3 -->|"No"| A5
+    A4 --> A6
+    A5 --> A6
+    A6 --> E7
+
+    class S1 startNode
+    class E7 endNode
+    class D3 decNode
+    class A2,A4,A5,A6 actNode

@@ -1,0 +1,21 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Telemetry/Telemetry.c:185
+    %% Function: Telemetry_SendAll
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Telemetry_SendAll(const Telemetry_t *p_ctx, uint16_t speed_rpm, int32_t...)</b><br/>Non-blocking burst enqueue of all 7 binary telemetry frames."])
+    A2["Telemetry_SendSpeed(p_ctx, speed_rpm)<br/>Telemetry_SendCurrent(p_ctx, current_mA)<br/>Telemetry_SendVbus(p_ctx, vbus_mV)<br/>Telemetry_SendState(p_ctx, state)"]
+    A3["Telemetry_SendDuty(p_ctx, duty_permille)<br/>Telemetry_SendFault(p_ctx, fault_flags)<br/>Telemetry_SendSector(p_ctx, sector)"]
+    E4(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> E4
+
+    class S1 startNode
+    class E4 endNode
+    class A2,A3 actNode

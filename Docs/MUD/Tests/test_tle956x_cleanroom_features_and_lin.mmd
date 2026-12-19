@@ -1,0 +1,81 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:1493
+    %% Function: test_tle956x_cleanroom_features_and_lin
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_tle956x_cleanroom_features_and_lin(void)</b><br/>Unit test 16: verify clean-room TLE956x driver features including FAM..."])
+    A2["uint8_t swk_data[8] = { 0x11U, 0x22U, 0x33U, 0x44U, 0x55U,...<br/>ASSERT_TRUE(TLE956x_DecodeVariant(0x0402U) == TLE956X_VARIA...<br/>ASSERT_TRUE(TLE956x_DecodeVariant(0x0412U) == TLE956X_VARIA...<br/>ASSERT_TRUE(TLE956x_DecodeVariant(0x0403U) == TLE956X_VARIA..."]
+    A3["ASSERT_TRUE(TLE956x_DecodeVariant(0x0413U) == TLE956X_VARIA...<br/>ASSERT_TRUE(TLE956x_DecodeVariant(0x0000U) == TLE956X_VARIA..."]
+    L4{"Loop: i = 0U; i &lt; 8U; i++?"}
+    A5["uint16_t w = TLE956x_ApplyWdParity((uint16_t)(0x0010U | i))<br/>uint16_t bits = 0U<br/>uint16_t t = w"]
+    L6{"While: t != 0U?"}
+    A7["bits ^= (uint16_t)(t &amp; 1U)<br/>t &gt;&gt;= 1U"]
+    A8["ASSERT_TRUE(bits == 0U)"]
+    A9["HostSim_Reset()<br/>HostSim_SetSpiAsyncDefer(1U)<br/>ASSERT_TRUE(TLE956x_InitContext(&amp;drv, HAL_SPI_DEV_GATEDRV,...<br/>ASSERT_TRUE(TLE956x_QueueWriteReg(&amp;drv, TLE956X_REG_SYS_STA..."]
+    A10["ASSERT_TRUE(TLE956x_QueueWriteReg(&amp;drv, TLE956X_REG_HS_CTRL...<br/>ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_OK)<br/>ASSERT_TRUE(drv.spi_state == (uint8_t)TLE956X_SPI_IN_FLIGHT)<br/>ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_ERR_BUSY)"]
+    A11["ASSERT_TRUE(TLE956x_ServeWatchdog(&amp;drv) == HAL_OK)<br/>HostSim_CompleteSpiAsync()<br/>ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_OK)<br/>HostSim_CompleteSpiAsync()"]
+    A12["HostSim_GetLastSpiTx(last_tx)<br/>ASSERT_TRUE((last_tx[0] &amp; 0x7FU) == TLE956X_REG_WD_CTRL)<br/>ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_OK)<br/>HostSim_CompleteSpiAsync()"]
+    A13["HostSim_GetLastSpiTx(last_tx)<br/>ASSERT_TRUE((last_tx[0] &amp; 0x7FU) == TLE956X_REG_HS_CTRL)<br/>HostSim_SetSpiAsyncDefer(0U)<br/>ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 64U) == HAL_OK)"]
+    L14{"Loop: i = 0U; i &lt; TLE956X_CMD_QUEUE_SIZE; i++?"}
+    A15["ASSERT_TRUE(TLE956x_QueueWriteReg(&amp;drv, TLE956X_REG_SYS_STA..."]
+    A16["ASSERT_TRUE(TLE956x_QueueWriteReg(&amp;drv, TLE956X_REG_SYS_STA...<br/>ASSERT_TRUE(drv.queue_overflow_cnt == 1U)<br/>ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 128U) == HAL_OK)<br/>HostSim_Reset()"]
+    A17["HostSim_SetSpiDeviceId(0x0403U)<br/>ASSERT_TRUE(TLE956x_InitContext(&amp;drv, HAL_SPI_DEV_GATEDRV,...<br/>ASSERT_TRUE(TLE956x_QueueReadReg(&amp;drv, TLE956X_REG_FAM_PROD...<br/>ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 32U) == HAL_OK)"]
+    A18["ASSERT_TRUE(drv.variant == TLE956X_VARIANT_TLE9564_5V)<br/>ASSERT_TRUE(TLE956x_IsLinVariant(drv.variant) == 1U)<br/>ASSERT_TRUE(TLE956x_LinConfig(&amp;drv, TLE956X_LIN_NORMAL, TLE...<br/>ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 32U) == HAL_OK)"]
+    A19["ASSERT_TRUE(HostSim_GetSpiRegValue(TLE956X_REG_BUS_CTRL) ==...<br/>ASSERT_TRUE(TLE956x_CanSetMode(&amp;drv, TLE956X_CAN_NORMAL) ==...<br/>ASSERT_TRUE(TLE956x_SwkSetValid(&amp;drv, 1U) == HAL_ERR_PARAM)<br/>ASSERT_TRUE(TLE956x_ConfigWakePin(&amp;drv, 1U, TLE956X_WK_EN,..."]
+    A20["ASSERT_TRUE(TLE956x_ConfigWakePin(&amp;drv, 0U, TLE956X_WK_EN,...<br/>HostSim_SetSpiRegValue(TLE956X_REG_BUS_STAT, (uint16_t)(2U...<br/>HostSim_SetSpiRegValue(TLE956X_REG_WK_STAT, TLE956X_WKSTAT_...<br/>ASSERT_TRUE(TLE956x_QueueReadReg(&amp;drv, TLE956X_REG_BUS_STAT..."]
+    A21["ASSERT_TRUE(TLE956x_QueueReadReg(&amp;drv, TLE956X_REG_WK_STAT)...<br/>ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 32U) == HAL_OK)<br/>ASSERT_TRUE(TLE956x_LinGetFailStatus(&amp;drv) == TLE956X_LIN_F...<br/>ASSERT_TRUE(TLE956x_LinWasWakeSource(&amp;drv) == 1U)"]
+    A22["HostSim_Reset()<br/>HostSim_SetSpiDeviceId(0x0402U)<br/>ASSERT_TRUE(TLE956x_InitContext(&amp;drv, HAL_SPI_DEV_GATEDRV,...<br/>ASSERT_TRUE(TLE956x_QueueReadReg(&amp;drv, TLE956X_REG_FAM_PROD..."]
+    A23["ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 32U) == HAL_OK)<br/>ASSERT_TRUE(drv.variant == TLE956X_VARIANT_TLE9563_5V)<br/>ASSERT_TRUE(TLE956x_LinConfig(&amp;drv, TLE956X_LIN_NORMAL, TLE...<br/>ASSERT_TRUE(TLE956x_CanSetMode(&amp;drv, TLE956X_CAN_NORMAL_SWK..."]
+    A24["ASSERT_TRUE(TLE956x_SwkConfigId(&amp;drv, 0x123U, 0x7FFU, 0U, 0...<br/>ASSERT_TRUE(TLE956x_SwkConfigData(&amp;drv, 8U, swk_data) == HA...<br/>ASSERT_TRUE(TLE956x_SwkConfigCanFd(&amp;drv, 1U, 2U, 1U) == HAL...<br/>ASSERT_TRUE(TLE956x_FlushSync(&amp;drv, 64U) == HAL_OK)"]
+    A25["ASSERT_TRUE(HostSim_GetSpiRegValue(TLE956X_REG_BUS_CTRL) ==...<br/>HostSim_SetSpiResponderSif(TLE956X_SIF_BD_STAT)<br/>HostSim_SetSpiRegValue(TLE956X_REG_DSOV, (uint16_t)(TLE956X...<br/>ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_OK)"]
+    A26["ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_OK)<br/>ASSERT_TRUE(TLE956x_CyclicTask(&amp;drv) == HAL_OK)<br/>ASSERT_TRUE(TLE956x_GetDiagnostics(&amp;drv, &amp;diag) == HAL_OK)<br/>ASSERT_TRUE(diag.vds_fault == 1U)"]
+    A27["ASSERT_TRUE(diag.csa_oc == 1U)<br/>ASSERT_TRUE(diag.dsov == (uint16_t)(TLE956X_DSOV_HS1 | TLE9...<br/>ASSERT_TRUE(g_tle956x_dbg == &amp;drv)<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.sif.bit.bd_stat == 1U)"]
+    A28["ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.dsov.bit.hs1_dsov == 1U)<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.dsov.bit.oc_csa == 1U)<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.fam_prod_stat.bit.fam ==...<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.fam_prod_stat.bit.prod ==..."]
+    A29["ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.bus_ctrl.can.can_mode ==...<br/>ASSERT_TRUE(TLE956x_SetAllHbMode(&amp;drv, TLE956X_HBMODE_ALL_H...<br/>ASSERT_TRUE(drv.shadow.hbmode.reg == TLE956X_HBMODE_ALL_HS_...<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.hbmode.bit.hb1_mode == (u..."]
+    A30["ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.hbmode.bit.hb1_afw == 1U)<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.hbmode.bit.hb1_pwm_en == 1U)<br/>ASSERT_TRUE(TLE956x_SetDeviceMode(&amp;drv, TLE956X_MODE_SOFT_R...<br/>ASSERT_TRUE(drv.shadow.hbmode.reg == 0x0222U)"]
+    A31["ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.hbmode.bit.hb1_mode == (u...<br/>ASSERT_TRUE(g_tle956x_dbg-&gt;shadow.hbmode.bit.hb1_pwm_en == 0U)"]
+    E32(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> L4
+    L4 -->|"Yes"| A5
+    A5 --> L6
+    L6 -->|"Yes"| A7
+    A7 --> L6
+    L6 -->|"No"| A8
+    A8 --> L4
+    L4 -->|"No"| A9
+    A9 --> A10
+    A10 --> A11
+    A11 --> A12
+    A12 --> A13
+    A13 --> L14
+    L14 -->|"Yes"| A15
+    A15 --> L14
+    L14 -->|"No"| A16
+    A16 --> A17
+    A17 --> A18
+    A18 --> A19
+    A19 --> A20
+    A20 --> A21
+    A21 --> A22
+    A22 --> A23
+    A23 --> A24
+    A24 --> A25
+    A25 --> A26
+    A26 --> A27
+    A27 --> A28
+    A28 --> A29
+    A29 --> A30
+    A30 --> A31
+    A31 --> E32
+
+    class S1 startNode
+    class E32 endNode
+    class L4,L6,L14 decNode
+    class A2,A3,A5,A7,A8,A9,A10,A11,A12,A13,A15,A16,A17,A18,A19,A20,A21,A22,A23,A24,A25,A26,A27,A28,A29,A30,A31 actNode

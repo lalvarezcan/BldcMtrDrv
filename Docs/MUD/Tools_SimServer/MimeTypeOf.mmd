@@ -1,0 +1,48 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1149
+    %% Function: MimeTypeOf
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>MimeTypeOf(const char *path)</b><br/>Map a static asset file extension to its HTTP MIME 'Content-Type'. *"])
+    A2["const char *ext = strrchr(path, '.')"]
+    D3{"!ext?"}
+    R4(["Return 'application/octet-stream'"])
+    D5{"strcmp(ext, '.html') == 0?"}
+    R6(["Return 'text/html; charset=utf-8'"])
+    D7{"strcmp(ext, '.css') == 0?"}
+    R8(["Return 'text/css; charset=utf-8'"])
+    D9{"strcmp(ext, '.js') == 0?"}
+    R10(["Return 'application/javascript; charset=utf-8'"])
+    D11{"strcmp(ext, '.svg') == 0?"}
+    R12(["Return 'image/svg+xml'"])
+    D13{"strcmp(ext, '.json') == 0?"}
+    R14(["Return 'application/json'"])
+    D15{"strcmp(ext, '.png') == 0?"}
+    R16(["Return 'image/png'"])
+    R17(["Return 'application/octet-stream'"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| R8
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| R10
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| R12
+    D11 -->|"No"| D13
+    D13 -->|"Yes"| R14
+    D13 -->|"No"| D15
+    D15 -->|"Yes"| R16
+    D15 -->|"No"| R17
+
+    class S1 startNode
+    class D3,D5,D7,D9,D11,D13,D15 decNode
+    class A2 actNode
+    class R4,R6,R8,R10,R12,R14,R16,R17 retNode

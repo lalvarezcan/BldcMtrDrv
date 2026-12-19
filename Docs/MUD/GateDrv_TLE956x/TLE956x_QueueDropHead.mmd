@@ -1,0 +1,27 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:282
+    %% Function: TLE956x_QueueDropHead
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_QueueDropHead(TLE956x_Drv_t *p_drv)</b><br/>Atomically pop/discard the front command at q_tail after it has been..."])
+    A2["Hal_IrqState_t irq_st = BldcMtrDrv_Hal_Irq_EnterCritical()"]
+    D3{"p_drv-&gt;q_count &gt; 0U?"}
+    A4["p_drv-&gt;q_tail = (uint8_t)((p_drv-&gt;q_tail + 1U) % TLE956X_CM...<br/>p_drv-&gt;q_count--"]
+    A5["BldcMtrDrv_Hal_Irq_ExitCritical(irq_st)"]
+    E6(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> A5
+    D3 -->|"No"| A5
+    A5 --> E6
+
+    class S1 startNode
+    class E6 endNode
+    class D3 decNode
+    class A2,A4,A5 actNode

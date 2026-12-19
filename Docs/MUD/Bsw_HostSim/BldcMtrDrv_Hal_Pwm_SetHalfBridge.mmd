@@ -1,0 +1,43 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:724
+    %% Function: BldcMtrDrv_Hal_Pwm_SetHalfBridge
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase, Hal_HalfBridgeMode_t hb_mode, u...)</b><br/>Configure one inverter phase half-bridge mode (FLOAT, LOW, HIGH, or c..."])
+    D2{"phase &gt;= HAL_PWM_PHASE_COUNT?"}
+    R3(["Return"])
+    D4{"duty_permille &gt; HAL_PWM_DUTY_MAX?"}
+    A5["duty_permille = HAL_PWM_DUTY_MAX"]
+    A6["g_sim.hb_mode[phase] = hb_mode"]
+    SW7{"Switch: hb_mode"}
+    A8["g_sim.pwm_en[phase] = 0U<br/>g_sim.pwm_duty[phase] = 0U"]
+    A9["g_sim.pwm_en[phase] = 1U<br/>g_sim.pwm_duty[phase] = 0U"]
+    A10["g_sim.pwm_en[phase] = 1U<br/>g_sim.pwm_duty[phase] = HAL_PWM_DUTY_MAX"]
+    A11["g_sim.pwm_en[phase] = 1U<br/>g_sim.pwm_duty[phase] = duty_permille"]
+    E12(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| D4
+    D4 -->|"Yes"| A5
+    A5 --> A6
+    D4 -->|"No"| A6
+    A6 --> SW7
+    SW7 -->|"HAL_HB_FLOAT"| A8
+    SW7 -->|"HAL_HB_LOW"| A9
+    SW7 -->|"HAL_HB_HIGH"| A10
+    SW7 -->|"HAL_HB_PWM / default"| A11
+    A8 --> E12
+    A9 --> E12
+    A10 --> E12
+    A11 --> E12
+
+    class S1 startNode
+    class E12 endNode
+    class D2,D4,SW7 decNode
+    class A5,A6,A8,A9,A10,A11 actNode
+    class R3 retNode

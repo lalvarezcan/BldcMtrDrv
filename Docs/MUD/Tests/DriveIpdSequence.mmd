@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:95
+    %% Function: DriveIpdSequence
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>DriveIpdSequence(Mtr_t *p_mtr, const uint16_t vector_raws[6])</b><br/>Drive all 6 Inductive Position Detection (IPD) test vectors through t..."])
+    L2{"Loop: v = 0U; v &lt; 6U; v++?"}
+    A3["HostSim_AdvanceTimeUs(IPD_CFG_PULSE_US / 2U)<br/>HostSim_TriggerAdcEoc(vector_raws[v], RAW_VBUS_12V)<br/>HostSim_AdvanceTimeUs(IPD_CFG_PULSE_US)<br/>Mtr_Step(p_mtr)"]
+    A4["HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V)<br/>HostSim_AdvanceTimeUs(IPD_CFG_SETTLE_US + 10U)<br/>Mtr_Step(p_mtr)"]
+    E5(["End"])
+
+    S1 --> L2
+    L2 -->|"Yes"| A3
+    A3 --> A4
+    A4 --> L2
+    L2 -->|"No"| E5
+
+    class S1 startNode
+    class E5 endNode
+    class L2 decNode
+    class A3,A4 actNode

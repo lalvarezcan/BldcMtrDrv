@@ -1,0 +1,35 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:286
+    %% Function: HostSim_SetBemfComparators
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_SetBemfComparators(uint8_t comp_a, uint8_t comp_b, uint8_t comp_c)</b><br/>Update the 3 raw BEMF comparator input pins (A, B, C) and, in SW_XOR_..."])
+    A2["uint8_t a = (comp_a != 0U) ? 1U : 0U<br/>uint8_t b = (comp_b != 0U) ? 1U : 0U<br/>uint8_t c = (comp_c != 0U) ? 1U : 0U<br/>uint8_t xor_lvl = (uint8_t)((a ^ b ^ c) &amp; 0x01U)"]
+    A3["g_sim.pin_in[HAL_PIN_BEMF_COMP_A] = a<br/>g_sim.pin_in[HAL_PIN_BEMF_COMP_B] = b<br/>g_sim.pin_in[HAL_PIN_BEMF_COMP_C] = c"]
+    D4{"(g_sim.bemf_mode == HAL_BEMF_MODE_SW_XOR_3PIN) &amp;&amp; (...?"}
+    D5{"xor_lvl != g_sim.sw_xor_prev?"}
+    A6["Hal_Gpio_Edge_t edge = (xor_lvl != 0U) ? HAL_GPIO_EDGE_RISI...<br/>g_sim.sw_xor_prev = xor_lvl"]
+    D7{"(g_sim.zc_irq_en != 0U) &amp;&amp; (g_sim.zc_cb != NULL)?"}
+    A8["g_sim.zc_cb(edge, (uint32_t)g_sim.time_ticks, g_sim.zc_ctx)"]
+    E9(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> D4
+    D4 -->|"Yes"| D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> E9
+    D7 -->|"No"| E9
+    D5 -->|"No"| E9
+    D4 -->|"No"| E9
+
+    class S1 startNode
+    class E9 endNode
+    class D4,D5,D7 decNode
+    class A2,A3,A6,A8 actNode

@@ -1,0 +1,48 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/Bsp_Ra4m1Tle9563.c:72
+    %% Function: Bsp_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)</b>"])
+    D2{"(p_gatedrv_out == NULL) || (p_cal_out == NULL)?"}
+    R3(["Return HAL_ERR_PARAM"])
+    D4{"(st = BldcMtrDrv_Hal_Gpio_Init()) != HAL_OK?"}
+    R5(["Return st"])
+    A6["BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_HW_XOR)<br/>BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN)<br/>BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_EXT_IRQ)<br/>BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_1..."]
+    D7{"(st = BldcMtrDrv_Hal_Tmr_Init()) != HAL_OK?"}
+    R8(["Return st"])
+    D9{"(st = BldcMtrDrv_Hal_Adc_Init()) != HAL_OK?"}
+    R10(["Return st"])
+    D11{"(st = BldcMtrDrv_Hal_Pwm_Init()) != HAL_OK?"}
+    R12(["Return st"])
+    D13{"(st = BldcMtrDrv_Hal_Wdog_Init()) != HAL_OK?"}
+    R14(["Return st"])
+    A15["p_cal_out-&gt;vadc_ref_mV = BSP_ADC_REF_MV<br/>p_cal_out-&gt;adc_counts_max = BSP_ADC_COUNTS_MAX<br/>p_cal_out-&gt;vbus_div_num = BSP_VBUS_DIV_NUM<br/>p_cal_out-&gt;vbus_div_den = BSP_VBUS_DIV_DEN"]
+    A16["*p_gatedrv_out = Discrete_GateDrv_Create(&amp;g_bsp_discrete, &amp;..."]
+    R17(["Return p_gatedrv_out-&gt;p_ops-&gt;set_csa_config(p_gatedrv_ou..."])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| R8
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| R10
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| R12
+    D11 -->|"No"| D13
+    D13 -->|"Yes"| R14
+    D13 -->|"No"| A15
+    A15 --> A16
+    A16 --> R17
+
+    class S1 startNode
+    class D2,D4,D7,D9,D11,D13 decNode
+    class A6,A15,A16 actNode
+    class R3,R5,R8,R10,R12,R14,R17 retNode

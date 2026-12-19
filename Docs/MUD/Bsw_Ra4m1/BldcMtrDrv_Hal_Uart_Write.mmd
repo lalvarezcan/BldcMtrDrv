@@ -1,0 +1,43 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:1492
+    %% Function: BldcMtrDrv_Hal_Uart_Write
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Uart_Write(Hal_UartPort_t port, const uint8_t *p_data, uint16_t len)</b><br/>Enqueue bytes into the non-blocking SCI1 TX ring buffer and kick TX i..."])
+    A2["uint16_t written = 0U<br/>(void)port"]
+    D3{"(p_data == NULL) || (len == 0U)?"}
+    R4(["Return 0U"])
+    A5["s = BldcMtrDrv_Hal_Irq_EnterCritical()"]
+    L6{"While: written &lt; len?"}
+    A7["next = (uint16_t)((g_uart_head + 1U) &amp; UART_RING_MASK)"]
+    D8{"next == g_uart_tail?"}
+    A9["g_uart_ring[g_uart_head] = p_data[written]<br/>g_uart_head = next<br/>written++"]
+    D10{"(g_uart_tx_busy == 0U) &amp;&amp; (g_uart_tail != g_uart_head)?"}
+    A11["g_uart_tx_busy = 1U<br/>g_uart_tx_byte = g_uart_ring[g_uart_tail]<br/>g_uart_tail = (uint16_t)((g_uart_tail + 1U) &amp; UART_RING_MASK)<br/>(void)R_SCI_UART_Write(&amp;g_uart1_ctrl, &amp;g_uart_tx_byte, 1U)"]
+    A12["BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    R13(["Return written"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> L6
+    L6 -->|"Yes"| A7
+    A7 --> D8
+    D8 -->|"No"| A9
+    A9 --> L6
+    L6 -->|"No"| D10
+    D8 -->|"Yes"| D10
+    D10 -->|"Yes"| A11
+    A11 --> A12
+    D10 -->|"No"| A12
+    A12 --> R13
+
+    class S1 startNode
+    class D3,L6,D8,D10 decNode
+    class A2,A5,A7,A9,A11,A12 actNode
+    class R4,R13 retNode

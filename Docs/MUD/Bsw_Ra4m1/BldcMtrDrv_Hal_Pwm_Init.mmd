@@ -1,0 +1,31 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:627
+    %% Function: BldcMtrDrv_Hal_Pwm_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Pwm_Init(void)</b><br/>Initialize synchronized 16 kHz 6-PWM complementary outputs on GPT1/2/..."])
+    A2["Ra4m1_GptConfigurePwmTimer(R_GPT1, 1U)<br/>Ra4m1_GptConfigurePwmTimer(R_GPT2, 2U)<br/>Ra4m1_GptConfigurePwmTimer(R_GPT3, 3U)<br/>Ra4m1_GptConfigurePwmTimer(R_GPT4, 4U)"]
+    A3["Ra4m1_GptConfigurePwmTimer(R_GPT7, 7U)"]
+    L4{"Loop: p = 0U; p &lt; (uint8_t)HAL_PWM_PHASE_COUNT; p++?"}
+    A5["Ra4m1_GptInitPinRole(&amp;k_phase_hw[p].hs, GPT_GTIO_PWM_HS)<br/>Ra4m1_GptInitPinRole(&amp;k_phase_hw[p].ls, GPT_GTIO_PWM_LS)"]
+    A6["R_GPT0-&gt;GTSTR = PWM_GPT_SYNC_MASK<br/>R_GPT1-&gt;GTUDDTYC &amp;= ~GPT_GTUDDTYC_FORCE_BITS<br/>R_GPT2-&gt;GTUDDTYC &amp;= ~GPT_GTUDDTYC_FORCE_BITS<br/>R_GPT3-&gt;GTUDDTYC &amp;= ~GPT_GTUDDTYC_FORCE_BITS"]
+    A7["R_GPT4-&gt;GTUDDTYC &amp;= ~GPT_GTUDDTYC_FORCE_BITS<br/>R_GPT7-&gt;GTUDDTYC &amp;= ~GPT_GTUDDTYC_FORCE_BITS<br/>R_BSP_IrqCfgEnable(GPT1_COUNTER_OVERFLOW_IRQn, 2U, NULL)"]
+    R8(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> L4
+    L4 -->|"Yes"| A5
+    A5 --> L4
+    L4 -->|"No"| A6
+    A6 --> A7
+    A7 --> R8
+
+    class S1 startNode
+    class L4 decNode
+    class A2,A3,A5,A6,A7 actNode
+    class R8 retNode

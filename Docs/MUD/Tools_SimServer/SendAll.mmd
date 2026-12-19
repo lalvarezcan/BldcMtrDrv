@@ -1,0 +1,31 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1096
+    %% Function: SendAll
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SendAll(sock_t fd, const char *data, size_t len)</b><br/>Transmit an entire byte buffer over a connected TCP socket. * Loops o..."])
+    A2["size_t sent = 0"]
+    L3{"While: sent &lt; len?"}
+    A4["int r = send(fd, data + sent, (int)(len - sent), 0)"]
+    D5{"r &lt;= 0?"}
+    R6(["Return -1"])
+    A7["sent += (size_t)r"]
+    R8(["Return 0"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| A7
+    A7 --> L3
+    L3 -->|"No"| R8
+
+    class S1 startNode
+    class L3,D5 decNode
+    class A2,A4,A7 actNode
+    class R6,R8 retNode

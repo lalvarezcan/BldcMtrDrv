@@ -1,0 +1,21 @@
+flowchart TD
+    %% Module Unit Design (MUD) — App/SpeedController.c:263
+    %% Function: SpeedController_Reset
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SpeedController_Reset(void)</b><br/>Clear the PI integrator accumulator, error history, output duty, and..."])
+    A2["g_speed_ctrl.i_acc_q30 = 0<br/>g_speed_ctrl.last_error_q15 = 0<br/>g_speed_ctrl.last_error_rpm = 0<br/>g_speed_ctrl.out_duty_permille = SPEEDCTRL_DUTY_MIN"]
+    A3["g_speed_ctrl.saturated = 0U"]
+    E4(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> E4
+
+    class S1 startNode
+    class E4 endNode
+    class A2,A3 actNode

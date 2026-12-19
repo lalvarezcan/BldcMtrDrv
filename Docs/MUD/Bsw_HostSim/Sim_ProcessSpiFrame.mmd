@@ -1,0 +1,59 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:1024
+    %% Function: Sim_ProcessSpiFrame
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Sim_ProcessSpiFrame(const uint8_t *p_tx, uint8_t *p_rx, uint16_t len)</b><br/>Emulate a 32-bit Infineon TLE956x SPI slave transaction: decodes litt..."])
+    A2["g_sim.spi_tx_cnt++"]
+    D3{"len &gt;= 4U?"}
+    A4["memcpy(g_sim.spi_last_tx, p_tx, 4U)<br/>addr = (uint8_t)(p_tx[0] &amp; 0x7FU)<br/>is_write = (uint8_t)((p_tx[0] &amp; 0x80U) != 0U ? 1U : 0U)<br/>tx_val = (uint16_t)(((uint16_t)p_tx[2] &lt;&lt; 8U) | (uint16_t)p..."]
+    D5{"is_write != 0U?"}
+    A6["memcpy(g_sim.spi_last_write_tx, p_tx, 4U)"]
+    D7{"(addr &gt;= 0x40U) &amp;&amp; (addr &lt;= 0x60U)?"}
+    D8{"tx_val == 0x0000U?"}
+    A9["g_sim.spi_regs[addr] = 0U"]
+    A10["g_sim.spi_regs[addr] = (uint16_t)(g_sim.spi_regs[addr] &amp; (u..."]
+    D11{"addr &lt; 128U?"}
+    A12["g_sim.spi_regs[addr] = tx_val"]
+    A13["resp_val = tx_val"]
+    A14["resp_val = (addr &lt; 128U) ? g_sim.spi_regs[addr] : 0U"]
+    D15{"(p_rx != NULL) &amp;&amp; (len == 4U)?"}
+    A16["p_rx[0] = g_sim.spi_responder_sif<br/>p_rx[1] = (uint8_t)(resp_val &amp; 0xFFU)<br/>p_rx[2] = (uint8_t)((resp_val &gt;&gt; 8U) &amp; 0xFFU)<br/>p_rx[3] = Sim_CalcTleCrc8(p_rx)"]
+    D17{"g_sim.spi_force_bad_crc != 0U?"}
+    A18["p_rx[3] ^= 0xFFU"]
+    E19(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D7 -->|"Yes"| D8
+    D8 -->|"Yes"| A9
+    D8 -->|"No"| A10
+    D7 -->|"No"| D11
+    D11 -->|"Yes"| A12
+    A9 --> A13
+    A10 --> A13
+    A12 --> A13
+    D11 -->|"No"| A13
+    D5 -->|"No"| A14
+    A13 --> D15
+    A14 --> D15
+    D15 -->|"Yes"| A16
+    A16 --> D17
+    D17 -->|"Yes"| A18
+    A18 --> E19
+    D17 -->|"No"| E19
+    D15 -->|"No"| E19
+    D3 -->|"No"| E19
+
+    class S1 startNode
+    class E19 endNode
+    class D3,D5,D7,D8,D11,D15,D17 decNode
+    class A2,A4,A6,A9,A10,A12,A13,A14,A16,A18 actNode

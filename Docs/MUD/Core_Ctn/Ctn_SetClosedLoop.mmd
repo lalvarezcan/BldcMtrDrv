@@ -1,0 +1,64 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Ctn/Ctn.c:431
+    %% Function: Ctn_SetClosedLoop
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)</b><br/>Enable or disable closed-loop ZC-driven countdown commutation. Handle..."])
+    A2["uint8_t synced_sector = 0xFFU<br/>uint16_t active_duty = 0U"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return"])
+    D5{"enabled == 0U?"}
+    A6["BldcMtrDrv_Hal_Tmr_StopCommCountdown()<br/>irq_state = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>p_ctx-&gt;startup_sync_en = 0U<br/>p_ctx-&gt;step_zc_pending = 0U"]
+    A7["BldcMtrDrv_Hal_Irq_ExitCritical(irq_state)"]
+    D8{"p_ctx-&gt;startup_sync_en != 0U?"}
+    A9["irq_state = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>p_ctx-&gt;startup_sync_en = 0U<br/>p_ctx-&gt;step_zc_pending = 0U<br/>p_ctx-&gt;edge_locked = 0U"]
+    A10["p_ctx-&gt;closed_loop_en = 1U<br/>p_ctx-&gt;last_zc_us = BldcMtrDrv_Hal_Tmr_GetUs()<br/>p_ctx-&gt;zc_seen_flag = 0U<br/>BldcMtrDrv_Hal_Irq_ExitCritical(irq_state)"]
+    R11(["Return"])
+    D12{"BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_...?"}
+    A13["uint8_t code = Ctn_ReadCompCode3Pin()<br/>synced_sector = (p_ctx-&gt;direction == CTN_DIR_REVERSE) ? k_C..."]
+    A14["irq_state = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>p_ctx-&gt;closed_loop_en = (enabled != 0U) ? 1U : 0U"]
+    D15{"enabled != 0U?"}
+    A16["p_ctx-&gt;last_zc_us = BldcMtrDrv_Hal_Tmr_GetUs()<br/>p_ctx-&gt;zc_seen_flag = 0U"]
+    D17{"synced_sector &lt; 6U?"}
+    A18["p_ctx-&gt;sector = synced_sector<br/>p_ctx-&gt;comm_count++<br/>active_duty = p_ctx-&gt;duty_out"]
+    A19["BldcMtrDrv_Hal_Irq_ExitCritical(irq_state)"]
+    D20{"(enabled != 0U) &amp;&amp; (synced_sector &lt; 6U)?"}
+    A21["Ctn_ApplySector(synced_sector, active_duty)"]
+    E22(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    D5 -->|"No"| D8
+    D8 -->|"Yes"| A9
+    A9 --> A10
+    A10 --> R11
+    D8 -->|"No"| D12
+    D12 -->|"Yes"| A13
+    A7 --> A14
+    A13 --> A14
+    D12 -->|"No"| A14
+    A14 --> D15
+    D15 -->|"Yes"| A16
+    A16 --> D17
+    D17 -->|"Yes"| A18
+    A18 --> A19
+    D17 -->|"No"| A19
+    D15 -->|"No"| A19
+    A19 --> D20
+    D20 -->|"Yes"| A21
+    A21 --> E22
+    D20 -->|"No"| E22
+
+    class S1 startNode
+    class E22 endNode
+    class D3,D5,D8,D12,D15,D17,D20 decNode
+    class A2,A6,A7,A9,A10,A13,A14,A16,A18,A19,A21 actNode
+    class R4,R11 retNode

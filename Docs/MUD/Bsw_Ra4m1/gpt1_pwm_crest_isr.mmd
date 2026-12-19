@@ -1,0 +1,30 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:435
+    %% Function: gpt1_pwm_crest_isr
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>gpt1_pwm_crest_isr(void)</b><br/>Master 16 kHz PWM crest ISR (GPT1 overflow at GTCNT = 1500). * Fires..."])
+    A2["R_GPT1-&gt;GTST_b.TCFPO = 0U<br/>R_BSP_IrqStatusClear(GPT1_COUNTER_OVERFLOW_IRQn)<br/>g_dbg_pwm_isr_cnt++"]
+    D3{"g_adc_ready != 0U?"}
+    A4["(void)R_ADC_ScanStart(&amp;g_adc0_ctrl)"]
+    D5{"(g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ) &amp;...?"}
+    A6["Ra4m1_SampleBemfPinsAndNotify()"]
+    E7(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    A6 --> E7
+    D5 -->|"No"| E7
+
+    class S1 startNode
+    class E7 endNode
+    class D3,D5 decNode
+    class A2,A4,A6 actNode

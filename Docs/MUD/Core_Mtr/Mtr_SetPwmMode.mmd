@@ -1,0 +1,36 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Mtr/Mtr.c:592
+    %% Function: Mtr_SetPwmMode
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Mtr_SetPwmMode(Mtr_t *p_ctx, Hal_PwmMode_t mode)</b><br/>Switch PWM modulation mode in both MCU HAL and external gate driver."])
+    D2{"p_ctx == NULL?"}
+    R3(["Return HAL_ERR_PARAM"])
+    D4{"p_ctx-&gt;state != MTR_STATE_STANDSTILL?"}
+    R5(["Return HAL_ERR_BUSY"])
+    A6["st = BldcMtrDrv_Hal_Pwm_SetMode(mode)"]
+    D7{"st != HAL_OK?"}
+    R8(["Return st"])
+    D9{"(p_ctx-&gt;gatedrv.p_ops != NULL) &amp;&amp; (p_ctx-&gt;gatedrv.p...?"}
+    R10(["Return p_ctx-&gt;gatedrv.p_ops-&gt;set_pwm_mode(p_ctx-&gt;gatedrv..."])
+    R11(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| R8
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| R10
+    D9 -->|"No"| R11
+
+    class S1 startNode
+    class D2,D4,D7,D9 decNode
+    class A6 actNode
+    class R3,R5,R8,R10,R11 retNode

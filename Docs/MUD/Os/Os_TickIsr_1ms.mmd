@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Os/Os.c:207
+    %% Function: Os_TickIsr_1ms
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Os_TickIsr_1ms(void)</b><br/>1 ms OS tick ISR: advance monotonic tick, flag due tasks, and record..."])
+    A2["g_os_tick_ms++<br/>tick = g_os_tick_ms"]
+    L3{"Loop: i = 0U; i &lt; (uint32_t)OS_TASK_COUNT; i++?"}
+    D4{"(tick % k_task_period_ms[i]) == 0U?"}
+    D5{"g_os_pending[i] != 0U?"}
+    A6["g_os_overrun_cnt[i]++"]
+    A7["g_os_pending[i] = 1U"]
+    E8(["End"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| D4
+    D4 -->|"Yes"| D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    D5 -->|"No"| A7
+    A7 --> L3
+    D4 -->|"No"| L3
+    L3 -->|"No"| E8
+
+    class S1 startNode
+    class E8 endNode
+    class L3,D4,D5 decNode
+    class A2,A6,A7 actNode

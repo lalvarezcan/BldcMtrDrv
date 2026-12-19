@@ -1,0 +1,55 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Telemetry/Telemetry.c:208
+    %% Function: Telemetry_SendIntDecimal
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Telemetry_SendIntDecimal(const Telemetry_t *p_ctx, int32_t value)</b><br/>Convert a signed 32-bit integer to decimal ASCII without printf and e..."])
+    A2["uint8_t idx = 0U"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return"])
+    D5{"value &lt; 0?"}
+    A6["buf[idx++] = (uint8_t)'-'<br/>uval = (uint32_t)(-(value + 1)) + 1U"]
+    A7["uval = (uint32_t)value"]
+    A8["start = idx"]
+    D9{"uval == 0U?"}
+    A10["buf[idx++] = (uint8_t)'0'"]
+    L11{"While: uval &gt; 0U?"}
+    A12["buf[idx++] = (uint8_t)('0' + (uval % 10U))<br/>uval /= 10U"]
+    A13["end = (uint8_t)(idx - 1U)"]
+    L14{"While: start &lt; end?"}
+    A15["tmp = buf[start]<br/>buf[start] = buf[end]<br/>buf[end] = tmp<br/>start++"]
+    A16["end--"]
+    A17["(void)BldcMtrDrv_Hal_Uart_Write(p_ctx-&gt;port, buf, idx)"]
+    E18(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    D5 -->|"No"| A7
+    A6 --> A8
+    A7 --> A8
+    A8 --> D9
+    D9 -->|"Yes"| A10
+    D9 -->|"No"| L11
+    L11 -->|"Yes"| A12
+    A12 --> L11
+    L11 -->|"No"| A13
+    A13 --> L14
+    L14 -->|"Yes"| A15
+    A15 --> A16
+    A16 --> L14
+    A10 --> A17
+    L14 -->|"No"| A17
+    A17 --> E18
+
+    class S1 startNode
+    class E18 endNode
+    class D3,D5,D9,L11,L14 decNode
+    class A2,A6,A7,A8,A10,A12,A13,A15,A16,A17 actNode
+    class R4 retNode

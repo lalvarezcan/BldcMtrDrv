@@ -1,0 +1,71 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:1256
+    %% Function: BldcMtrDrv_Hal_Spi_Transfer
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Spi_Transfer(Hal_SpiDev_t dev, const uint8_t *p_tx, uint8_t *p_rx,...)</b><br/>Perform a blocking polled full-duplex SPI1 transfer with TLE956x CSN..."])
+    A2["(void)dev"]
+    D3{"(p_tx == NULL) || (len == 0U)?"}
+    R4(["Return HAL_ERR_PARAM"])
+    A5["BldcMtrDrv_Hal_Gpio_Write(HAL_PIN_SPI_CS, 0U)<br/>BldcMtrDrv_Hal_Tmr_DelayNs(200U)"]
+    L6{"Loop: i = 0U; i &lt; len; i++?"}
+    A7["timeout = 100000U"]
+    L8{"While: (LL_SPI_IsActiveFlag_TXE(SPI1) == 0U) &amp;&amp; (timeo...?"}
+    A9["timeout--"]
+    D10{"timeout == 0U?"}
+    A11["BldcMtrDrv_Hal_Gpio_Write(HAL_PIN_SPI_CS, 1U)"]
+    R12(["Return HAL_ERR_TIMEOUT"])
+    A13["LL_SPI_TransmitData8(SPI1, p_tx[i])<br/>timeout = 100000U"]
+    L14{"While: (LL_SPI_IsActiveFlag_RXNE(SPI1) == 0U) &amp;&amp; (time...?"}
+    A15["timeout--"]
+    D16{"timeout == 0U?"}
+    A17["BldcMtrDrv_Hal_Gpio_Write(HAL_PIN_SPI_CS, 1U)"]
+    R18(["Return HAL_ERR_TIMEOUT"])
+    A19["uint8_t rx = LL_SPI_ReceiveData8(SPI1)"]
+    D20{"p_rx != NULL?"}
+    A21["p_rx[i] = rx"]
+    A22["timeout = 100000U"]
+    L23{"While: (LL_SPI_IsActiveFlag_BSY(SPI1) != 0U) &amp;&amp; (timeo...?"}
+    A24["timeout--"]
+    A25["BldcMtrDrv_Hal_Tmr_DelayNs(200U)<br/>BldcMtrDrv_Hal_Gpio_Write(HAL_PIN_SPI_CS, 1U)<br/>BldcMtrDrv_Hal_Tmr_DelayNs(3500U)"]
+    R26(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> L6
+    L6 -->|"Yes"| A7
+    A7 --> L8
+    L8 -->|"Yes"| A9
+    A9 --> L8
+    L8 -->|"No"| D10
+    D10 -->|"Yes"| A11
+    A11 --> R12
+    D10 -->|"No"| A13
+    A13 --> L14
+    L14 -->|"Yes"| A15
+    A15 --> L14
+    L14 -->|"No"| D16
+    D16 -->|"Yes"| A17
+    A17 --> R18
+    D16 -->|"No"| A19
+    A19 --> D20
+    D20 -->|"Yes"| A21
+    A21 --> L6
+    D20 -->|"No"| L6
+    L6 -->|"No"| A22
+    A22 --> L23
+    L23 -->|"Yes"| A24
+    A24 --> L23
+    L23 -->|"No"| A25
+    A25 --> R26
+
+    class S1 startNode
+    class D3,L6,L8,D10,L14,D16,D20,L23 decNode
+    class A2,A5,A7,A9,A11,A13,A15,A17,A19,A21,A22,A24,A25 actNode
+    class R4,R12,R18,R26 retNode

@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:265
+    %% Function: HostSim_TriggerBemfZcEdge
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_TriggerBemfZcEdge(Hal_Gpio_Edge_t edge)</b><br/>Inject a rising or falling edge on the 1-pin HW BEMF XOR input and di..."])
+    A2["g_sim.pin_in[HAL_PIN_BEMF_XOR] = (edge == HAL_GPIO_EDGE_RIS..."]
+    D3{"(g_sim.bemf_mode == HAL_BEMF_MODE_HW_XOR) &amp;&amp; (g_sim...?"}
+    A4["g_sim.sw_xor_prev = g_sim.pin_in[HAL_PIN_BEMF_XOR]<br/>g_sim.zc_cb(edge, (uint32_t)g_sim.time_ticks, g_sim.zc_ctx)"]
+    E5(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> E5
+    D3 -->|"No"| E5
+
+    class S1 startNode
+    class E5 endNode
+    class D3 decNode
+    class A2,A4 actNode

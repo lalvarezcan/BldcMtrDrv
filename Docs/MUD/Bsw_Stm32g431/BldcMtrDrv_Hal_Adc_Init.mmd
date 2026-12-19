@@ -1,0 +1,36 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:701
+    %% Function: BldcMtrDrv_Hal_Adc_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Adc_Init(void)</b><br/>Initialize ADC1 (12-bit, 42.5 MHz async clock, CH6 PC0 CSA) with EOC..."])
+    A2["LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOC | LL_AHB...<br/>LL_RCC_SetADCClockSource(LL_RCC_ADC12_CLKSOURCE_SYSCLK)<br/>LL_GPIO_SetPinMode(GPIOC, LL_GPIO_PIN_0, LL_GPIO_MODE_ANALOG)<br/>LL_GPIO_SetPinMode(GPIOC, LL_GPIO_PIN_1, LL_GPIO_MODE_ANALOG)"]
+    A3["LL_GPIO_SetPinPull(GPIOC, LL_GPIO_PIN_0, LL_GPIO_PULL_NO)<br/>LL_GPIO_SetPinPull(GPIOC, LL_GPIO_PIN_1, LL_GPIO_PULL_NO)<br/>LL_ADC_SetCommonClock(ADC12_COMMON, LL_ADC_CLOCK_ASYNC_DIV4)<br/>LL_ADC_DisableDeepPowerDown(ADC1)"]
+    A4["LL_ADC_EnableInternalRegulator(ADC1)<br/>BldcMtrDrv_Hal_Tmr_DelayNs(25000U)<br/>LL_ADC_StartCalibration(ADC1, LL_ADC_SINGLE_ENDED)"]
+    L5{"While: LL_ADC_IsCalibrationOnGoing(ADC1) != 0U?"}
+    A6["BldcMtrDrv_Hal_Tmr_DelayNs(500U)<br/>LL_ADC_SetChannelSamplingTime(ADC1, LL_ADC_CHANNEL_6, LL_AD...<br/>LL_ADC_REG_SetSequencerLength(ADC1, LL_ADC_REG_SEQ_SCAN_DIS...<br/>LL_ADC_REG_SetSequencerRanks(ADC1, LL_ADC_REG_RANK_1, LL_AD..."]
+    A7["LL_ADC_ClearFlag_ADRDY(ADC1)<br/>LL_ADC_Enable(ADC1)"]
+    L8{"While: LL_ADC_IsActiveFlag_ADRDY(ADC1) == 0U?"}
+    A9["LL_ADC_EnableIT_EOC(ADC1)<br/>NVIC_SetPriority(ADC1_2_IRQn, 3U)<br/>NVIC_EnableIRQ(ADC1_2_IRQn)"]
+    R10(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> L5
+    L5 -->|"Yes"| L5
+    L5 -->|"No"| A6
+    A6 --> A7
+    A7 --> L8
+    L8 -->|"Yes"| L8
+    L8 -->|"No"| A9
+    A9 --> R10
+
+    class S1 startNode
+    class L5,L8 decNode
+    class A2,A3,A4,A6,A7,A9 actNode
+    class R10 retNode

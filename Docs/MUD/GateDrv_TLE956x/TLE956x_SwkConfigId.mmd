@@ -1,0 +1,47 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:1627
+    %% Function: TLE956x_SwkConfigId
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_SwkConfigId(TLE956x_Drv_t *p_drv, uint32_t can_id, uint32_t id_ma...)</b><br/>Program CAN Selective Wake (SWK) identifier and acceptance mask regis..."])
+    D2{"(p_drv == NULL) || (TLE956x_IsLinVariant(p_drv-&gt;var...?"}
+    R3(["Return HAL_ERR_PARAM"])
+    D4{"is_ext_id == 0U?"}
+    A5["can_id = (can_id &amp; 0x7FFUL) &lt;&lt; 18U<br/>id_mask = (id_mask &amp; 0x7FFUL) &lt;&lt; 18U"]
+    A6["id1 = (uint16_t)((can_id &gt;&gt; 13U) &amp; 0xFFFFU)<br/>id0 = (uint16_t)(((can_id &amp; 0x1FFFUL) &lt;&lt; 3U) | ((is_rtr !=...<br/>m1 = (uint16_t)((id_mask &gt;&gt; 13U) &amp; 0xFFFFU)<br/>m0 = (uint16_t)((id_mask &amp; 0x1FFFUL) &lt;&lt; 3U)"]
+    A7["st = TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_ID1_CTRL,..."]
+    D8{"st != HAL_OK?"}
+    R9(["Return st"])
+    A10["st = TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_ID0_CTRL,..."]
+    D11{"st != HAL_OK?"}
+    R12(["Return st"])
+    A13["st = TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_MASK_ID1,..."]
+    D14{"st != HAL_OK?"}
+    R15(["Return st"])
+    R16(["Return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_MASK..."])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| D4
+    D4 -->|"Yes"| A5
+    A5 --> A6
+    D4 -->|"No"| A6
+    A6 --> A7
+    A7 --> D8
+    D8 -->|"Yes"| R9
+    D8 -->|"No"| A10
+    A10 --> D11
+    D11 -->|"Yes"| R12
+    D11 -->|"No"| A13
+    A13 --> D14
+    D14 -->|"Yes"| R15
+    D14 -->|"No"| R16
+
+    class S1 startNode
+    class D2,D4,D8,D11,D14 decNode
+    class A5,A6,A7,A10,A13 actNode
+    class R3,R9,R12,R15,R16 retNode

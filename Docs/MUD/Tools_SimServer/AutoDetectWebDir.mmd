@@ -1,0 +1,32 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1746
+    %% Function: AutoDetectWebDir
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>AutoDetectWebDir(void)</b><br/>Auto-detect the web frontend directory relative to the current workin..."])
+    A2["static const char *k_candidates[] = { 'Tools/SimServer/web'..."]
+    L3{"Loop: size_t i = 0; i &lt; sizeof(k_candidates) / sizeof...?"}
+    A4["snprintf(test, sizeof(test), '%s/index.html', k_candidates[i])<br/>FILE *fp = fopen(test, 'rb')"]
+    D5{"fp?"}
+    A6["fclose(fp)<br/>strncpy(g_web_dir, k_candidates[i], sizeof(g_web_dir) - 1U)<br/>g_web_dir[sizeof(g_web_dir) - 1U] = '\0'"]
+    R7(["Return"])
+    E8(["End"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> R7
+    D5 -->|"No"| L3
+    L3 -->|"No"| E8
+
+    class S1 startNode
+    class E8 endNode
+    class L3,D5 decNode
+    class A2,A4,A6 actNode
+    class R7 retNode

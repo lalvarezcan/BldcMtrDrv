@@ -1,0 +1,67 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:705
+    %% Function: TLE956x_FlushSyncInternal
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_FlushSyncInternal(TLE956x_Drv_t *p_drv, uint32_t max_polls, uint8_t ign...)</b><br/>Shared bounded synchronous drain helper used during startup/init to w..."])
+    A2["uint32_t polls = 0U<br/>Hal_Status_t st = HAL_OK"]
+    D3{"p_drv == NULL?"}
+    R4(["Return HAL_ERR_PARAM"])
+    L5{"While: p_drv-&gt;spi_state == (uint8_t)TLE956X_SPI_IN_FLIGHT?"}
+    D6{"polls &gt;= max_polls?"}
+    R7(["Return HAL_ERR_TIMEOUT"])
+    A8["polls++"]
+    D9{"p_drv-&gt;spi_state == (uint8_t)TLE956X_SPI_RX_READY?"}
+    A10["st = TLE956x_ProcessRxFrame(p_drv)<br/>p_drv-&gt;spi_state = (uint8_t)TLE956X_SPI_IDLE"]
+    D11{"(st != HAL_OK) &amp;&amp; (ignore_crc_err == 0U)?"}
+    R12(["Return st"])
+    D13{"p_drv-&gt;spi_state == (uint8_t)TLE956X_SPI_RX_ERROR?"}
+    A14["p_drv-&gt;spi_err_cnt++<br/>p_drv-&gt;spi_state = (uint8_t)TLE956X_SPI_IDLE"]
+    R15(["Return HAL_ERR_HW"])
+    L16{"While: TLE956x_QueuePeek(p_drv, &amp;cmd) != 0U?"}
+    A17["TLE956x_QueueDropHead(p_drv)<br/>TLE956x_PackTxFrame(p_drv, &amp;cmd)<br/>p_drv-&gt;active_cmd = cmd<br/>st = BldcMtrDrv_Hal_Spi_Transfer(p_drv-&gt;spi_dev, p_drv-&gt;tx_..."]
+    D18{"st != HAL_OK?"}
+    A19["p_drv-&gt;spi_err_cnt++"]
+    R20(["Return st"])
+    A21["p_drv-&gt;tx_frame_cnt++<br/>st = TLE956x_ProcessRxFrame(p_drv)"]
+    D22{"(st != HAL_OK) &amp;&amp; (ignore_crc_err == 0U)?"}
+    R23(["Return st"])
+    A24["BldcMtrDrv_Hal_Tmr_DelayNs(4000U)"]
+    R25(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| L5
+    L5 -->|"Yes"| D6
+    D6 -->|"Yes"| R7
+    D6 -->|"No"| A8
+    A8 --> L5
+    L5 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> D11
+    D11 -->|"Yes"| R12
+    D9 -->|"No"| D13
+    D13 -->|"Yes"| A14
+    A14 --> R15
+    D11 -->|"No"| L16
+    D13 -->|"No"| L16
+    L16 -->|"Yes"| A17
+    A17 --> D18
+    D18 -->|"Yes"| A19
+    A19 --> R20
+    D18 -->|"No"| A21
+    A21 --> D22
+    D22 -->|"Yes"| R23
+    D22 -->|"No"| A24
+    A24 --> L16
+    L16 -->|"No"| R25
+
+    class S1 startNode
+    class D3,L5,D6,D9,D11,D13,L16,D18,D22 decNode
+    class A2,A8,A10,A14,A17,A19,A21,A24 actNode
+    class R4,R7,R12,R15,R20,R23,R25 retNode

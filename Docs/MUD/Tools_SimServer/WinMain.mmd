@@ -1,0 +1,166 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/DesktopLauncher_Win32.c:283
+    %% Function: WinMain
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR l...)</b><br/>Win32 GUI entry point for the BldcMtrDrv SIL Studio desktop launcher...."])
+    A2["(void)hInstance<br/>(void)hPrevInstance<br/>(void)lpCmdLine<br/>(void)nCmdShow"]
+    A3["int browser_mode = 0<br/>int preferred_port = 8080<br/>char web_override[MAX_PATH] = { 0 }<br/>int argc = 0"]
+    A4["LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &amp;argc)"]
+    D5{"wargv?"}
+    L6{"Loop: int i = 1; i &lt; argc; i++?"}
+    A7["WideCharToMultiByte(CP_ACP, 0, wargv[i], -1, arg, (int)size..."]
+    D8{"strcmp(arg, '--browser') == 0?"}
+    A9["browser_mode = 1"]
+    D10{"strcmp(arg, '--port') == 0 &amp;&amp; i + 1 &lt; argc?"}
+    A11["WideCharToMultiByte(CP_ACP, 0, wargv[++i], -1, val, (int)si...<br/>int p = atoi(val)"]
+    D12{"p &gt; 0 &amp;&amp; p &lt; 65535?"}
+    A13["preferred_port = p"]
+    D14{"strcmp(arg, '--web-dir') == 0 &amp;&amp; i + 1 &lt; argc?"}
+    A15["WideCharToMultiByte(CP_ACP, 0, wargv[++i], -1, web_override..."]
+    A16["LocalFree(wargv)"]
+    A17["char exe_path[MAX_PATH] = { 0 }<br/>GetModuleFileNameA(NULL, exe_path, MAX_PATH)<br/>char exe_dir[MAX_PATH] = { 0 }<br/>snprintf(exe_dir, sizeof(exe_dir), '%s', exe_path)"]
+    A18["char *slash = strrchr(exe_dir, '\\')"]
+    D19{"slash?"}
+    A20["*slash = '\0'"]
+    A21["char server_exe[MAX_PATH * 2] = { 0 }<br/>char web_dir[MAX_PATH * 2] = { 0 }"]
+    D22{"!LocateAssets(exe_dir, web_override, server_exe, si...?"}
+    A23["MessageBoxA(NULL, 'Could not find bldcmtrdrv_sim_server.exe..."]
+    R24(["Return 1"])
+    D25{"WSAStartup(MAKEWORD(2, 2), &amp;wsa) != 0?"}
+    A26["MessageBoxA(NULL, 'Winsock initialization failed.', 'BldcMt..."]
+    R27(["Return 1"])
+    A28["int port = FindAvailablePort(preferred_port)<br/>HANDLE hJob = CreateJobObjectA(NULL, NULL)"]
+    D29{"hJob?"}
+    A30["memset(&amp;jeli, 0, sizeof(jeli))<br/>jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KI...<br/>SetInformationJobObject(hJob, JobObjectExtendedLimitInforma..."]
+    A31["snprintf(srv_cmd, sizeof(srv_cmd), '\'%s\' --port %d --web-...<br/>memset(&amp;srv_si, 0, sizeof(srv_si))<br/>memset(&amp;srv_pi, 0, sizeof(srv_pi))<br/>srv_si.cb = sizeof(srv_si)"]
+    D32{"!CreateProcessA(NULL, srv_cmd, NULL, NULL, FALSE, C...?"}
+    D33{"hJob?"}
+    A34["CloseHandle(hJob)"]
+    A35["WSACleanup()<br/>MessageBoxA(NULL, 'Failed to start bldcmtrdrv_sim_server.ex..."]
+    R36(["Return 1"])
+    D37{"hJob?"}
+    A38["AssignProcessToJobObject(hJob, srv_pi.hProcess)"]
+    A39["ResumeThread(srv_pi.hThread)<br/>CloseHandle(srv_pi.hThread)"]
+    D40{"!WaitForServerReady(port, 5000)?"}
+    A41["TerminateProcess(srv_pi.hProcess, 1)<br/>CloseHandle(srv_pi.hProcess)"]
+    D42{"hJob?"}
+    A43["CloseHandle(hJob)"]
+    A44["WSACleanup()<br/>MessageBoxA(NULL, 'SIL backend did not respond on localhost..."]
+    R45(["Return 1"])
+    A46["snprintf(url, sizeof(url), 'http://127.0.0.1:%d', port)<br/>char runtime_exe[MAX_PATH * 2] = { 0 }<br/>int launched_desktop = 0"]
+    D47{"!browser_mode &amp;&amp; FindAppWindowRuntime(runtime_exe,...?"}
+    A48["const char *local_app = getenv('LOCALAPPDATA')"]
+    D49{"local_app &amp;&amp; local_app[0] != '\0'?"}
+    A50["snprintf(base_dir, sizeof(base_dir), '%s\\BldcMtrDrvSILStud..."]
+    A51["snprintf(base_dir, sizeof(base_dir), '%s\\BldcMtrDrvSILStud..."]
+    A52["CreateDirectoryA(base_dir, NULL)<br/>HANDLE hMutex = CreateMutexA(NULL, FALSE, 'Local\\BldcMtrDr...<br/>int is_primary = (hMutex != NULL &amp;&amp; GetLastError() != ERROR..."]
+    D53{"is_primary?"}
+    A54["snprintf(profile_dir, sizeof(profile_dir), '%s\\AppProfile'..."]
+    A55["snprintf(profile_dir, sizeof(profile_dir), '%s\\AppProfile_..."]
+    A56["snprintf(app_cmd, sizeof(app_cmd), '\'%s\' --app=%s --windo...<br/>memset(&amp;app_si, 0, sizeof(app_si))<br/>memset(&amp;app_pi, 0, sizeof(app_pi))<br/>app_si.cb = sizeof(app_si)"]
+    D57{"CreateProcessA(NULL, app_cmd, NULL, NULL, FALSE, 0,...?"}
+    A58["launched_desktop = 1<br/>CloseHandle(app_pi.hThread)<br/>WaitForSingleObject(app_pi.hProcess, INFINITE)<br/>CloseHandle(app_pi.hProcess)"]
+    D59{"hMutex?"}
+    A60["CloseHandle(hMutex)"]
+    D61{"!launched_desktop?"}
+    A62["ShellExecuteA(NULL, 'open', url, NULL, NULL, SW_SHOWNORMAL)<br/>WaitForSingleObject(srv_pi.hProcess, INFINITE)"]
+    A63["TerminateProcess(srv_pi.hProcess, 0)<br/>CloseHandle(srv_pi.hProcess)"]
+    D64{"hJob?"}
+    A65["CloseHandle(hJob)"]
+    A66["WSACleanup()"]
+    R67(["Return 0"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> D5
+    D5 -->|"Yes"| L6
+    L6 -->|"Yes"| A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    D8 -->|"No"| D10
+    D10 -->|"Yes"| A11
+    A11 --> D12
+    D12 -->|"Yes"| A13
+    D10 -->|"No"| D14
+    D14 -->|"Yes"| A15
+    A9 --> L6
+    A13 --> L6
+    D12 -->|"No"| L6
+    A15 --> L6
+    D14 -->|"No"| L6
+    L6 -->|"No"| A16
+    A16 --> A17
+    D5 -->|"No"| A17
+    A17 --> A18
+    A18 --> D19
+    D19 -->|"Yes"| A20
+    A20 --> A21
+    D19 -->|"No"| A21
+    A21 --> D22
+    D22 -->|"Yes"| A23
+    A23 --> R24
+    D22 -->|"No"| D25
+    D25 -->|"Yes"| A26
+    A26 --> R27
+    D25 -->|"No"| A28
+    A28 --> D29
+    D29 -->|"Yes"| A30
+    A30 --> A31
+    D29 -->|"No"| A31
+    A31 --> D32
+    D32 -->|"Yes"| D33
+    D33 -->|"Yes"| A34
+    A34 --> A35
+    D33 -->|"No"| A35
+    A35 --> R36
+    D32 -->|"No"| D37
+    D37 -->|"Yes"| A38
+    A38 --> A39
+    D37 -->|"No"| A39
+    A39 --> D40
+    D40 -->|"Yes"| A41
+    A41 --> D42
+    D42 -->|"Yes"| A43
+    A43 --> A44
+    D42 -->|"No"| A44
+    A44 --> R45
+    D40 -->|"No"| A46
+    A46 --> D47
+    D47 -->|"Yes"| A48
+    A48 --> D49
+    D49 -->|"Yes"| A50
+    D49 -->|"No"| A51
+    A50 --> A52
+    A51 --> A52
+    A52 --> D53
+    D53 -->|"Yes"| A54
+    D53 -->|"No"| A55
+    A54 --> A56
+    A55 --> A56
+    A56 --> D57
+    D57 -->|"Yes"| A58
+    A58 --> D59
+    D57 -->|"No"| D59
+    D59 -->|"Yes"| A60
+    A60 --> D61
+    D59 -->|"No"| D61
+    D47 -->|"No"| D61
+    D61 -->|"Yes"| A62
+    A62 --> A63
+    D61 -->|"No"| A63
+    A63 --> D64
+    D64 -->|"Yes"| A65
+    A65 --> A66
+    D64 -->|"No"| A66
+    A66 --> R67
+
+    class S1 startNode
+    class D5,L6,D8,D10,D12,D14,D19,D22,D25,D29,D32,D33,D37,D40,D42,D47,D49,D53,D57,D59,D61,D64 decNode
+    class A2,A3,A4,A7,A9,A11,A13,A15,A16,A17,A18,A20,A21,A23,A26,A28,A30,A31,A34,A35,A38,A39,A41,A43,A44,A46,A48,A50,A51,A52,A54,A55,A56,A58,A60,A62,A63,A65,A66 actNode
+    class R24,R27,R36,R45,R67 retNode

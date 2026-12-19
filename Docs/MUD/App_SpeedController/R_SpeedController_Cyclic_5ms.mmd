@@ -1,0 +1,64 @@
+flowchart TD
+    %% Module Unit Design (MUD) — App/SpeedController.c:312
+    %% Function: R_SpeedController_Cyclic_5ms
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>R_SpeedController_Cyclic_5ms(void)</b><br/>AUTOSAR 5 ms Cyclic Runnable: execute state-aware Q15 speed PI contro..."])
+    A2["uint16_t target_rpm = 0U<br/>Rte_MotorDir_t target_dir = RTE_MOTOR_DIR_FORWARD<br/>uint16_t meas_rpm = 0U<br/>Rte_MotorState_t motor_state = RTE_MTR_STATE_STANDSTILL"]
+    A3["uint16_t duty_cmd = SPEEDCTRL_DUTY_MIN"]
+    D4{"g_speed_ctrl.initialized == 0U?"}
+    A5["R_SpeedController_Init()"]
+    A6["(void)Rte_Read_RP_SpeedTarget_TargetRpm(&amp;target_rpm)<br/>(void)Rte_Read_RP_SpeedTarget_Direction(&amp;target_dir)<br/>(void)Rte_Read_RP_MotorFeedback_SpeedRpm(&amp;meas_rpm)<br/>(void)Rte_Read_RP_MotorFeedback_State(&amp;motor_state)"]
+    D7{"target_rpm &gt; SPEEDCTRL_MAX_RPM?"}
+    A8["target_rpm = SPEEDCTRL_MAX_RPM"]
+    D9{"(target_rpm == 0U) || (motor_state == RTE_MTR_STATE...?"}
+    A10["SpeedController_Reset()<br/>duty_cmd = SPEEDCTRL_DUTY_MIN"]
+    D11{"motor_state != RTE_MTR_STATE_RUNNING?"}
+    A12["uint16_t ff_duty = (uint16_t)(((uint32_t)target_rpm * (uint..."]
+    D13{"ff_duty &lt; SPEEDCTRL_START_DUTY_MIN?"}
+    A14["ff_duty = SPEEDCTRL_START_DUTY_MIN"]
+    D15{"ff_duty &gt; SPEEDCTRL_START_DUTY_MAX?"}
+    A16["ff_duty = SPEEDCTRL_START_DUTY_MAX"]
+    A17["g_speed_ctrl.i_acc_q30 = ((int64_t)SC_DutyToQ15(ff_duty)) &lt;...<br/>g_speed_ctrl.last_error_rpm = (int16_t)((int32_t)target_rpm...<br/>g_speed_ctrl.last_error_q15 = SC_RpmErrToQ15(g_speed_ctrl.l...<br/>g_speed_ctrl.out_duty_permille = ff_duty"]
+    A18["g_speed_ctrl.saturated = 0U<br/>duty_cmd = ff_duty"]
+    A19["duty_cmd = SpeedController_ComputePiStep(&amp;g_speed_ctrl, tar..."]
+    A20["(void)Rte_Write_PP_MotorCmd_Direction(target_dir)<br/>(void)Rte_Write_PP_MotorCmd_DutyPermille(duty_cmd)<br/>(void)Rte_Write_PP_SpeedCtrlDiag_ErrorRpm(g_speed_ctrl.last...<br/>(void)Rte_Write_PP_SpeedCtrlDiag_OutputDuty(duty_cmd)"]
+    A21["(void)Rte_Write_PP_SpeedCtrlDiag_Saturated(g_speed_ctrl.sat..."]
+    E22(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> D4
+    D4 -->|"Yes"| A5
+    A5 --> A6
+    D4 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| A12
+    A12 --> D13
+    D13 -->|"Yes"| A14
+    D13 -->|"No"| D15
+    D15 -->|"Yes"| A16
+    A14 --> A17
+    A16 --> A17
+    D15 -->|"No"| A17
+    A17 --> A18
+    D11 -->|"No"| A19
+    A10 --> A20
+    A18 --> A20
+    A19 --> A20
+    A20 --> A21
+    A21 --> E22
+
+    class S1 startNode
+    class E22 endNode
+    class D4,D7,D9,D11,D13,D15 decNode
+    class A2,A3,A5,A6,A8,A10,A12,A14,A16,A17,A18,A19,A20,A21 actNode

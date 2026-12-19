@@ -1,0 +1,45 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:670
+    %% Function: JsonGetDouble
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>JsonGetDouble(const char *json, const char *key, double *out)</b><br/>Extract a numeric floating-point value for a given key from a flat JS..."])
+    A2["snprintf(pat, sizeof(pat), '\'%s\'', key)<br/>const char *p = strstr(json, pat)"]
+    D3{"!p?"}
+    R4(["Return 0"])
+    A5["p = strchr(p + strlen(pat), ':')"]
+    D6{"!p?"}
+    R7(["Return 0"])
+    A8["p++"]
+    L9{"While: *p &amp;&amp; isspace((unsigned char)*p)?"}
+    A10["p++"]
+    A11["char *end = NULL<br/>double v = strtod(p, &amp;end)"]
+    D12{"end == p?"}
+    R13(["Return 0"])
+    A14["*out = v"]
+    R15(["Return 1"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> D6
+    D6 -->|"Yes"| R7
+    D6 -->|"No"| A8
+    A8 --> L9
+    L9 -->|"Yes"| A10
+    A10 --> L9
+    L9 -->|"No"| A11
+    A11 --> D12
+    D12 -->|"Yes"| R13
+    D12 -->|"No"| A14
+    A14 --> R15
+
+    class S1 startNode
+    class D3,D6,L9,D12 decNode
+    class A2,A5,A8,A10,A11,A14 actNode
+    class R4,R7,R13,R15 retNode

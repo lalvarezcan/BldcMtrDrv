@@ -1,0 +1,32 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Os/Os.c:318
+    %% Function: Os_GetStats
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Os_GetStats(Os_Stats_t *p_out)</b><br/>Take an atomic snapshot of the OS tick, task run counts, and overrun..."])
+    D2{"p_out == NULL?"}
+    R3(["Return"])
+    A4["s = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>p_out-&gt;tick_ms = g_os_tick_ms"]
+    L5{"Loop: i = 0U; i &lt; (uint32_t)OS_TASK_COUNT; i++?"}
+    A6["p_out-&gt;run_cnt[i] = g_os_run_cnt[i]<br/>p_out-&gt;overrun_cnt[i] = g_os_overrun_cnt[i]"]
+    A7["BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    E8(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> L5
+    L5 -->|"Yes"| A6
+    A6 --> L5
+    L5 -->|"No"| A7
+    A7 --> E8
+
+    class S1 startNode
+    class E8 endNode
+    class D2,L5 decNode
+    class A4,A6,A7 actNode
+    class R3 retNode

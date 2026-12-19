@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:1200
+    %% Function: test_ra4m1_zc_sync_startup_and_polarity_diag
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_ra4m1_zc_sync_startup_and_polarity_diag(void)</b><br/>Closed-loop SIL test 13: validate the RA4M1 terminal-voltage comparat..."])
+    A2["memset(&amp;diag, 0, sizeof(diag))<br/>running = Test_RunRa4m1Startup(0U, 1500U, &amp;diag, &amp;peak_A, &amp;...<br/>printf(' [RA4M1 SIL] normal polarity: running=%u rpm=%.0f p...<br/>ASSERT_TRUE(running == 1U)"]
+    A3["ASSERT_TRUE(timeout == 0U)<br/>ASSERT_TRUE(diag.zc_steps &gt; 0U)<br/>ASSERT_TRUE(diag.polarity != CTN_POLARITY_INVERTED)<br/>ASSERT_TRUE(peak_A &lt; ((double)MOTOR_CFG_OC_THRESH_MA / 1000..."]
+    A4["memset(&amp;diag, 0, sizeof(diag))<br/>running = Test_RunRa4m1Startup(1U, 3000U, &amp;diag, &amp;peak_A, &amp;...<br/>printf(' [RA4M1 SIL] inverted comparators: running=%u timeo...<br/>ASSERT_TRUE(running == 0U)"]
+    A5["ASSERT_TRUE(timeout == 1U)<br/>ASSERT_TRUE(diag.polarity == CTN_POLARITY_INVERTED)"]
+    E6(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> E6
+
+    class S1 startNode
+    class E6 endNode
+    class A2,A3,A4,A5 actNode

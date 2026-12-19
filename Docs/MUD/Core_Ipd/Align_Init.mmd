@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Ipd/Ipd.c:168
+    %% Function: Align_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Align_Init(Align_t *p_ctx, Ctn_t *p_ctn, uint8_t align_mode, uin...)</b><br/>Initialize Forced Alignment and energize the target alignment sector."])
+    D2{"(p_ctx == NULL) || (p_ctn == NULL)?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["p_ctx-&gt;p_ctn = p_ctn"]
+    D5{"align_mode == ALIGN_CFG_MODE_RANDOM?"}
+    A6["entropy = BldcMtrDrv_Hal_Tmr_GetTicks() ^ BldcMtrDrv_Hal_Tm...<br/>p_ctx-&gt;prng_state ^= entropy<br/>p_ctx-&gt;target_sector = (uint8_t)(Align_NextRandom(&amp;p_ctx-&gt;p..."]
+    A7["p_ctx-&gt;target_sector = (uint8_t)(fixed_sector % 6U)"]
+    A8["Ctn_ForceSector(p_ctn, p_ctx-&gt;target_sector, ALIGN_CFG_DUTY)<br/>p_ctx-&gt;start_us = BldcMtrDrv_Hal_Tmr_GetUs()"]
+    R9(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    D5 -->|"No"| A7
+    A6 --> A8
+    A7 --> A8
+    A8 --> R9
+
+    class S1 startNode
+    class D2,D5 decNode
+    class A4,A6,A7,A8 actNode
+    class R3,R9 retNode

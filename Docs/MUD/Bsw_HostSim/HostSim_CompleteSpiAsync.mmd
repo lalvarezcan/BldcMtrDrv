@@ -1,0 +1,30 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:1204
+    %% Function: HostSim_CompleteSpiAsync
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_CompleteSpiAsync(void)</b><br/>Complete an in-flight deferred asynchronous SPI transfer, execute Sim..."])
+    D2{"g_sim.spi_async_busy != 0U?"}
+    A3["Hal_Spi_DoneCb_t cb = g_sim.spi_async_cb<br/>void *ctx = g_sim.spi_async_ctx<br/>Sim_ProcessSpiFrame(g_sim.spi_async_tx, g_sim.spi_async_rx_...<br/>g_sim.spi_async_busy = 0U"]
+    A4["g_sim.spi_async_cb = NULL<br/>g_sim.spi_async_ctx = NULL<br/>g_sim.spi_async_rx_ptr = NULL"]
+    D5{"cb != NULL?"}
+    A6["cb(HAL_OK, ctx)"]
+    E7(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| A3
+    A3 --> A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> E7
+    D5 -->|"No"| E7
+    D2 -->|"No"| E7
+
+    class S1 startNode
+    class E7 endNode
+    class D2,D5 decNode
+    class A3,A4,A6 actNode

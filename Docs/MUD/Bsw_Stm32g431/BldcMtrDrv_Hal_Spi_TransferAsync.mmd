@@ -1,0 +1,58 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:1171
+    %% Function: BldcMtrDrv_Hal_Spi_TransferAsync
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev, const uint8_t *p_tx, uint8_t *p_rx,...)</b><br/>Start an interrupt-driven non-blocking SPI1 transfer with software CS..."])
+    A2["(void)dev"]
+    D3{"(p_tx == NULL) || (len == 0U)?"}
+    R4(["Return HAL_ERR_PARAM"])
+    D5{"g_spi_async_busy != 0U?"}
+    R6(["Return HAL_ERR_BUSY"])
+    D7{"g_spi_csn_stamp_ok != 0U?"}
+    D8{"(uint32_t)(LL_TIM_GetCounter(TIM2) - g_spi_csn_high...?"}
+    R9(["Return HAL_ERR_BUSY"])
+    L10{"While: LL_SPI_IsActiveFlag_RXNE(SPI1) != 0U?"}
+    A11["(void)LL_SPI_ReceiveData8(SPI1)"]
+    A12["g_spi_tx_ptr = p_tx<br/>g_spi_rx_ptr = p_rx<br/>g_spi_tx_idx = 0U<br/>g_spi_rx_idx = 0U"]
+    A13["g_spi_len = len<br/>g_spi_async_cb = cb<br/>g_spi_async_ctx = p_user_ctx<br/>g_spi_async_busy = 1U"]
+    A14["BldcMtrDrv_Hal_Gpio_Write(HAL_PIN_SPI_CS, 0U)<br/>BldcMtrDrv_Hal_Tmr_DelayNs(200U)<br/>prime = (len &lt; 4U) ? len : 4U"]
+    L15{"While: g_spi_tx_idx &lt; prime?"}
+    A16["LL_SPI_TransmitData8(SPI1, g_spi_tx_ptr[g_spi_tx_idx])<br/>g_spi_tx_idx++"]
+    A17["LL_SPI_EnableIT_RXNE(SPI1)"]
+    D18{"g_spi_tx_idx &lt; g_spi_len?"}
+    A19["LL_SPI_EnableIT_TXE(SPI1)"]
+    R20(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| D8
+    D8 -->|"Yes"| R9
+    D8 -->|"No"| L10
+    D7 -->|"No"| L10
+    L10 -->|"Yes"| A11
+    A11 --> L10
+    L10 -->|"No"| A12
+    A12 --> A13
+    A13 --> A14
+    A14 --> L15
+    L15 -->|"Yes"| A16
+    A16 --> L15
+    L15 -->|"No"| A17
+    A17 --> D18
+    D18 -->|"Yes"| A19
+    A19 --> R20
+    D18 -->|"No"| R20
+
+    class S1 startNode
+    class D3,D5,D7,D8,L10,L15,D18 decNode
+    class A2,A11,A12,A13,A14,A16,A17,A19 actNode
+    class R4,R6,R9,R20 retNode

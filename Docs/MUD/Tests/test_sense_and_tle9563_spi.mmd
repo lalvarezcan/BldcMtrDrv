@@ -1,0 +1,27 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:156
+    %% Function: test_sense_and_tle9563_spi
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_sense_and_tle9563_spi(void)</b><br/>Unit test 2: verify BSP + TLE9563 clean-room batched SPI init frame b..."])
+    A2["uint8_t last_wr[4] = { 0U, 0U, 0U, 0U }<br/>HostSim_Reset()<br/>ASSERT_TRUE(Bsp_Init(&amp;gatedrv, &amp;cal) == HAL_OK)<br/>ASSERT_TRUE(Mtr_Init(&amp;mtr, &amp;gatedrv, &amp;cal) == HAL_OK)"]
+    A3["ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_STANDSTILL)<br/>ASSERT_TRUE((HostSim_GetSpiTxCount() &gt;= 15U) &amp;&amp; (HostSim_Ge...<br/>ASSERT_TRUE(Mtr_ServiceGateDriver(&amp;mtr) == HAL_OK)<br/>uint32_t tx_before = HostSim_GetSpiTxCount()"]
+    A4["ASSERT_TRUE(Mtr_SetCsaConfig(&amp;mtr, 40U, GATEDRV_CSA_BIDIREC...<br/>ASSERT_TRUE((HostSim_GetSpiTxCount() - tx_before) == 1U)<br/>ASSERT_TRUE(mtr.sense.cal.current_vref_mV == 2500)<br/>ASSERT_TRUE(mtr.sense.cal.current_scale_den == 400)"]
+    A5["HostSim_GetLastSpiWriteTx(last_wr)<br/>ASSERT_TRUE(last_wr[0] == (uint8_t)(0x80U | 0x11U))<br/>HostSim_Reset()<br/>HostSim_SetSpiForceBadCrc(1U)"]
+    A6["ASSERT_TRUE(Bsp_Init(&amp;gatedrv, &amp;cal) == HAL_OK)<br/>ASSERT_TRUE(Mtr_Init(&amp;mtr, &amp;gatedrv, &amp;cal) == HAL_ERR_HW)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_FAULT)"]
+    E7(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> E7
+
+    class S1 startNode
+    class E7 endNode
+    class A2,A3,A4,A5,A6 actNode

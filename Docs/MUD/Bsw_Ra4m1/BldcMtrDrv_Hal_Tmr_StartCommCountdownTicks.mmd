@@ -1,0 +1,32 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:1353
+    %% Function: BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(uint32_t ticks)</b><br/>Arm the GPT0 GTCCRA one-shot commutation countdown timer. * Programs"])
+    D2{"ticks == 0U?"}
+    D3{"g_comm_cb != NULL?"}
+    A4["g_comm_cb(g_comm_ctx)"]
+    R5(["Return"])
+    A6["s = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn)<br/>R_GPT0-&gt;GTCCR[0] = R_GPT0-&gt;GTCNT + ticks<br/>R_GPT0-&gt;GTST_b.TCFA = 0U"]
+    A7["R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn)<br/>NVIC_ClearPendingIRQ(GPT0_CAPTURE_COMPARE_A_IRQn)<br/>NVIC_EnableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn)<br/>BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    E8(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| D3
+    D3 -->|"Yes"| A4
+    A4 --> R5
+    D3 -->|"No"| R5
+    D2 -->|"No"| A6
+    A6 --> A7
+    A7 --> E8
+
+    class S1 startNode
+    class E8 endNode
+    class D2,D3 decNode
+    class A4,A6,A7 actNode
+    class R5 retNode

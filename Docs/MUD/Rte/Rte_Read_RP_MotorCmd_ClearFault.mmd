@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Rte/Rte.c:432
+    %% Function: Rte_Read_RP_MotorCmd_ClearFault
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Rte_Read_RP_MotorCmd_ClearFault(uint8_t *p_data)</b><br/>Read and atomically consume a one-shot fault-clear request from RP_Mo..."])
+    D2{"p_data == NULL?"}
+    R3(["Return RTE_E_INVALID"])
+    A4["s = BldcMtrDrv_Hal_Irq_EnterCritical()"]
+    D5{"g_rte_clear_fault != 0U?"}
+    A6["*p_data = 1U<br/>g_rte_clear_fault = 0U"]
+    A7["*p_data = 0U"]
+    A8["BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    R9(["Return RTE_E_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    D5 -->|"No"| A7
+    A6 --> A8
+    A7 --> A8
+    A8 --> R9
+
+    class S1 startNode
+    class D2,D5 decNode
+    class A4,A6,A7,A8 actNode
+    class R3,R9 retNode

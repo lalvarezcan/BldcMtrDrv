@@ -1,0 +1,42 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:100
+    %% Function: TLE956x_ResetControlShadow
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_ResetControlShadow(TLE956x_Shadow_t *p_sh)</b><br/>Reset all control-register shadows to their datasheet Power-On-Reset..."])
+    A2["p_sh-&gt;m_s_ctrl.reg = 0x0000U<br/>p_sh-&gt;hw_ctrl.reg = (uint16_t)(p_sh-&gt;hw_ctrl.reg &amp; TLE956X_...<br/>p_sh-&gt;wd_ctrl.reg = 0x0014U<br/>p_sh-&gt;bus_ctrl.reg = 0x0000U"]
+    A3["p_sh-&gt;wk_ctrl[0] = 0x0023U<br/>p_sh-&gt;wk_ctrl[1] = 0x0024U<br/>p_sh-&gt;timer_ctrl = 0x0000U<br/>p_sh-&gt;sw_sd_ctrl = 0x0000U"]
+    A4["p_sh-&gt;hs_ctrl = 0x0000U<br/>p_sh-&gt;int_mask.reg = 0x0140U"]
+    L5{"Loop: i = 0U; i &lt; 4U; i++?"}
+    A6["p_sh-&gt;pwm_ctrl[i] = (uint16_t)i"]
+    A7["p_sh-&gt;sys_stat_ctrl = 0x0000U<br/>p_sh-&gt;genctrl.reg = 0x0801U<br/>p_sh-&gt;csa.reg = 0x0121U<br/>p_sh-&gt;ls_vds.reg = 0x0049U"]
+    A8["p_sh-&gt;hs_vds.reg = 0x0049U<br/>p_sh-&gt;hbmode.reg = 0x0222U<br/>p_sh-&gt;tprechg[0] = 0x0000U<br/>p_sh-&gt;tprechg[1] = 0x0001U"]
+    A9["p_sh-&gt;st_ichg = 0x0444U<br/>p_sh-&gt;hb_ichg_max = 0x0000U<br/>p_sh-&gt;brake.reg = 0x00A0U"]
+    L10{"Loop: i = 0U; i &lt; 3U; i++?"}
+    A11["p_sh-&gt;ccp_blk_act[i] = (uint16_t)(0x7700U | (uint16_t)i)<br/>p_sh-&gt;ccp_blk_fw[i] = (uint16_t)(0x7704U | (uint16_t)i)<br/>p_sh-&gt;hb_ichg_act[i] = (uint16_t)(0x3CD0U | (uint16_t)i)<br/>p_sh-&gt;hb_ichg_fw[i] = (uint16_t)(0x00D4U | (uint16_t)i)"]
+    A12["p_sh-&gt;hb_pchg_init[i] = (uint16_t)(0x3CD0U | (uint16_t)i)<br/>p_sh-&gt;tdon[i] = (uint16_t)(0x0C00U | (uint16_t)i)<br/>p_sh-&gt;tdoff[i] = (uint16_t)(0x0C00U | (uint16_t)i)"]
+    E13(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> L5
+    L5 -->|"Yes"| A6
+    A6 --> L5
+    L5 -->|"No"| A7
+    A7 --> A8
+    A8 --> A9
+    A9 --> L10
+    L10 -->|"Yes"| A11
+    A11 --> A12
+    A12 --> L10
+    L10 -->|"No"| E13
+
+    class S1 startNode
+    class E13 endNode
+    class L5,L10 decNode
+    class A2,A3,A4,A6,A7,A8,A9,A11,A12 actNode

@@ -1,0 +1,30 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x_Adapter.c:532
+    %% Function: TLE956x_Adapter_Create
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_Adapter_Create(TLE956x_Adapter_t *p_ctx, const TLE956x_AdapterCfg_t...)</b><br/>Bind configuration into a TLE956x adapter handle and return a generic..."])
+    A2["GateDrv_If_t iface = { NULL, NULL }"]
+    D3{"(p_ctx == NULL) || (p_cfg == NULL)?"}
+    R4(["Return iface"])
+    A5["p_ctx-&gt;cfg = *p_cfg<br/>p_ctx-&gt;initialized = 0U<br/>p_ctx-&gt;stage_enabled = 0U<br/>p_ctx-&gt;active_gain_vv = p_cfg-&gt;init_gain_vv"]
+    A6["p_ctx-&gt;active_csa_dir = p_cfg-&gt;init_csa_dir<br/>p_ctx-&gt;sup_fault_matured = 0U<br/>p_ctx-&gt;sup_mature_cnt = 0U<br/>p_ctx-&gt;sup_demature_cnt = 0U"]
+    A7["p_ctx-&gt;sup_probe_cnt = 0U<br/>iface.p_ops = &amp;k_TLE956x_Ops<br/>iface.p_ctx = p_ctx"]
+    R8(["Return iface"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> R8
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A5,A6,A7 actNode
+    class R4,R8 retNode

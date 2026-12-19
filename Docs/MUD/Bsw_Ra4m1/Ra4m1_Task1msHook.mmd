@@ -1,0 +1,40 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_Main.c:75
+    %% Function: Ra4m1_Task1msHook
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ra4m1_Task1msHook(void)</b><br/>1 ms OS task hook for live diagnostic latching and heartbeat LED. * S..."])
+    A2["uint32_t tick = Os_GetTickMs()"]
+    D3{"(g_mon_state == 2U) || (g_mon_state == 3U)?"}
+    A4["TLE956x_Drv_t *p_drv = Bsp_Ra4m1_GetTle956xDrv()"]
+    D5{"p_drv != NULL?"}
+    A6["g_dbg_run_hbmode = p_drv-&gt;shadow.hbmode.reg<br/>g_dbg_run_csa = p_drv-&gt;shadow.csa.reg<br/>g_dbg_run_gen_stat_or |= p_drv-&gt;shadow.gen_stat.reg"]
+    D7{"g_mon_state == 2U?"}
+    A8["g_dbg_run_gpt1_ccrb = R_GPT1-&gt;GTCCR[1]<br/>g_dbg_run_gpt1_ud = R_GPT1-&gt;GTUDDTYC"]
+    D9{"(tick % 250U) == 0U?"}
+    A10["bsp_io_level_t lvl = (((tick / 250U) &amp; 1U) != 0U) ? BSP_IO_...<br/>(void)R_IOPORT_PinWrite(&amp;g_ioport_ctrl, BSP_IO_PORT_00_PIN_..."]
+    E11(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D3 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> E11
+    D9 -->|"No"| E11
+
+    class S1 startNode
+    class E11 endNode
+    class D3,D5,D7,D9 decNode
+    class A2,A4,A6,A8,A10 actNode

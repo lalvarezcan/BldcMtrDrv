@@ -1,0 +1,45 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Ctn/Ctn.c:169
+    %% Function: Ctn_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ctn_Init(Ctn_t *p_ctx, const Sense_t *p_sense, int32_t oc_thre...)</b><br/>Initialize a sensorless commutation instance and reset all runtime st..."])
+    D2{"(p_ctx == NULL) || (p_sense == NULL)?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["p_ctx-&gt;p_sense = p_sense<br/>p_ctx-&gt;fault_cb = fault_cb<br/>p_ctx-&gt;p_fault_ctx = p_fault_ctx<br/>p_ctx-&gt;oc_thresh_mA = oc_thresh_mA"]
+    A5["p_ctx-&gt;sector = 0U<br/>p_ctx-&gt;duty = 0U<br/>p_ctx-&gt;speed_rpm = 0U<br/>p_ctx-&gt;current_mA = 0"]
+    A6["p_ctx-&gt;vbus_mV = 0U<br/>p_ctx-&gt;direction = CTN_DIR_FORWARD<br/>p_ctx-&gt;closed_loop_en = 0U<br/>p_ctx-&gt;zc_monitor_en = 0U"]
+    A7["p_ctx-&gt;expected_edge = HAL_GPIO_EDGE_RISING<br/>p_ctx-&gt;edge_locked = 0U<br/>p_ctx-&gt;prev_comp_code = 0U<br/>p_ctx-&gt;phase_adv_deg_x10 = MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10"]
+    A8["p_ctx-&gt;delay_frac_q15 = Q15_CommDelayFracFromAdvDegX10(MOTO...<br/>p_ctx-&gt;last_zc_ticks = 0U<br/>p_ctx-&gt;last_zc_us = 0U<br/>p_ctx-&gt;last_comm_ticks = 0U"]
+    A9["p_ctx-&gt;sector_period_ticks = 0U<br/>p_ctx-&gt;last_countdown_ticks = 0U<br/>p_ctx-&gt;valid_zc_count = 0U<br/>p_ctx-&gt;zc_seen_flag = 0U"]
+    A10["p_ctx-&gt;ipd_capture_en = 0U<br/>p_ctx-&gt;ipd_peak_mA = 0<br/>p_ctx-&gt;startup_sync_en = 0U<br/>p_ctx-&gt;step_zc_pending = 0U"]
+    A11["p_ctx-&gt;startup_ref_ticks = 0U<br/>p_ctx-&gt;comm_count = 0U<br/>p_ctx-&gt;ilim_mA = 0<br/>p_ctx-&gt;duty_out = 0U"]
+    L12{"Loop: i = 0U; i &lt; 6U; i++?"}
+    A13["p_ctx-&gt;diag_hist[i] = 0U"]
+    A14["p_ctx-&gt;diag_forced_steps = 0U<br/>p_ctx-&gt;diag_zc_steps = 0U<br/>p_ctx-&gt;diag_floating_rejects = 0U<br/>p_ctx-&gt;diag_last_code = 0U"]
+    R15(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> A9
+    A9 --> A10
+    A10 --> A11
+    A11 --> L12
+    L12 -->|"Yes"| A13
+    A13 --> L12
+    L12 -->|"No"| A14
+    A14 --> R15
+
+    class S1 startNode
+    class D2,L12 decNode
+    class A4,A5,A6,A7,A8,A9,A10,A11,A13,A14 actNode
+    class R3,R15 retNode

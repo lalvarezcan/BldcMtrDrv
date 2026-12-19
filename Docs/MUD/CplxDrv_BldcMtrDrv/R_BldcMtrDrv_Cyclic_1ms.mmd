@@ -1,0 +1,82 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/BldcMtrDrv.c:120
+    %% Function: R_BldcMtrDrv_Cyclic_1ms
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>R_BldcMtrDrv_Cyclic_1ms(void)</b><br/>AUTOSAR 1 ms Cyclic Runnable: consumes motor commands (RTE or live-wa..."])
+    A2["uint16_t cmd_duty = g_cmd_duty_permille<br/>uint8_t cmd_dir_raw = g_cmd_direction<br/>uint8_t cmd_clear_fault = g_cmd_clear_fault<br/>g_mon_heartbeat_1ms++"]
+    A3["(void)Rte_Read_RP_MotorCmd_DutyPermille(&amp;cmd_duty)<br/>(void)Rte_Read_RP_MotorCmd_Direction(&amp;cmd_dir_raw)<br/>(void)Rte_Read_RP_MotorCmd_ClearFault(&amp;cmd_clear_fault)<br/>g_cmd_duty_permille = cmd_duty"]
+    A4["g_cmd_direction = cmd_dir_raw"]
+    D5{"g_cmd_clear_fault != 0U?"}
+    A6["cmd_clear_fault = 1U<br/>g_cmd_clear_fault = 0U"]
+    D7{"g_cmd_clear_fault != 0U?"}
+    A8["g_cmd_clear_fault = 0U"]
+    A9["cmd_dir = (cmd_dir_raw != 0U) ? CTN_DIR_REVERSE : CTN_DIR_F..."]
+    D10{"cmd_duty &gt; HAL_PWM_DUTY_MAX?"}
+    A11["cmd_duty = HAL_PWM_DUTY_MAX<br/>g_cmd_duty_permille = cmd_duty"]
+    A12["Mtr_SetCommand(&amp;g_motor, cmd_duty, cmd_dir)"]
+    D13{"cmd_clear_fault != 0U?"}
+    A14["g_mon_peak_curr_mA = 0<br/>(void)Mtr_ClearFault(&amp;g_motor)"]
+    D15{"(cmd_duty &lt; 20U) &amp;&amp; (Mtr_GetState(&amp;g_motor) == MTR_...?"}
+    A16["g_mon_peak_curr_mA = 0<br/>(void)Mtr_ClearFault(&amp;g_motor)"]
+    A17["Mtr_Step(&amp;g_motor)<br/>uint8_t st = (uint8_t)Mtr_GetState(&amp;g_motor)"]
+    D18{"(st != (uint8_t)MTR_STATE_FAULT) &amp;&amp; (st != (uint8_t...?"}
+    A19["g_mon_prev_state = st"]
+    A20["Mtr_GetMeasurements(&amp;g_motor, &amp;meas)<br/>abs_i = (meas.current_mA &gt;= 0) ? meas.current_mA : -meas.cu..."]
+    D21{"abs_i &gt; g_mon_peak_curr_mA?"}
+    A22["g_mon_peak_curr_mA = abs_i"]
+    A23["g_mon_speed_rpm = meas.speed_rpm<br/>g_mon_current_mA = meas.current_mA<br/>g_mon_vbus_mV = meas.vbus_mV<br/>g_mon_state = (uint8_t)Mtr_GetState(&amp;g_motor)"]
+    A24["g_mon_fault_flags = Mtr_GetFaultFlags(&amp;g_motor)<br/>g_mon_sector = meas.sector<br/>g_mon_zc_count = meas.valid_zc_count<br/>Mtr_GetStartupDiag(&amp;g_motor, &amp;diag)"]
+    L25{"Loop: k = 0U; k &lt; 6U; k++?"}
+    A26["g_mon_diag_offset_hist[k] = diag.sector_offset_hist[k]"]
+    A27["g_mon_diag_forced_steps = diag.forced_steps<br/>g_mon_diag_zc_steps = diag.zc_steps<br/>g_mon_diag_floating_rejects = diag.floating_rejects<br/>g_mon_diag_polarity = (uint8_t)diag.polarity"]
+    A28["(void)Rte_Write_PP_MotorFeedback_SpeedRpm(meas.speed_rpm)<br/>(void)Rte_Write_PP_MotorFeedback_CurrentMa(meas.current_mA)<br/>(void)Rte_Write_PP_MotorFeedback_VbusMv(meas.vbus_mV)<br/>(void)Rte_Write_PP_MotorFeedback_State(g_mon_state)"]
+    A29["(void)Rte_Write_PP_MotorFeedback_FaultFlags(g_mon_fault_flags)<br/>Telemetry_SendAll(&amp;g_telemetry, meas.speed_rpm, meas.curren...<br/>(void)Rte_Call_CS_BswWdog_Refresh()<br/>BldcMtrDrv_Hal_Wdog_Refresh()"]
+    E30(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> A9
+    D7 -->|"No"| A9
+    A9 --> D10
+    D10 -->|"Yes"| A11
+    A11 --> A12
+    D10 -->|"No"| A12
+    A12 --> D13
+    D13 -->|"Yes"| A14
+    A14 --> D15
+    D13 -->|"No"| D15
+    D15 -->|"Yes"| A16
+    A16 --> A17
+    D15 -->|"No"| A17
+    A17 --> D18
+    D18 -->|"Yes"| A19
+    A19 --> A20
+    D18 -->|"No"| A20
+    A20 --> D21
+    D21 -->|"Yes"| A22
+    A22 --> A23
+    D21 -->|"No"| A23
+    A23 --> A24
+    A24 --> L25
+    L25 -->|"Yes"| A26
+    A26 --> L25
+    L25 -->|"No"| A27
+    A27 --> A28
+    A28 --> A29
+    A29 --> E30
+
+    class S1 startNode
+    class E30 endNode
+    class D5,D7,D10,D13,D15,D18,D21,L25 decNode
+    class A2,A3,A4,A6,A8,A9,A11,A12,A14,A16,A17,A19,A20,A22,A23,A24,A26,A27,A28,A29 actNode

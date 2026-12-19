@@ -1,0 +1,164 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1782
+    %% Function: main
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>main(int argc, char **argv)</b><br/>Entry point for the BldcMtrDrv SIL Studio native HTTP/1.1 simulation..."])
+    A2["int port = SIM_DEFAULT_PORT<br/>AutoDetectWebDir()"]
+    L3{"Loop: int i = 1; i &lt; argc; i++?"}
+    D4{"strcmp(argv[i], '--port') == 0 &amp;&amp; i + 1 &lt; argc?"}
+    A5["port = atoi(argv[++i])"]
+    D6{"strcmp(argv[i], '--web-dir') == 0 &amp;&amp; i + 1 &lt; argc?"}
+    A7["strncpy(g_web_dir, argv[++i], sizeof(g_web_dir) - 1U)<br/>g_web_dir[sizeof(g_web_dir) - 1U] = '\0'"]
+    A8["signal(SIGINT, OnSignal)<br/>signal(SIGTERM, OnSignal)"]
+    D9{"WSAStartup(MAKEWORD(2, 2), &amp;wsa) != 0?"}
+    A10["fprintf(stderr, 'WSAStartup failed\n')"]
+    R11(["Return 1"])
+    A12["SimLockInit()<br/>SimEngine_Reset(&amp;g_eng)<br/>HANDLE hPhysThread = CreateThread(NULL, 0, PhysicsThreadPro...<br/>int has_phys_thread = (pthread_create(&amp;phys_thread, NULL, P..."]
+    A13["sock_t srv = socket(AF_INET, SOCK_STREAM, 0)"]
+    D14{"srv == SOCK_INVALID?"}
+    A15["fprintf(stderr, 'socket() failed\n')"]
+    R16(["Return 1"])
+    A17["int opt = 1<br/>setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, (const char *)&amp;op...<br/>struct sockaddr_in addr<br/>memset(&amp;addr, 0, sizeof(addr))"]
+    A18["addr.sin_family = AF_INET<br/>addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK)<br/>addr.sin_port = htons((uint16_t)port)"]
+    D19{"bind(srv, (struct sockaddr *)&amp;addr, sizeof(addr)) != 0?"}
+    A20["fprintf(stderr, 'bind() failed on 127.0.0.1:%d\n', port)<br/>SOCK_CLOSE(srv)"]
+    R21(["Return 1"])
+    D22{"listen(srv, 16) != 0?"}
+    A23["fprintf(stderr, 'listen() failed\n')<br/>SOCK_CLOSE(srv)"]
+    R24(["Return 1"])
+    A25["printf('BldcMtrDrv SIL Studio running at http://127.0.0.1:%...<br/>printf('Serving frontend from: %s\n', g_web_dir)<br/>fflush(stdout)"]
+    L26{"Loop: int i = 0; i &lt; SIM_MAX_CLIENTS; i++?"}
+    A27["clients[i].fd = SOCK_INVALID<br/>clients[i].len = 0U"]
+    L28{"While: g_running?"}
+    A29["FD_ZERO(&amp;rfds)<br/>FD_SET(srv, &amp;rfds)<br/>sock_t max_fd = srv"]
+    L30{"Loop: int i = 0; i &lt; SIM_MAX_CLIENTS; i++?"}
+    D31{"clients[i].fd != SOCK_INVALID?"}
+    A32["FD_SET(clients[i].fd, &amp;rfds)"]
+    D33{"clients[i].fd &gt; max_fd?"}
+    A34["max_fd = clients[i].fd"]
+    A35["struct timeval tv<br/>tv.tv_sec = 0<br/>tv.tv_usec = 100000<br/>int ready = select((int)max_fd + 1, &amp;rfds, NULL, NULL, &amp;tv)"]
+    D36{"ready &lt;= 0?"}
+    D37{"FD_ISSET(srv, &amp;rfds)?"}
+    A38["sock_t cfd = accept(srv, NULL, NULL)"]
+    D39{"cfd != SOCK_INVALID?"}
+    A40["int nd = 1<br/>setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, (const char *)&amp;nd...<br/>int placed = 0"]
+    L41{"Loop: int i = 0; i &lt; SIM_MAX_CLIENTS; i++?"}
+    D42{"clients[i].fd == SOCK_INVALID?"}
+    A43["clients[i].fd = cfd<br/>clients[i].len = 0U<br/>placed = 1"]
+    D44{"!placed?"}
+    A45["SOCK_CLOSE(cfd)"]
+    L46{"Loop: int i = 0; i &lt; SIM_MAX_CLIENTS; i++?"}
+    D47{"clients[i].fd != SOCK_INVALID &amp;&amp; FD_ISSET(clients[i...?"}
+    A48["size_t avail = sizeof(clients[i].buf) - 1U - clients[i].len<br/>int n = recv(clients[i].fd, clients[i].buf + clients[i].len..."]
+    D49{"n &lt;= 0?"}
+    A50["SOCK_CLOSE(clients[i].fd)<br/>clients[i].fd = SOCK_INVALID<br/>clients[i].len = 0U"]
+    A51["clients[i].len += (size_t)n"]
+    D52{"ProcessClientBuffer(&amp;clients[i]) != 0?"}
+    A53["SOCK_CLOSE(clients[i].fd)<br/>clients[i].fd = SOCK_INVALID<br/>clients[i].len = 0U"]
+    A54["g_running = 0"]
+    D55{"hPhysThread?"}
+    A56["WaitForSingleObject(hPhysThread, 2000)<br/>CloseHandle(hPhysThread)"]
+    D57{"has_phys_thread?"}
+    A58["pthread_join(phys_thread, NULL)"]
+    A59["SimLockDestroy()"]
+    L60{"Loop: int i = 0; i &lt; SIM_MAX_CLIENTS; i++?"}
+    D61{"clients[i].fd != SOCK_INVALID?"}
+    A62["SOCK_CLOSE(clients[i].fd)"]
+    A63["SOCK_CLOSE(srv)<br/>WSACleanup()"]
+    R64(["Return 0"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| D4
+    D4 -->|"Yes"| A5
+    D4 -->|"No"| D6
+    D6 -->|"Yes"| A7
+    A5 --> L3
+    A7 --> L3
+    D6 -->|"No"| L3
+    L3 -->|"No"| A8
+    A8 --> D9
+    D9 -->|"Yes"| A10
+    A10 --> R11
+    D9 -->|"No"| A12
+    A12 --> A13
+    A13 --> D14
+    D14 -->|"Yes"| A15
+    A15 --> R16
+    D14 -->|"No"| A17
+    A17 --> A18
+    A18 --> D19
+    D19 -->|"Yes"| A20
+    A20 --> R21
+    D19 -->|"No"| D22
+    D22 -->|"Yes"| A23
+    A23 --> R24
+    D22 -->|"No"| A25
+    A25 --> L26
+    L26 -->|"Yes"| A27
+    A27 --> L26
+    L26 -->|"No"| L28
+    L28 -->|"Yes"| A29
+    A29 --> L30
+    L30 -->|"Yes"| D31
+    D31 -->|"Yes"| A32
+    A32 --> D33
+    D33 -->|"Yes"| A34
+    A34 --> L30
+    D33 -->|"No"| L30
+    D31 -->|"No"| L30
+    L30 -->|"No"| A35
+    A35 --> D36
+    D36 -->|"Yes"| L28
+    D36 -->|"No"| D37
+    D37 -->|"Yes"| A38
+    A38 --> D39
+    D39 -->|"Yes"| A40
+    A40 --> L41
+    L41 -->|"Yes"| D42
+    D42 -->|"Yes"| A43
+    D42 -->|"No"| L41
+    L41 -->|"No"| D44
+    A43 --> D44
+    D44 -->|"Yes"| A45
+    A45 --> L46
+    D44 -->|"No"| L46
+    D39 -->|"No"| L46
+    D37 -->|"No"| L46
+    L46 -->|"Yes"| D47
+    D47 -->|"Yes"| A48
+    A48 --> D49
+    D49 -->|"Yes"| A50
+    D49 -->|"No"| A51
+    A51 --> D52
+    D52 -->|"Yes"| A53
+    A50 --> L46
+    A53 --> L46
+    D52 -->|"No"| L46
+    D47 -->|"No"| L46
+    L46 -->|"No"| L28
+    L28 -->|"No"| A54
+    A54 --> D55
+    D55 -->|"Yes"| A56
+    A56 --> D57
+    D55 -->|"No"| D57
+    D57 -->|"Yes"| A58
+    A58 --> A59
+    D57 -->|"No"| A59
+    A59 --> L60
+    L60 -->|"Yes"| D61
+    D61 -->|"Yes"| A62
+    A62 --> L60
+    D61 -->|"No"| L60
+    L60 -->|"No"| A63
+    A63 --> R64
+
+    class S1 startNode
+    class L3,D4,D6,D9,D14,D19,D22,L26,L28,L30,D31,D33,D36,D37,D39,L41,D42,D44,L46,D47,D49,D52,D55,D57,L60,D61 decNode
+    class A2,A5,A7,A8,A10,A12,A13,A15,A17,A18,A20,A23,A25,A27,A29,A32,A34,A35,A38,A40,A43,A45,A48,A50,A51,A53,A54,A56,A58,A59,A62,A63 actNode
+    class R11,R16,R21,R24,R64 retNode

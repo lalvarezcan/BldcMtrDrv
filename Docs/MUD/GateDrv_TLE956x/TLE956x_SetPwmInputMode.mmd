@@ -1,0 +1,31 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:1099
+    %% Function: TLE956x_SetPwmInputMode
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_SetPwmInputMode(TLE956x_Drv_t *p_drv, uint8_t use_6pwm)</b><br/>Update only the PWM_NB (3-PWM vs 6-PWM) bit in CSA (0x11)."])
+    D2{"p_drv == NULL?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["reg = (uint16_t)(p_drv-&gt;shadow.csa.reg &amp; (uint16_t)(~TLE956..."]
+    D5{"use_6pwm != 0U?"}
+    A6["reg |= TLE956X_CSA_PWM_NB_MSK"]
+    A7["p_drv-&gt;shadow.csa.reg = reg"]
+    R8(["Return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_CSA, reg)"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    D5 -->|"No"| A7
+    A7 --> R8
+
+    class S1 startNode
+    class D2,D5 decNode
+    class A4,A6,A7 actNode
+    class R3,R8 retNode

@@ -1,0 +1,39 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:216
+    %% Function: TLE956x_QueuePush
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_QueuePush(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd, uin...)</b><br/>Push a command into the priority-capable static ring-buffer FIFO unde..."])
+    D2{"(p_drv == NULL) || (p_cmd == NULL)?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["irq_st = BldcMtrDrv_Hal_Irq_EnterCritical()"]
+    D5{"p_drv-&gt;q_count &gt;= TLE956X_CMD_QUEUE_SIZE?"}
+    A6["p_drv-&gt;queue_overflow_cnt++<br/>BldcMtrDrv_Hal_Irq_ExitCritical(irq_st)"]
+    R7(["Return HAL_ERR_BUSY"])
+    D8{"urgent != 0U?"}
+    A9["p_drv-&gt;q_tail = (p_drv-&gt;q_tail == 0U) ? (uint8_t)(TLE956X_C...<br/>p_drv-&gt;queue[p_drv-&gt;q_tail] = *p_cmd"]
+    A10["p_drv-&gt;queue[p_drv-&gt;q_head] = *p_cmd<br/>p_drv-&gt;q_head = (uint8_t)((p_drv-&gt;q_head + 1U) % TLE956X_CM..."]
+    A11["p_drv-&gt;q_count++<br/>BldcMtrDrv_Hal_Irq_ExitCritical(irq_st)"]
+    R12(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> R7
+    D5 -->|"No"| D8
+    D8 -->|"Yes"| A9
+    D8 -->|"No"| A10
+    A9 --> A11
+    A10 --> A11
+    A11 --> R12
+
+    class S1 startNode
+    class D2,D5,D8 decNode
+    class A4,A6,A9,A10,A11 actNode
+    class R3,R7,R12 retNode

@@ -1,0 +1,61 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Mtr/Mtr.c:221
+    %% Function: Mtr_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Mtr_Init(Mtr_t *p_ctx, const GateDrv_If_t *p_gatedrv, const Se...)</b><br/>Initialize the motor controller, sub-modules, HAL callbacks, and gate..."])
+    D2{"(p_ctx == NULL) || (p_gatedrv == NULL) || (p_gatedr...?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["p_ctx-&gt;gatedrv = *p_gatedrv<br/>p_ctx-&gt;state = MTR_STATE_STANDSTILL<br/>p_ctx-&gt;cmd_duty = 0U<br/>p_ctx-&gt;cmd_dir = CTN_DIR_FORWARD"]
+    A5["p_ctx-&gt;active_dir = CTN_DIR_FORWARD<br/>p_ctx-&gt;align_mode = ALIGN_CFG_DEFAULT_MODE<br/>p_ctx-&gt;align_fixed_sector = ALIGN_CFG_FIXED_SECTOR<br/>p_ctx-&gt;align.prng_state = 0x13579BDFUL"]
+    A6["p_ctx-&gt;fault_flags = MTR_FAULT_NONE<br/>p_ctx-&gt;open_loop_start_us = 0U<br/>p_ctx-&gt;stall_last_check_us = 0U<br/>p_ctx-&gt;stall_miss_counter = 0U"]
+    A7["p_ctx-&gt;isr_fault_pending = MTR_FAULT_NONE<br/>BldcMtrDrv_Hal_Tmr_StopCommCountdown()<br/>BldcMtrDrv_Hal_Pwm_AllOff()<br/>BldcMtrDrv_Hal_Pwm_SetDeadTimeNs(MOTOR_CFG_PWM_DEAD_TIME_NS)"]
+    A8["(void)BldcMtrDrv_Hal_Pwm_SetMode(MOTOR_CFG_DEFAULT_PWM_MODE)<br/>st = Sense_Init(&amp;p_ctx-&gt;sense, p_initial_cal)"]
+    D9{"st != HAL_OK?"}
+    A10["Mtr_EnterFault(p_ctx)"]
+    R11(["Return st"])
+    A12["st = Ctn_Init(&amp;p_ctx-&gt;ctn, &amp;p_ctx-&gt;sense, MOTOR_CFG_OC_THRE..."]
+    D13{"st != HAL_OK?"}
+    A14["Mtr_EnterFault(p_ctx)"]
+    R15(["Return st"])
+    D16{"p_ctx-&gt;gatedrv.p_ops-&gt;init != NULL?"}
+    A17["st = p_ctx-&gt;gatedrv.p_ops-&gt;init(p_ctx-&gt;gatedrv.p_ctx)"]
+    D18{"st != HAL_OK?"}
+    A19["p_ctx-&gt;fault_flags = (uint16_t)(p_ctx-&gt;fault_flags | MTR_FA...<br/>Mtr_EnterFault(p_ctx)"]
+    R20(["Return st"])
+    A21["BldcMtrDrv_Hal_Tmr_DelayNs(200000U)<br/>p_ctx-&gt;isr_fault_pending = MTR_FAULT_NONE<br/>BldcMtrDrv_Hal_Adc_RegisterEocCb(Ctn_OnAdcCompleteIsr, &amp;p_c...<br/>BldcMtrDrv_Hal_Gpio_RegisterZcCb(HAL_PIN_BEMF_XOR, Ctn_OnBe..."]
+    A22["BldcMtrDrv_Hal_Tmr_RegisterCommCb(Ctn_OnCommTimerIsr, &amp;p_ct...<br/>BldcMtrDrv_Hal_Gpio_RegisterFaultCb(HAL_PIN_GATEDRV_FAULT,...<br/>BldcMtrDrv_Hal_Gpio_EnableFaultIrq(HAL_PIN_GATEDRV_FAULT)<br/>Mtr_EnterStandstill(p_ctx)"]
+    R23(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> D9
+    D9 -->|"Yes"| A10
+    A10 --> R11
+    D9 -->|"No"| A12
+    A12 --> D13
+    D13 -->|"Yes"| A14
+    A14 --> R15
+    D13 -->|"No"| D16
+    D16 -->|"Yes"| A17
+    A17 --> D18
+    D18 -->|"Yes"| A19
+    A19 --> R20
+    D18 -->|"No"| A21
+    D16 -->|"No"| A21
+    A21 --> A22
+    A22 --> R23
+
+    class S1 startNode
+    class D2,D9,D13,D16,D18 decNode
+    class A4,A5,A6,A7,A8,A10,A12,A14,A17,A19,A21,A22 actNode
+    class R3,R11,R15,R20,R23 retNode

@@ -1,0 +1,27 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Os/Os.c:132
+    %% Function: Os_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Os_Init(void)</b><br/>Reset OS tick counter, pending flags, run/overrun statistics, and tas..."])
+    A2["Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>g_os_tick_ms = 0U"]
+    L3{"Loop: i = 0U; i &lt; (uint32_t)OS_TASK_COUNT; i++?"}
+    A4["g_os_pending[i] = 0U<br/>g_os_overrun_cnt[i] = 0U<br/>g_os_run_cnt[i] = 0U<br/>g_os_task_hooks[i] = NULL"]
+    A5["g_os_fast_hook = Rte_FastStep<br/>g_os_fast_hook = R_BldcMtrDrv_FastStep<br/>g_os_fast_period_us = 50U<br/>BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    E6(["End"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> L3
+    L3 -->|"No"| A5
+    A5 --> E6
+
+    class S1 startNode
+    class E6 endNode
+    class L3 decNode
+    class A2,A4,A5 actNode

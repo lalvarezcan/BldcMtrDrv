@@ -1,0 +1,38 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:359
+    %% Function: EXTI9_5_IRQHandler
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>EXTI9_5_IRQHandler(void)</b><br/>Shared EXTI9_5 ISR handling TLE956x INTN fault (PC7 / EXTI7) and BEMF..."])
+    D2{"LL_EXTI_IsActiveFlag_0_31(LL_EXTI_LINE_7) != 0U?"}
+    A3["LL_EXTI_ClearFlag_0_31(LL_EXTI_LINE_7)"]
+    D4{"g_intn_cb != NULL?"}
+    A5["g_intn_cb(g_intn_ctx)"]
+    D6{"LL_EXTI_IsActiveFlag_0_31(LL_EXTI_LINE_5) != 0U?"}
+    A7["LL_EXTI_ClearFlag_0_31(LL_EXTI_LINE_5)"]
+    D8{"(g_bemf_sample_mode == HAL_BEMF_SAMPLE_EXT_IRQ) &amp;&amp;...?"}
+    A9["Stm32_SampleBemfPinsAndNotify()"]
+    E10(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| A3
+    A3 --> D4
+    D4 -->|"Yes"| A5
+    A5 --> D6
+    D4 -->|"No"| D6
+    D2 -->|"No"| D6
+    D6 -->|"Yes"| A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    A9 --> E10
+    D8 -->|"No"| E10
+    D6 -->|"No"| E10
+
+    class S1 startNode
+    class E10 endNode
+    class D2,D4,D6,D8 decNode
+    class A3,A5,A7,A9 actNode

@@ -1,0 +1,81 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1688
+    %% Function: ProcessClientBuffer
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>ProcessClientBuffer(ClientConn_t *c)</b><br/>Parse and dispatch all complete HTTP/1.1 requests buffered for a clie..."])
+    L2{"Loop: ;;?"}
+    A3["c-&gt;buf[c-&gt;len] = '\0'<br/>char *hdr_end = strstr(c-&gt;buf, '\r\n\r\n')"]
+    D4{"!hdr_end?"}
+    R5(["Return 0"])
+    A6["size_t hdr_len = (size_t)(hdr_end - c-&gt;buf) + 4U<br/>size_t content_len = 0U<br/>const char *cl = strstr(c-&gt;buf, 'Content-Length:')"]
+    D7{"!cl?"}
+    A8["cl = strstr(c-&gt;buf, 'content-length:')"]
+    D9{"cl &amp;&amp; cl &lt; hdr_end?"}
+    A10["content_len = (size_t)strtoul(cl + 15, NULL, 10)"]
+    D11{"hdr_len + content_len &gt; sizeof(c-&gt;buf) - 1U?"}
+    R12(["Return -1"])
+    D13{"c-&gt;len &lt; hdr_len + content_len?"}
+    R14(["Return 0"])
+    A15["char method[16] = { 0 }<br/>char path[256] = { 0 }"]
+    D16{"sscanf(c-&gt;buf, '%15s %255s', method, path) != 2?"}
+    R17(["Return -1"])
+    A18["int keep_alive = 1<br/>const char *conn = strstr(c-&gt;buf, 'Connection: close')"]
+    D19{"!conn?"}
+    A20["conn = strstr(c-&gt;buf, 'connection: close')"]
+    D21{"conn &amp;&amp; conn &lt; hdr_end?"}
+    A22["keep_alive = 0"]
+    A23["char saved = c-&gt;buf[hdr_len + content_len]<br/>c-&gt;buf[hdr_len + content_len] = '\0'<br/>const char *body = c-&gt;buf + hdr_len<br/>HandleHttpRequest(c-&gt;fd, method, path, body, keep_alive)"]
+    A24["c-&gt;buf[hdr_len + content_len] = saved<br/>size_t consumed = hdr_len + content_len"]
+    D25{"c-&gt;len &gt; consumed?"}
+    A26["memmove(c-&gt;buf, c-&gt;buf + consumed, c-&gt;len - consumed)<br/>c-&gt;len -= consumed"]
+    A27["c-&gt;len = 0U"]
+    D28{"!keep_alive?"}
+    R29(["Return -1"])
+    E30(["End"])
+
+    S1 --> L2
+    L2 -->|"Yes"| A3
+    A3 --> D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> D11
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| R12
+    D11 -->|"No"| D13
+    D13 -->|"Yes"| R14
+    D13 -->|"No"| A15
+    A15 --> D16
+    D16 -->|"Yes"| R17
+    D16 -->|"No"| A18
+    A18 --> D19
+    D19 -->|"Yes"| A20
+    A20 --> D21
+    D19 -->|"No"| D21
+    D21 -->|"Yes"| A22
+    A22 --> A23
+    D21 -->|"No"| A23
+    A23 --> A24
+    A24 --> D25
+    D25 -->|"Yes"| A26
+    D25 -->|"No"| A27
+    A26 --> D28
+    A27 --> D28
+    D28 -->|"Yes"| R29
+    D28 -->|"No"| L2
+    L2 -->|"No"| E30
+
+    class S1 startNode
+    class E30 endNode
+    class L2,D4,D7,D9,D11,D13,D16,D19,D21,D25,D28 decNode
+    class A3,A6,A8,A10,A15,A18,A20,A22,A23,A24,A26,A27 actNode
+    class R5,R12,R14,R17,R29 retNode

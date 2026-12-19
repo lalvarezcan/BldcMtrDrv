@@ -1,0 +1,158 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x_Adapter.c:63
+    %% Function: TLE956x_Op_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_Op_Init(void *p_raw_ctx)</b><br/>Initialize the TLE956x SBC over SPI in 3 bounded synchronous phases:..."])
+    A2["TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return HAL_ERR_PARAM"])
+    A5["st = TLE956x_MapGain(p_ctx-&gt;cfg.init_gain_vv, &amp;csa_gain)"]
+    D6{"st != HAL_OK?"}
+    R7(["Return st"])
+    A8["st = TLE956x_InitContext(&amp;p_ctx-&gt;drv, HAL_SPI_DEV_GATEDRV,..."]
+    D9{"st != HAL_OK?"}
+    R10(["Return st"])
+    D11{"p_ctx-&gt;cfg.use_custom_profile != 0U?"}
+    A12["chg_step = (p_ctx-&gt;cfg.gate_chg_step != 0U) ? p_ctx-&gt;cfg.ga...<br/>dchg_step = (p_ctx-&gt;cfg.gate_dchg_step != 0U) ? p_ctx-&gt;cfg....<br/>fw_step = (p_ctx-&gt;cfg.gate_fw_step != 0U) ? p_ctx-&gt;cfg.gate...<br/>vds_hs = p_ctx-&gt;cfg.vds_hs_th"]
+    A13["vds_ls = p_ctx-&gt;cfg.vds_ls_th<br/>vds_filt = p_ctx-&gt;cfg.vds_filt<br/>csa_cap = p_ctx-&gt;cfg.csa_cap<br/>csa_oc_th = p_ctx-&gt;cfg.csa_oc_th"]
+    A14["wd_mode = p_ctx-&gt;cfg.wd_mode<br/>wd_period = p_ctx-&gt;cfg.wd_period"]
+    A15["chg_step = 63U<br/>dchg_step = 63U<br/>fw_step = 63U<br/>vds_hs = TLE956X_VDS_TH_400MV"]
+    A16["vds_ls = TLE956X_VDS_TH_400MV<br/>vds_filt = TLE956X_VDS_FILT_6US<br/>csa_cap = TLE956X_CSA_CAP_2NF<br/>csa_oc_th = TLE956X_CSA_OC_TH4"]
+    A17["wd_mode = TLE956X_WD_TIMEOUT<br/>wd_period = TLE956X_WD_500MS"]
+    A18["csa_dir = (p_ctx-&gt;cfg.init_csa_dir == GATEDRV_CSA_BIDIRECTI...<br/>p_ctx-&gt;init_fail_step = 0U"]
+    D19{"(st = TLE956x_QueueClearStatus(&amp;p_ctx-&gt;drv, TLE956X...?"}
+    A20["p_ctx-&gt;init_fail_step = 1U"]
+    R21(["Return st"])
+    D22{"(st = TLE956x_QueueCrcRecovery(&amp;p_ctx-&gt;drv)) != HAL_OK?"}
+    A23["p_ctx-&gt;init_fail_step = 1U"]
+    R24(["Return st"])
+    D25{"(st = TLE956x_QueueClearStatus(&amp;p_ctx-&gt;drv, TLE956X...?"}
+    A26["p_ctx-&gt;init_fail_step = 1U"]
+    R27(["Return st"])
+    D28{"(st = TLE956x_QueueClearStatus(&amp;p_ctx-&gt;drv, TLE956X...?"}
+    A29["p_ctx-&gt;init_fail_step = 1U"]
+    R30(["Return st"])
+    D31{"(st = TLE956x_FlushSyncIgnoreCrc(&amp;p_ctx-&gt;drv, TLE95...?"}
+    A32["p_ctx-&gt;init_fail_step = 2U"]
+    R33(["Return st"])
+    A34["p_ctx-&gt;drv.crc_err_cnt = 0U"]
+    D35{"(st = TLE956x_QueueReadReg(&amp;p_ctx-&gt;drv, TLE956X_REG...?"}
+    A36["p_ctx-&gt;init_fail_step = 3U"]
+    R37(["Return st"])
+    D38{"(st = TLE956x_FlushSync(&amp;p_ctx-&gt;drv, TLE956X_INIT_F...?"}
+    A39["p_ctx-&gt;init_fail_step = 4U"]
+    R40(["Return st"])
+    D41{"(p_ctx-&gt;drv.crc_err_cnt != 0U) || (p_ctx-&gt;drv.spi_e...?"}
+    A42["p_ctx-&gt;init_fail_step = 5U"]
+    R43(["Return HAL_ERR_HW"])
+    D44{"(st = TLE956x_ConfigSupply(&amp;p_ctx-&gt;drv, 0x0000U)) !...?"}
+    R45(["Return st"])
+    D46{"(st = TLE956x_ConfigGenCtrl(&amp;p_ctx-&gt;drv, 1U, TLE956...?"}
+    R47(["Return st"])
+    D48{"(st = TLE956x_ConfigCsa(&amp;p_ctx-&gt;drv, 1U, csa_gain,...?"}
+    R49(["Return st"])
+    D50{"(st = TLE956x_ConfigVds(&amp;p_ctx-&gt;drv, vds_hs, vds_ls...?"}
+    R51(["Return st"])
+    L52{"Loop: ph = 0U; ph &lt; 3U; ph++?"}
+    D53{"(st = TLE956x_ConfigGateCurrents(&amp;p_ctx-&gt;drv, ph, c...?"}
+    R54(["Return st"])
+    D55{"(st = TLE956x_FlushSync(&amp;p_ctx-&gt;drv, TLE956X_INIT_F...?"}
+    A56["p_ctx-&gt;init_fail_step = 6U"]
+    R57(["Return st"])
+    D58{"(st = TLE956x_SetStageEnableSafe(&amp;p_ctx-&gt;drv, 1U))...?"}
+    A59["p_ctx-&gt;init_fail_step = 7U"]
+    R60(["Return st"])
+    D61{"(st = TLE956x_ConfigWatchdog(&amp;p_ctx-&gt;drv, wd_mode,...?"}
+    A62["p_ctx-&gt;init_fail_step = 7U"]
+    R63(["Return st"])
+    D64{"(st = TLE956x_FlushSync(&amp;p_ctx-&gt;drv, TLE956X_INIT_F...?"}
+    A65["p_ctx-&gt;init_fail_step = 8U"]
+    R66(["Return st"])
+    D67{"(p_ctx-&gt;drv.crc_err_cnt != 0U) || (p_ctx-&gt;drv.spi_e...?"}
+    A68["p_ctx-&gt;init_fail_step = 9U"]
+    R69(["Return HAL_ERR_HW"])
+    A70["p_ctx-&gt;active_gain_vv = p_ctx-&gt;cfg.init_gain_vv<br/>p_ctx-&gt;active_csa_dir = p_ctx-&gt;cfg.init_csa_dir<br/>p_ctx-&gt;stage_enabled = 1U<br/>p_ctx-&gt;initialized = 1U"]
+    R71(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> D6
+    D6 -->|"Yes"| R7
+    D6 -->|"No"| A8
+    A8 --> D9
+    D9 -->|"Yes"| R10
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| A12
+    A12 --> A13
+    A13 --> A14
+    D11 -->|"No"| A15
+    A15 --> A16
+    A16 --> A17
+    A14 --> A18
+    A17 --> A18
+    A18 --> D19
+    D19 -->|"Yes"| A20
+    A20 --> R21
+    D19 -->|"No"| D22
+    D22 -->|"Yes"| A23
+    A23 --> R24
+    D22 -->|"No"| D25
+    D25 -->|"Yes"| A26
+    A26 --> R27
+    D25 -->|"No"| D28
+    D28 -->|"Yes"| A29
+    A29 --> R30
+    D28 -->|"No"| D31
+    D31 -->|"Yes"| A32
+    A32 --> R33
+    D31 -->|"No"| A34
+    A34 --> D35
+    D35 -->|"Yes"| A36
+    A36 --> R37
+    D35 -->|"No"| D38
+    D38 -->|"Yes"| A39
+    A39 --> R40
+    D38 -->|"No"| D41
+    D41 -->|"Yes"| A42
+    A42 --> R43
+    D41 -->|"No"| D44
+    D44 -->|"Yes"| R45
+    D44 -->|"No"| D46
+    D46 -->|"Yes"| R47
+    D46 -->|"No"| D48
+    D48 -->|"Yes"| R49
+    D48 -->|"No"| D50
+    D50 -->|"Yes"| R51
+    D50 -->|"No"| L52
+    L52 -->|"Yes"| D53
+    D53 -->|"Yes"| R54
+    D53 -->|"No"| L52
+    L52 -->|"No"| D55
+    D55 -->|"Yes"| A56
+    A56 --> R57
+    D55 -->|"No"| D58
+    D58 -->|"Yes"| A59
+    A59 --> R60
+    D58 -->|"No"| D61
+    D61 -->|"Yes"| A62
+    A62 --> R63
+    D61 -->|"No"| D64
+    D64 -->|"Yes"| A65
+    A65 --> R66
+    D64 -->|"No"| D67
+    D67 -->|"Yes"| A68
+    A68 --> R69
+    D67 -->|"No"| A70
+    A70 --> R71
+
+    class S1 startNode
+    class D3,D6,D9,D11,D19,D22,D25,D28,D31,D35,D38,D41,D44,D46,D48,D50,L52,D53,D55,D58,D61,D64,D67 decNode
+    class A2,A5,A8,A12,A13,A14,A15,A16,A17,A18,A20,A23,A26,A29,A32,A34,A36,A39,A42,A56,A59,A62,A65,A68,A70 actNode
+    class R4,R7,R10,R21,R24,R27,R30,R33,R37,R40,R43,R45,R47,R49,R51,R54,R57,R60,R63,R66,R69,R71 retNode

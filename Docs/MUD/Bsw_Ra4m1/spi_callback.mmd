@@ -1,0 +1,42 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:550
+    %% Function: spi_callback
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>spi_callback(spi_callback_args_t *p_args)</b><br/>FSP SPI1 transfer-completion callback for both sync and async transfe..."])
+    A2["Hal_Status_t st = HAL_OK"]
+    D3{"p_args != NULL?"}
+    D4{"p_args-&gt;event == SPI_EVENT_TRANSFER_COMPLETE?"}
+    A5["g_spi_done = 1U<br/>st = HAL_OK"]
+    A6["g_spi_err = 1U<br/>g_spi_done = 1U<br/>st = HAL_ERR_HW"]
+    D7{"g_spi_async_busy != 0U?"}
+    A8["Hal_Spi_DoneCb_t cb = g_spi_async_cb<br/>void *ctx = g_spi_async_ctx<br/>(void)R_IOPORT_PinWrite(&amp;g_ioport_ctrl, Ra4m1_FspPin(HAL_PI...<br/>g_spi_csn_high_tick = R_GPT0-&gt;GTCNT"]
+    A9["g_spi_csn_stamp_ok = 1U<br/>g_spi_async_busy = 0U<br/>g_spi_async_cb = NULL<br/>g_spi_async_ctx = NULL"]
+    D10{"cb != NULL?"}
+    A11["cb(st, ctx)"]
+    E12(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| D4
+    D4 -->|"Yes"| A5
+    D4 -->|"No"| A6
+    A5 --> D7
+    A6 --> D7
+    D3 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> A9
+    A9 --> D10
+    D10 -->|"Yes"| A11
+    A11 --> E12
+    D10 -->|"No"| E12
+    D7 -->|"No"| E12
+
+    class S1 startNode
+    class E12 endNode
+    class D3,D4,D7,D10 decNode
+    class A2,A5,A6,A8,A9,A11 actNode

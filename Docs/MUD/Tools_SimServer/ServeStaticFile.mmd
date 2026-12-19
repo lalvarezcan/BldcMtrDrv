@@ -1,0 +1,53 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1172
+    %% Function: ServeStaticFile
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>ServeStaticFile(sock_t fd, const char *url_path, int keep_alive)</b><br/>Serve a static frontend file from 'g_web_dir' with directory-traversa..."])
+    A2["const char *rel = (strcmp(url_path, '/') == 0) ? 'index.htm..."]
+    D3{"strstr(rel, '..') != NULL || strchr(rel, '\\') != NULL?"}
+    A4["const char *msg = '403 Forbidden'<br/>SendHttpResponse(fd, 403, 'Forbidden', 'text/plain', msg, s..."]
+    R5(["Return"])
+    A6["snprintf(full, sizeof(full), '%s/%s', g_web_dir, rel)<br/>FILE *fp = fopen(full, 'rb')"]
+    D7{"!fp?"}
+    A8["const char *msg = '404 Not Found'<br/>SendHttpResponse(fd, 404, 'Not Found', 'text/plain', msg, s..."]
+    R9(["Return"])
+    A10["fseek(fp, 0, SEEK_END)<br/>long fsize = ftell(fp)<br/>fseek(fp, 0, SEEK_SET)"]
+    D11{"fsize &lt; 0 || fsize &gt; 4 * 1024 * 1024?"}
+    A12["fclose(fp)<br/>const char *msg = '500 File Too Large'<br/>SendHttpResponse(fd, 500, 'Internal Server Error', 'text/pl..."]
+    R13(["Return"])
+    A14["char *data = (char *)malloc((size_t)fsize + 1U)"]
+    D15{"!data?"}
+    A16["fclose(fp)"]
+    R17(["Return"])
+    A18["size_t got = fread(data, 1, (size_t)fsize, fp)<br/>fclose(fp)<br/>SendHttpResponse(fd, 200, 'OK', MimeTypeOf(full), data, got...<br/>free(data)"]
+    E19(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> R5
+    D3 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> R9
+    D7 -->|"No"| A10
+    A10 --> D11
+    D11 -->|"Yes"| A12
+    A12 --> R13
+    D11 -->|"No"| A14
+    A14 --> D15
+    D15 -->|"Yes"| A16
+    A16 --> R17
+    D15 -->|"No"| A18
+    A18 --> E19
+
+    class S1 startNode
+    class E19 endNode
+    class D3,D7,D11,D15 decNode
+    class A2,A4,A6,A8,A10,A12,A14,A16,A18 actNode
+    class R5,R9,R13,R17 retNode

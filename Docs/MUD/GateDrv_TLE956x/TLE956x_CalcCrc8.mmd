@@ -1,0 +1,19 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:506
+    %% Function: TLE956x_CalcCrc8
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_CalcCrc8(const uint8_t data[3])</b><br/>Compute AUTOSAR CRC8-H2F (poly 0x2F, init 0xFF, final XOR 0xFF) direc..."])
+    A2["uint8_t crc = 0xFFU<br/>crc = k_Crc8H2fRefLut[(uint8_t)(crc ^ data[0])]<br/>crc = k_Crc8H2fRefLut[(uint8_t)(crc ^ data[1])]<br/>crc = k_Crc8H2fRefLut[(uint8_t)(crc ^ data[2])]"]
+    R3(["Return (uint8_t)(crc ^ 0xFFU)"])
+
+    S1 --> A2
+    A2 --> R3
+
+    class S1 startNode
+    class A2 actNode
+    class R3 retNode

@@ -1,0 +1,27 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:1644
+    %% Function: main
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>main(void)</b><br/>Host test runner entry point: executes all 16 unit, integration, and..."])
+    A2["printf('Running BldcMtrDrv sensorless Q15 + 6-MOSFET SIL te...<br/>RUN_TEST(test_q15_math_and_phase_advance)<br/>RUN_TEST(test_sense_and_tle9563_spi)<br/>RUN_TEST(test_ipd_success_skips_align)"]
+    A3["RUN_TEST(test_ipd_fail_fallback_to_align_fixed_and_random)<br/>RUN_TEST(test_open_loop_to_running_and_q15_countdown)<br/>RUN_TEST(test_stall_and_duty_lt_20_recovery)<br/>RUN_TEST(test_protections_discrete_telemetry_autosar)"]
+    A4["RUN_TEST(test_sw_xor_3pin_mode_identical_behavior)<br/>RUN_TEST(test_6pwm_3pwm_and_halfbridge_deadtime)<br/>RUN_TEST(test_closed_loop_sil_maxon_eci40)<br/>RUN_TEST(test_closed_loop_sil_reverse_and_reversal)"]
+    A5["RUN_TEST(test_pwm_16khz_bemf_sampling_mode)<br/>RUN_TEST(test_ra4m1_zc_sync_startup_and_polarity_diag)<br/>RUN_TEST(test_os_periodic_scheduler)<br/>RUN_TEST(test_speed_controller_q15_pi_and_rte)"]
+    A6["RUN_TEST(test_tle956x_cleanroom_features_and_lin)<br/>printf('ALL %d SENSORLESS &amp; SIL TEST SUITES PASSED!\n', g_t..."]
+    R7(["Return 0"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> R7
+
+    class S1 startNode
+    class A2,A3,A4,A5,A6 actNode
+    class R7 retNode

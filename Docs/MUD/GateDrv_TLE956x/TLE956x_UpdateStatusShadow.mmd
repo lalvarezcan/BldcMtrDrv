@@ -1,0 +1,95 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:148
+    %% Function: TLE956x_UpdateStatusShadow
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_UpdateStatusShadow(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t val)</b><br/>Store a freshly read 16-bit status register into the RAM shadow and p..."])
+    A2["TLE956x_Shadow_t *p_sh = &amp;p_drv-&gt;shadow"]
+    SW3{"Switch: addr"}
+    A4["p_sh-&gt;sup_stat.reg = val"]
+    A5["p_sh-&gt;therm_stat.reg = val"]
+    A6["p_sh-&gt;dev_stat.reg = val"]
+    A7["p_sh-&gt;bus_stat.reg = val"]
+    A8["p_sh-&gt;wk_stat.reg = val"]
+    A9["p_sh-&gt;wk_lvl_stat = val"]
+    A10["p_sh-&gt;hs_ol_oc_ot = val"]
+    A11["p_sh-&gt;gen_stat.reg = val"]
+    A12["p_sh-&gt;tdreg = val"]
+    A13["p_sh-&gt;dsov.reg = val"]
+    A14["p_sh-&gt;eff_tdon_off[0] = val"]
+    A15["p_sh-&gt;eff_tdon_off[1] = val"]
+    A16["p_sh-&gt;eff_tdon_off[2] = val"]
+    A17["p_sh-&gt;trise_fall[0] = val"]
+    A18["p_sh-&gt;trise_fall[1] = val"]
+    A19["p_sh-&gt;trise_fall[2] = val"]
+    A20["p_sh-&gt;swk_stat = val"]
+    A21["p_sh-&gt;swk_ecnt_stat = val"]
+    A22["p_sh-&gt;swk_cdr_stat = val"]
+    A23["p_sh-&gt;swk_osc_cal = val"]
+    A24["p_sh-&gt;fam_prod_stat.reg = val"]
+    D25{"p_drv-&gt;variant == TLE956X_VARIANT_AUTO?"}
+    A26["TLE956x_Variant_t detected = TLE956x_DecodeVariant(val)"]
+    D27{"detected != TLE956X_VARIANT_AUTO?"}
+    A28["p_drv-&gt;variant = detected"]
+    E29(["End"])
+
+    S1 --> A2
+    A2 --> SW3
+    SW3 -->|"TLE956X_REG_SUP_STAT"| A4
+    SW3 -->|"TLE956X_REG_THERM_STAT"| A5
+    SW3 -->|"TLE956X_REG_DEV_STAT"| A6
+    SW3 -->|"TLE956X_REG_BUS_STAT"| A7
+    SW3 -->|"TLE956X_REG_WK_STAT"| A8
+    SW3 -->|"TLE956X_REG_WK_LVL_STAT"| A9
+    SW3 -->|"TLE956X_REG_HS_OL_OC_OT"| A10
+    SW3 -->|"TLE956X_REG_GEN_STAT"| A11
+    SW3 -->|"TLE956X_REG_TDREG"| A12
+    SW3 -->|"TLE956X_REG_DSOV"| A13
+    SW3 -->|"TLE956X_REG_EFF_TDON_OFF1"| A14
+    SW3 -->|"TLE956X_REG_EFF_TDON_OFF2"| A15
+    SW3 -->|"TLE956X_REG_EFF_TDON_OFF3"| A16
+    SW3 -->|"TLE956X_REG_TRISE_FALL1"| A17
+    SW3 -->|"TLE956X_REG_TRISE_FALL2"| A18
+    SW3 -->|"TLE956X_REG_TRISE_FALL3"| A19
+    SW3 -->|"TLE956X_REG_SWK_STAT"| A20
+    SW3 -->|"TLE956X_REG_SWK_ECNT_STAT"| A21
+    SW3 -->|"TLE956X_REG_SWK_CDR_STAT"| A22
+    SW3 -->|"TLE956X_REG_SWK_OSC_CAL"| A23
+    SW3 -->|"TLE956X_REG_FAM_PROD_STAT"| A24
+    A24 --> D25
+    D25 -->|"Yes"| A26
+    A26 --> D27
+    D27 -->|"Yes"| A28
+    A4 --> E29
+    A5 --> E29
+    A6 --> E29
+    A7 --> E29
+    A8 --> E29
+    A9 --> E29
+    A10 --> E29
+    A11 --> E29
+    A12 --> E29
+    A13 --> E29
+    A14 --> E29
+    A15 --> E29
+    A16 --> E29
+    A17 --> E29
+    A18 --> E29
+    A19 --> E29
+    A20 --> E29
+    A21 --> E29
+    A22 --> E29
+    A23 --> E29
+    A28 --> E29
+    D27 -->|"No"| E29
+    D25 -->|"No"| E29
+    SW3 -->|"default"| E29
+
+    class S1 startNode
+    class E29 endNode
+    class SW3,D25,D27 decNode
+    class A2,A4,A5,A6,A7,A8,A9,A10,A11,A12,A13,A14,A15,A16,A17,A18,A19,A20,A21,A22,A23,A24,A26,A28 actNode

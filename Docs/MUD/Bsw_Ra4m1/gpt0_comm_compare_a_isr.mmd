@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:473
+    %% Function: gpt0_comm_compare_a_isr
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>gpt0_comm_compare_a_isr(void)</b><br/>32-bit one-shot commutation countdown expiry ISR (GPT0 GTCCRA compare..."])
+    A2["NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn)<br/>R_GPT0-&gt;GTST_b.TCFA = 0U<br/>R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn)"]
+    D3{"g_comm_cb != NULL?"}
+    A4["g_comm_cb(g_comm_ctx)"]
+    E5(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> E5
+    D3 -->|"No"| E5
+
+    class S1 startNode
+    class E5 endNode
+    class D3 decNode
+    class A2,A4 actNode

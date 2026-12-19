@@ -1,0 +1,102 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:760
+    %% Function: FindScopeTriggerWindow
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>FindScopeTriggerWindow(const SimEngine_t *e, Mtr_State_t st, int scope_trigg...)</b><br/>Locate the oscilloscope capture window [t_base_0, t_base_1] in the ri..."])
+    A2["uint32_t base_start = 0U<br/>uint32_t base_end = e-&gt;ring_count<br/>double t_base_0 = 0.0<br/>double t_base_1 = 0.0"]
+    A3["int is_trig = 0<br/>int act_cycles = 1<br/>double abs_rpm = fabs(e-&gt;plant.speed_rpm)"]
+    D4{"e-&gt;ring_count &gt; 32U &amp;&amp; scope_triggered &amp;&amp; st == MTR...?"}
+    A5["int fwd = (e-&gt;plant.speed_rpm &gt;= 0.0) ? 1 : 0<br/>double ref_deg = fwd ? 0.0 : 240.0"]
+    D6{"e-&gt;trig_valid &amp;&amp; e-&gt;trig_dir == (fwd ? 1 : -1)?"}
+    A7["ref_deg = atan2(e-&gt;trig_sin, e-&gt;trig_cos) * (180.0 / 3.1415..."]
+    D8{"ref_deg &lt; 0.0?"}
+    A9["ref_deg += 360.0"]
+    A10["double pole_pairs = (e-&gt;plant.params.pole_pairs &gt; 0U) ? (do...<br/>double expected_cyc_us = 60.0e6 / (abs_rpm * pole_pairs)<br/>int min_sep_knots = (int)(expected_cyc_us / (double)SIM_PHY..."]
+    D11{"min_sep_knots &lt; 20?"}
+    A12["min_sep_knots = 20"]
+    A13["int edge_cnt = 0"]
+    L14{"Loop: int idx = (int)e-&gt;ring_count - 1; idx &gt; 0 &amp;&amp; ed...?"}
+    D15{"edge_cnt &gt; 0 &amp;&amp; (edge_idx[edge_cnt - 1] - idx) &lt; mi...?"}
+    A16["const SimSample_t *sc = RingGet(e, (uint32_t)idx)<br/>const SimSample_t *sp = RingGet(e, (uint32_t)(idx - 1))<br/>double dc = SignedAngleDiffDeg(sc-&gt;theta_e, ref_deg)<br/>double dp = SignedAngleDiffDeg(sp-&gt;theta_e, ref_deg)"]
+    D17{"fwd?"}
+    D18{"dp &lt; 0.0 &amp;&amp; dp &gt; -90.0 &amp;&amp; dc &gt;= 0.0 &amp;&amp; dc &lt; 90.0?"}
+    A19["double denom = dc - dp<br/>double frac = (denom &gt; 1e-9) ? (-dp / denom) : 0.0<br/>edge_idx[edge_cnt] = idx<br/>edge_t_ms[edge_cnt] = sp-&gt;t_ms + frac * (sc-&gt;t_ms - sp-&gt;t_ms)"]
+    A20["edge_cnt++"]
+    D21{"dp &gt; 0.0 &amp;&amp; dp &lt; 90.0 &amp;&amp; dc &lt;= 0.0 &amp;&amp; dc &gt; -90.0?"}
+    A22["double denom = dp - dc<br/>double frac = (denom &gt; 1e-9) ? (dp / denom) : 0.0<br/>edge_idx[edge_cnt] = idx<br/>edge_t_ms[edge_cnt] = sp-&gt;t_ms + frac * (sc-&gt;t_ms - sp-&gt;t_ms)"]
+    A23["edge_cnt++"]
+    D24{"edge_cnt &gt;= 2?"}
+    A25["act_cycles = edge_cnt - 1<br/>base_start = (uint32_t)edge_idx[edge_cnt - 1]<br/>base_end = (uint32_t)edge_idx[0]<br/>t_base_0 = edge_t_ms[edge_cnt - 1]"]
+    A26["t_base_1 = edge_t_ms[0]<br/>is_trig = 1"]
+    D27{"!is_trig &amp;&amp; e-&gt;ring_count &gt; 1U?"}
+    A28["double t_end = RingGet(e, e-&gt;ring_count - 1U)-&gt;t_ms<br/>double t_min = t_end - window_ms<br/>base_start = 0U"]
+    L29{"Loop: uint32_t i = e-&gt;ring_count; i &gt; 0U; i--?"}
+    D30{"RingGet(e, i - 1U)-&gt;t_ms &lt;= t_min?"}
+    A31["base_start = i - 1U"]
+    A32["base_end = e-&gt;ring_count<br/>t_base_0 = (base_end &gt; base_start) ? RingGet(e, base_start)...<br/>t_base_1 = (base_end &gt; base_start) ? RingGet(e, base_end -..."]
+    D33{"t_base_1 &lt;= t_base_0?"}
+    A34["t_base_1 = t_base_0 + 0.01"]
+    A35["*out_base_start = base_start<br/>*out_base_end = base_end<br/>*out_t_base_0 = t_base_0<br/>*out_t_base_1 = t_base_1"]
+    A36["*out_is_triggered = is_trig<br/>*out_actual_cycles = act_cycles"]
+    E37(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> D4
+    D4 -->|"Yes"| A5
+    A5 --> D6
+    D6 -->|"Yes"| A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    A9 --> A10
+    D8 -->|"No"| A10
+    D6 -->|"No"| A10
+    A10 --> D11
+    D11 -->|"Yes"| A12
+    A12 --> A13
+    D11 -->|"No"| A13
+    A13 --> L14
+    L14 -->|"Yes"| D15
+    D15 -->|"Yes"| L14
+    D15 -->|"No"| A16
+    A16 --> D17
+    D17 -->|"Yes"| D18
+    D18 -->|"Yes"| A19
+    A19 --> A20
+    D17 -->|"No"| D21
+    D21 -->|"Yes"| A22
+    A22 --> A23
+    A20 --> L14
+    D18 -->|"No"| L14
+    A23 --> L14
+    D21 -->|"No"| L14
+    L14 -->|"No"| D24
+    D24 -->|"Yes"| A25
+    A25 --> A26
+    A26 --> D27
+    D24 -->|"No"| D27
+    D4 -->|"No"| D27
+    D27 -->|"Yes"| A28
+    A28 --> L29
+    L29 -->|"Yes"| D30
+    D30 -->|"Yes"| A31
+    D30 -->|"No"| L29
+    L29 -->|"No"| A32
+    A31 --> A32
+    A32 --> D33
+    D27 -->|"No"| D33
+    D33 -->|"Yes"| A34
+    A34 --> A35
+    D33 -->|"No"| A35
+    A35 --> A36
+    A36 --> E37
+
+    class S1 startNode
+    class E37 endNode
+    class D4,D6,D8,D11,L14,D15,D17,D18,D21,D24,D27,L29,D30,D33 decNode
+    class A2,A3,A5,A7,A9,A10,A12,A13,A16,A19,A20,A22,A23,A25,A26,A28,A31,A32,A34,A35,A36 actNode

@@ -1,0 +1,52 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_Startup.c:144
+    %% Function: SystemInit
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SystemInit(void)</b><br/>Configure Cortex-M4F FPU and STM32G431RB PLL to 170 MHz from HSI16 vi..."])
+    A2["SCB-&gt;CPACR |= ((3UL &lt;&lt; 20U) | (3UL &lt;&lt; 22U))<br/>__DSB()<br/>__ISB()<br/>SCB-&gt;VTOR = FLASH_BASE"]
+    A3["LL_RCC_SetAHBPrescaler(LL_RCC_SYSCLK_DIV_2)<br/>LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_PWR)<br/>LL_PWR_EnableRange1BoostMode()<br/>LL_FLASH_SetLatency(LL_FLASH_LATENCY_4)"]
+    L4{"While: LL_FLASH_GetLatency() != LL_FLASH_LATENCY_4?"}
+    A5["LL_FLASH_EnablePrefetch()<br/>LL_FLASH_EnableInstCache()<br/>LL_FLASH_EnableDataCache()<br/>LL_RCC_HSI_Enable()"]
+    L6{"While: LL_RCC_HSI_IsReady() == 0U?"}
+    A7["LL_RCC_PLL_Disable()"]
+    L8{"While: LL_RCC_PLL_IsReady() != 0U?"}
+    A9["LL_RCC_PLL_ConfigDomain_SYS(LL_RCC_PLLSOURCE_HSI, LL_RCC_PL...<br/>LL_RCC_PLL_EnableDomain_SYS()<br/>LL_RCC_PLL_Enable()"]
+    L10{"While: LL_RCC_PLL_IsReady() == 0U?"}
+    A11["LL_RCC_SetSysClkSource(LL_RCC_SYS_CLKSOURCE_PLL)"]
+    L12{"While: LL_RCC_GetSysClkSource() != LL_RCC_SYS_CLKSOURC...?"}
+    L13{"Loop: delay = 0U; delay &lt; 300U; delay++?"}
+    A14["__NOP()"]
+    A15["LL_RCC_SetAHBPrescaler(LL_RCC_SYSCLK_DIV_1)<br/>LL_RCC_SetAPB1Prescaler(LL_RCC_APB1_DIV_1)<br/>LL_RCC_SetAPB2Prescaler(LL_RCC_APB2_DIV_1)<br/>SystemCoreClock = 170000000UL"]
+    E16(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> L4
+    L4 -->|"Yes"| L4
+    L4 -->|"No"| A5
+    A5 --> L6
+    L6 -->|"Yes"| L6
+    L6 -->|"No"| A7
+    A7 --> L8
+    L8 -->|"Yes"| L8
+    L8 -->|"No"| A9
+    A9 --> L10
+    L10 -->|"Yes"| L10
+    L10 -->|"No"| A11
+    A11 --> L12
+    L12 -->|"Yes"| L12
+    L12 -->|"No"| L13
+    L13 -->|"Yes"| A14
+    A14 --> L13
+    L13 -->|"No"| A15
+    A15 --> E16
+
+    class S1 startNode
+    class E16 endNode
+    class L4,L6,L8,L10,L12,L13 decNode
+    class A2,A3,A5,A7,A9,A11,A14,A15 actNode

@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:521
+    %% Function: TLE956x_ApplyWdParity
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_ApplyWdParity(uint16_t wd_reg)</b><br/>Set or clear WD_CTRL bit 15 (CHECKSUM) so total set bits across [15:0..."])
+    A2["uint16_t v = (uint16_t)(wd_reg &amp; 0x7FFFU)<br/>uint16_t par = 0U<br/>uint16_t tmp = v"]
+    L3{"While: tmp != 0U?"}
+    A4["par ^= (uint16_t)(tmp &amp; 1U)<br/>tmp &gt;&gt;= 1U"]
+    R5(["Return (par != 0U) ? (uint16_t)(v | TLE956X_WDCTRL_CHECK..."])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> L3
+    L3 -->|"No"| R5
+
+    class S1 startNode
+    class L3 decNode
+    class A2,A4 actNode
+    class R5 retNode

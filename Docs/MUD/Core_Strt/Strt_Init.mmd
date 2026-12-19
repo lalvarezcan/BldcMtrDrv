@@ -1,0 +1,35 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Strt/Strt.c:48
+    %% Function: Strt_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Strt_Init(Strt_t *p_ctx, Ctn_t *p_ctn, uint8_t initial_sector,...)</b>"])
+    D2{"(p_ctx == NULL) || (p_ctn == NULL) || (dir == CTN_D...?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["p_ctx-&gt;p_ctn = p_ctn<br/>p_ctx-&gt;direction = dir<br/>p_ctx-&gt;sector = (uint8_t)(initial_sector % 6U)<br/>p_ctx-&gt;ramp_sector = p_ctx-&gt;sector"]
+    A5["p_ctx-&gt;duty = START_CFG_DUTY_START<br/>p_ctx-&gt;dwell_us = START_CFG_DWELL_INIT_US<br/>p_ctx-&gt;last_step_us = BldcMtrDrv_Hal_Tmr_GetUs()<br/>p_ctx-&gt;zc_sync = ((START_CFG_ZC_SYNC_OPEN_LOOP != 0U) &amp;&amp; (B..."]
+    A6["Ctn_ResetZcTracker(p_ctn, START_CFG_DWELL_INIT_US)<br/>Ctn_StartupBegin(p_ctn, p_ctx-&gt;sector, p_ctx-&gt;duty)<br/>p_ctx-&gt;last_comm_count = Ctn_GetCommCount(p_ctn)"]
+    D7{"p_ctx-&gt;zc_sync != 0U?"}
+    A8["Ctn_StartupBegin(p_ctn, p_ctx-&gt;sector, p_ctx-&gt;duty)<br/>p_ctx-&gt;last_comm_count = Ctn_GetCommCount(p_ctn)"]
+    A9["Ctn_SetZcMonitoring(p_ctn, 1U)"]
+    R10(["Return HAL_OK"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    D7 -->|"No"| A9
+    A8 --> R10
+    A9 --> R10
+
+    class S1 startNode
+    class D2,D7 decNode
+    class A4,A5,A6,A8,A9 actNode
+    class R3,R10 retNode

@@ -1,0 +1,41 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:1754
+    %% Function: TLE956x_LinConfig
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_LinConfig(TLE956x_Drv_t *p_drv, TLE956x_LinMode_t mode, TLE956x...)</b><br/>Configure the LIN 2.2 transceiver mode, slope, flash mode, and TXD do..."])
+    A2["uint16_t reg = 0U"]
+    D3{"(p_drv == NULL) || (TLE956x_IsLinVariant(p_drv-&gt;var...?"}
+    R4(["Return HAL_ERR_PARAM"])
+    D5{"flash_mode != 0U?"}
+    A6["reg |= TLE956X_BUSCTRL_LIN_FLASH_MSK"]
+    D7{"slope == TLE956X_LIN_SLOPE_LOW_10K4?"}
+    A8["reg |= TLE956X_BUSCTRL_LIN_LSM_MSK"]
+    D9{"txd_timeout_en != 0U?"}
+    A10["reg |= TLE956X_BUSCTRL_LIN_TXD_TO_MSK"]
+    A11["reg |= (uint16_t)(((uint16_t)mode &lt;&lt; TLE956X_BUSCTRL_LIN_PO...<br/>p_drv-&gt;shadow.bus_ctrl.reg = reg"]
+    R12(["Return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_BUS_CTRL..."])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> A11
+    D9 -->|"No"| A11
+    A11 --> R12
+
+    class S1 startNode
+    class D3,D5,D7,D9 decNode
+    class A2,A6,A8,A10,A11 actNode
+    class R4,R12 retNode

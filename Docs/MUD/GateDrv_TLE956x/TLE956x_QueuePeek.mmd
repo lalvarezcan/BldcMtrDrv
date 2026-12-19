@@ -1,0 +1,27 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:262
+    %% Function: TLE956x_QueuePeek
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_QueuePeek(const TLE956x_Drv_t *p_drv, TLE956x_Cmd_t *p_out)</b><br/>Atomically copy the oldest/highest-priority command at q_tail without..."])
+    A2["uint8_t has_item = 0U<br/>irq_st = BldcMtrDrv_Hal_Irq_EnterCritical()"]
+    D3{"p_drv-&gt;q_count &gt; 0U?"}
+    A4["*p_out = p_drv-&gt;queue[p_drv-&gt;q_tail]<br/>has_item = 1U"]
+    A5["BldcMtrDrv_Hal_Irq_ExitCritical(irq_st)"]
+    R6(["Return has_item"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> A5
+    D3 -->|"No"| A5
+    A5 --> R6
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A4,A5 actNode
+    class R6 retNode

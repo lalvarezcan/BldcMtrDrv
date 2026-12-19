@@ -1,0 +1,24 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:224
+    %% Function: Ra4m1_ReadBemfSampleToken
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ra4m1_ReadBemfSampleToken(void)</b><br/>Pack the current BEMF comparator input(s) into a change-detection tok..."])
+    D2{"g_bemf_mode == HAL_BEMF_MODE_SW_XOR_3PIN?"}
+    A3["uint8_t a = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_A)<br/>uint8_t b = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_B)<br/>uint8_t c = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_C)"]
+    R4(["Return (uint8_t)((a &lt;&lt; 2U) | (b &lt;&lt; 1U) | c)"])
+    R5(["Return Ra4m1_ReadRawPin(HAL_PIN_BEMF_XOR)"])
+
+    S1 --> D2
+    D2 -->|"Yes"| A3
+    A3 --> R4
+    D2 -->|"No"| R5
+
+    class S1 startNode
+    class D2 decNode
+    class A3 actNode
+    class R4,R5 retNode

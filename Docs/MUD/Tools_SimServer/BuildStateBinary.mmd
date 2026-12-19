@@ -1,0 +1,160 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1246
+    %% Function: BuildStateBinary
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BuildStateBinary(SimEngine_t *e, double *out, size_t max_doubles, int...)</b><br/>Serve a static frontend file from 'g_web_dir' with directory-traversa..."])
+    D2{"max_doubles &lt; SIM_BIN_HDR_DOUBLES?"}
+    R3(["Return 0U"])
+    A4["Mtr_GetMeasurements(&amp;e-&gt;mtr, &amp;meas)<br/>Mtr_State_t st = Mtr_GetState(&amp;e-&gt;mtr)<br/>uint8_t stage_en = IsStageActive(st)<br/>uint16_t faults = Mtr_GetFaultFlags(&amp;e-&gt;mtr)"]
+    D5{"trig_cycles &lt; 1?"}
+    A6["trig_cycles = 1"]
+    D7{"trig_cycles &gt; 4?"}
+    A8["trig_cycles = 4"]
+    D9{"zoom_start &lt; 0.0?"}
+    A10["zoom_start = 0.0"]
+    D11{"zoom_end &gt; 1.0?"}
+    A12["zoom_end = 1.0"]
+    D13{"zoom_end &lt;= zoom_start + 1e-6?"}
+    A14["zoom_start = 0.0<br/>zoom_end = 1.0"]
+    A15["int hb0 = stage_en ? (int)HostSim_GetHalfBridgeMode(HAL_PWM...<br/>int hb1 = stage_en ? (int)HostSim_GetHalfBridgeMode(HAL_PWM...<br/>int hb2 = stage_en ? (int)HostSim_GetHalfBridgeMode(HAL_PWM...<br/>double theta_m_deg = fmod(e-&gt;plant.theta_mech_rad * (180.0..."]
+    D16{"theta_m_deg &lt; 0.0?"}
+    A17["theta_m_deg += 360.0"]
+    A18["uint32_t base_start = 0U<br/>uint32_t base_end = e-&gt;ring_count<br/>double t_base_0 = 0.0<br/>double t_base_1 = 0.01"]
+    A19["int is_triggered = 0<br/>int actual_cycles = 1<br/>FindScopeTriggerWindow(e, st, scope_triggered, trig_cycles,...<br/>double t_view_0 = t_base_0 + zoom_start * (t_base_1 - t_bas..."]
+    A20["double t_view_1 = t_base_0 + zoom_end * (t_base_1 - t_base_0)<br/>uint32_t base_len = (base_end &gt; base_start) ? (base_end - b...<br/>int32_t k0 = (int32_t)base_start + (int32_t)floor(zoom_star...<br/>int32_t k1 = (int32_t)base_start + (int32_t)ceil(zoom_end *..."]
+    D21{"k0 &lt; 0?"}
+    A22["k0 = 0"]
+    D23{"k1 &gt; (int32_t)e-&gt;ring_count?"}
+    A24["k1 = (int32_t)e-&gt;ring_count"]
+    D25{"k1 &lt; k0?"}
+    A26["k1 = k0"]
+    A27["uint32_t avail = (uint32_t)(k1 - k0)<br/>uint32_t out_n = avail"]
+    D28{"out_n &gt; SIM_BIN_MAX_OUT_SAMPLES?"}
+    A29["out_n = SIM_BIN_MAX_OUT_SAMPLES"]
+    L30{"While: SIM_BIN_HDR_DOUBLES + (size_t)out_n * 16U &gt; max...?"}
+    A31["out_n--"]
+    A32["double deg_start = zoom_start * (double)actual_cycles * 360.0<br/>double deg_end = zoom_end * (double)actual_cycles * 360.0<br/>uint8_t zc_pulse = e-&gt;zc_event_pulse<br/>uint8_t spi_active = e-&gt;spi_active"]
+    A33["e-&gt;zc_event_pulse = 0U<br/>e-&gt;spi_active = 0U<br/>out[0] = 20261205.0<br/>out[1] = (double)e-&gt;sim_time_us * 0.001"]
+    A34["out[2] = (double)st<br/>out[3] = (double)faults<br/>out[4] = (double)stage_en<br/>out[5] = (double)(e-&gt;mtr.ctn.sector % 6U)"]
+    A35["out[6] = (double)e-&gt;cmd_dir<br/>out[7] = e-&gt;target_duty_pct<br/>out[8] = e-&gt;applied_duty_pct<br/>out[9] = (double)e-&gt;mtr.ctn.duty * 0.1"]
+    A36["out[10] = (double)e-&gt;soft_ramp<br/>out[11] = e-&gt;plant.params.vbus_V<br/>out[12] = e-&gt;plant.torque_load_Nm<br/>out[13] = e-&gt;plant.torque_em_Nm"]
+    A37["out[14] = e-&gt;plant.speed_rpm<br/>out[15] = (double)meas.speed_rpm<br/>out[16] = e-&gt;plant.theta_elec_deg<br/>out[17] = theta_m_deg"]
+    A38["out[18] = (double)e-&gt;plant.params.pole_pairs<br/>out[19] = e-&gt;comp_lag_deg<br/>out[20] = e-&gt;phase_adv_deg<br/>out[21] = (double)e-&gt;plant.bemf_valid"]
+    A39["out[22] = (double)e-&gt;last_pwm_state<br/>out[23] = (double)zc_pulse<br/>out[24] = (double)spi_active<br/>out[25] = (double)hb0"]
+    A40["out[26] = (double)hb1<br/>out[27] = (double)hb2<br/>out[28] = (double)e-&gt;plant.comp_out[0]<br/>out[29] = (double)e-&gt;plant.comp_out[1]"]
+    A41["out[30] = (double)e-&gt;plant.comp_out[2]<br/>out[31] = (double)e-&gt;plant.comp_xor<br/>out[32] = e-&gt;plant.i_phase_A[0]<br/>out[33] = e-&gt;plant.i_phase_A[1]"]
+    A42["out[34] = e-&gt;plant.i_phase_A[2]<br/>out[35] = e-&gt;plant.i_shunt_A<br/>out[36] = e-&gt;plant.bemf_V[0]<br/>out[37] = e-&gt;plant.bemf_V[1]"]
+    A43["out[38] = e-&gt;plant.bemf_V[2]<br/>out[39] = (double)MOTOR_CFG_OC_THRESH_MA * 0.001<br/>out[40] = e-&gt;plant.params.pwm_freq_Hz<br/>out[41] = (double)BldcMtrDrv_Hal_Pwm_GetDeadTimeNs()"]
+    A44["out[42] = e-&gt;plant.params.l_pp_H<br/>out[43] = e-&gt;plant.params.r_pp_Ohm<br/>out[44] = e-&gt;plant.params.mosfet_rds_on_Ohm<br/>out[45] = e-&gt;plant.params.r_shunt_Ohm"]
+    A45["out[46] = (double)is_triggered<br/>out[47] = (double)actual_cycles<br/>out[48] = deg_start<br/>out[49] = deg_end"]
+    A46["out[50] = t_base_0<br/>out[51] = t_base_1<br/>out[52] = t_view_0<br/>out[53] = t_view_1"]
+    A47["out[54] = (double)out_n<br/>out[55] = (double)BldcMtrDrv_Hal_Gpio_GetBemfSampleMode()"]
+    L48{"Loop: uint32_t i = 0U; i &lt; out_n; i++?"}
+    A49["uint32_t src = (uint32_t)k0<br/>uint32_t src_end = src"]
+    D50{"out_n &gt; 1U?"}
+    A51["src = (uint32_t)k0 + (uint32_t)(((uint64_t)i * (uint64_t)(a..."]
+    D52{"i + 1U &lt; out_n?"}
+    A53["uint32_t nxt = (uint32_t)k0 + (uint32_t)(((uint64_t)(i + 1U...<br/>src_end = (nxt &gt; src) ? (nxt - 1U) : src"]
+    A54["src_end = src"]
+    A55["const SimSample_t *p = RingGet(e, src)<br/>uint8_t dm_agg = p-&gt;demag_mask"]
+    L56{"Loop: uint32_t j = src + 1U; j &lt;= src_end; j++?"}
+    A57["uint8_t d = RingGet(e, j)-&gt;demag_mask"]
+    D58{"d != 0U?"}
+    A59["dm_agg = d"]
+    A60["uint8_t comp_bits = (uint8_t)((p-&gt;comp[0] ? 1U : 0U) | (p-&gt;...<br/>double *dst = &amp;out[SIM_BIN_HDR_DOUBLES + (size_t)i * 16U]<br/>dst[0] = p-&gt;t_ms<br/>dst[1] = p-&gt;theta_e"]
+    A61["dst[2] = p-&gt;vbus<br/>dst[3] = p-&gt;duty<br/>dst[4] = p-&gt;bemf[0]<br/>dst[5] = p-&gt;bemf[1]"]
+    A62["dst[6] = p-&gt;bemf[2]<br/>dst[7] = p-&gt;i_ph[0]<br/>dst[8] = p-&gt;i_ph[1]<br/>dst[9] = p-&gt;i_ph[2]"]
+    A63["dst[10] = p-&gt;i_dc<br/>dst[11] = (double)p-&gt;stage_en<br/>dst[12] = (double)p-&gt;sector<br/>dst[13] = (double)dm_agg"]
+    A64["dst[14] = (double)comp_bits<br/>dst[15] = (double)p-&gt;comp_xor"]
+    R65(["Return (SIM_BIN_HDR_DOUBLES + (size_t)out_n * 16U) * siz..."])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> D11
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| A12
+    A12 --> D13
+    D11 -->|"No"| D13
+    D13 -->|"Yes"| A14
+    A14 --> A15
+    D13 -->|"No"| A15
+    A15 --> D16
+    D16 -->|"Yes"| A17
+    A17 --> A18
+    D16 -->|"No"| A18
+    A18 --> A19
+    A19 --> A20
+    A20 --> D21
+    D21 -->|"Yes"| A22
+    A22 --> D23
+    D21 -->|"No"| D23
+    D23 -->|"Yes"| A24
+    A24 --> D25
+    D23 -->|"No"| D25
+    D25 -->|"Yes"| A26
+    A26 --> A27
+    D25 -->|"No"| A27
+    A27 --> D28
+    D28 -->|"Yes"| A29
+    A29 --> L30
+    D28 -->|"No"| L30
+    L30 -->|"Yes"| A31
+    A31 --> L30
+    L30 -->|"No"| A32
+    A32 --> A33
+    A33 --> A34
+    A34 --> A35
+    A35 --> A36
+    A36 --> A37
+    A37 --> A38
+    A38 --> A39
+    A39 --> A40
+    A40 --> A41
+    A41 --> A42
+    A42 --> A43
+    A43 --> A44
+    A44 --> A45
+    A45 --> A46
+    A46 --> A47
+    A47 --> L48
+    L48 -->|"Yes"| A49
+    A49 --> D50
+    D50 -->|"Yes"| A51
+    A51 --> D52
+    D52 -->|"Yes"| A53
+    D52 -->|"No"| A54
+    A53 --> A55
+    A54 --> A55
+    D50 -->|"No"| A55
+    A55 --> L56
+    L56 -->|"Yes"| A57
+    A57 --> D58
+    D58 -->|"Yes"| A59
+    D58 -->|"No"| L56
+    L56 -->|"No"| A60
+    A59 --> A60
+    A60 --> A61
+    A61 --> A62
+    A62 --> A63
+    A63 --> A64
+    A64 --> L48
+    L48 -->|"No"| R65
+
+    class S1 startNode
+    class D2,D5,D7,D9,D11,D13,D16,D21,D23,D25,D28,L30,L48,D50,D52,L56,D58 decNode
+    class A4,A6,A8,A10,A12,A14,A15,A17,A18,A19,A20,A22,A24,A26,A27,A29,A31,A32,A33,A34,A35,A36,A37,A38,A39,A40,A41,A42,A43,A44,A45,A46,A47,A49,A51,A53,A54,A55,A57,A59,A60,A61,A62,A63,A64 actNode
+    class R3,R65 retNode

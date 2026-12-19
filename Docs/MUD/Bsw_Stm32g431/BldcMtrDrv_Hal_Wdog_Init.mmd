@@ -1,0 +1,29 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:1609
+    %% Function: BldcMtrDrv_Hal_Wdog_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Wdog_Init(void)</b><br/>Start and configure the STM32G431 Independent Watchdog (IWDG) for ~25..."])
+    A2["uint32_t timeout = 100000U<br/>LL_IWDG_Enable(IWDG)<br/>LL_IWDG_EnableWriteAccess(IWDG)<br/>LL_IWDG_SetPrescaler(IWDG, LL_IWDG_PRESCALER_16)"]
+    A3["LL_IWDG_SetReloadCounter(IWDG, 500U)"]
+    L4{"While: (LL_IWDG_IsReady(IWDG) == 0U) &amp;&amp; (timeout &gt; 0U)?"}
+    A5["timeout--"]
+    A6["LL_IWDG_ReloadCounter(IWDG)"]
+    R7(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> L4
+    L4 -->|"Yes"| A5
+    A5 --> L4
+    L4 -->|"No"| A6
+    A6 --> R7
+
+    class S1 startNode
+    class L4 decNode
+    class A2,A3,A5,A6 actNode
+    class R7 retNode

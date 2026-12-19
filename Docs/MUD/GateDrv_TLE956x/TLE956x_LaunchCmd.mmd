@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:468
+    %% Function: TLE956x_LaunchCmd
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_LaunchCmd(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd)</b><br/>Pack a command and initiate an asynchronous 4-byte full-duplex SPI tr..."])
+    A2["TLE956x_PackTxFrame(p_drv, p_cmd)<br/>p_drv-&gt;active_cmd = *p_cmd<br/>p_drv-&gt;spi_state = (uint8_t)TLE956X_SPI_IN_FLIGHT<br/>st = BldcMtrDrv_Hal_Spi_TransferAsync(p_drv-&gt;spi_dev, p_drv..."]
+    D3{"st != HAL_OK?"}
+    A4["p_drv-&gt;spi_state = (uint8_t)TLE956X_SPI_IDLE"]
+    D5{"st != HAL_ERR_BUSY?"}
+    A6["p_drv-&gt;spi_err_cnt++"]
+    R7(["Return st"])
+    A8["p_drv-&gt;tx_frame_cnt++"]
+    R9(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> R7
+    D5 -->|"No"| R7
+    D3 -->|"No"| A8
+    A8 --> R9
+
+    class S1 startNode
+    class D3,D5 decNode
+    class A2,A4,A6,A8 actNode
+    class R7,R9 retNode

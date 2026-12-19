@@ -1,0 +1,41 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:1024
+    %% Function: TLE956x_ConfigGenCtrl
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_ConfigGenCtrl(TLE956x_Drv_t *p_drv, uint8_t cp_en, TLE956x_AdaptGat...)</b><br/>Configure GENCTRL (0x10) charge pump, adaptive gate control, FET gate..."])
+    D2{"p_drv == NULL?"}
+    R3(["Return HAL_ERR_PARAM"])
+    A4["reg = p_drv-&gt;shadow.genctrl.reg<br/>reg = (uint16_t)(reg &amp; (uint16_t)(~(TLE956X_GENCTRL_CPEN_MS..."]
+    D5{"cp_en != 0U?"}
+    A6["reg |= TLE956X_GENCTRL_CPEN_MSK"]
+    D7{"normal_level_fet != 0U?"}
+    A8["reg |= TLE956X_GENCTRL_FET_LVL_MSK"]
+    D9{"freq_37mhz != 0U?"}
+    A10["reg |= TLE956X_GENCTRL_FMODE_MSK"]
+    A11["reg |= (uint16_t)(((uint16_t)agc_mode &lt;&lt; TLE956X_GENCTRL_AG...<br/>p_drv-&gt;shadow.genctrl.reg = reg"]
+    R12(["Return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_GENCTRL,..."])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> A11
+    D9 -->|"No"| A11
+    A11 --> R12
+
+    class S1 startNode
+    class D2,D5,D7,D9 decNode
+    class A4,A6,A8,A10,A11 actNode
+    class R3,R12 retNode

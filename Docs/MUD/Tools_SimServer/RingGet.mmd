@@ -1,0 +1,19 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:717
+    %% Function: RingGet
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>RingGet(const SimEngine_t *e, uint32_t age_from_oldest)</b><br/>Retrieve a sample from the 32768-entry ring buffer by oldest-relative..."])
+    A2["uint32_t oldest = (e-&gt;ring_head + SIM_RING_CAP - e-&gt;ring_co..."]
+    R3(["Return &amp;e-&gt;ring[(oldest + age_from_oldest) % SIM_RING_CAP]"])
+
+    S1 --> A2
+    A2 --> R3
+
+    class S1 startNode
+    class A2 actNode
+    class R3 retNode

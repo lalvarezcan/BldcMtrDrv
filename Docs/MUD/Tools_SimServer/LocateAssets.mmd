@@ -1,0 +1,48 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/DesktopLauncher_Win32.c:226
+    %% Function: LocateAssets
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>LocateAssets(const char *exe_dir, const char *web_override, char *...)</b><br/>Locate the companion SIL server executable and web frontend directory..."])
+    A2["snprintf(server_exe, server_cap, '%s\\bldcmtrdrv_sim_server..."]
+    D3{"!FileExistsA(server_exe)?"}
+    A4["snprintf(server_exe, server_cap, '%s\\build\\bldcmtrdrv_sim..."]
+    D5{"!FileExistsA(server_exe)?"}
+    R6(["Return 0"])
+    D7{"web_override &amp;&amp; web_override[0] != '\0' &amp;&amp; DirExist...?"}
+    A8["snprintf(web_dir, web_cap, '%s', web_override)"]
+    R9(["Return 1"])
+    A10["const char *rel_paths[] = { 'Tools\\SimServer\\web', '..\\T..."]
+    L11{"Loop: size_t i = 0; i &lt; sizeof(rel_paths) / sizeof(re...?"}
+    A12["snprintf(cand, sizeof(cand), '%s\\%s', exe_dir, rel_paths[i])<br/>snprintf(index_path, sizeof(index_path), '%s\\index.html',..."]
+    D13{"FileExistsA(index_path)?"}
+    A14["GetFullPathNameA(cand, (DWORD)web_cap, web_dir, NULL)"]
+    R15(["Return 1"])
+    R16(["Return 0"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| D7
+    D3 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> R9
+    D7 -->|"No"| A10
+    A10 --> L11
+    L11 -->|"Yes"| A12
+    A12 --> D13
+    D13 -->|"Yes"| A14
+    A14 --> R15
+    D13 -->|"No"| L11
+    L11 -->|"No"| R16
+
+    class S1 startNode
+    class D3,D5,D7,L11,D13 decNode
+    class A2,A4,A8,A10,A12,A14 actNode
+    class R6,R9,R15,R16 retNode

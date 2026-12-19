@@ -1,0 +1,37 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_Startup.c:237
+    %% Function: Reset_Handler
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Reset_Handler(void)</b><br/>Hardware reset entry point placed at vector table slot 1. * Copies in..."])
+    A2["uint32_t *p_src = &amp;_sidata<br/>uint32_t *p_dst = &amp;_sdata"]
+    L3{"While: p_dst &lt; &amp;_edata?"}
+    A4["*p_dst++ = *p_src++"]
+    A5["p_dst = &amp;_sbss"]
+    L6{"While: p_dst &lt; &amp;_ebss?"}
+    A7["*p_dst++ = 0UL"]
+    A8["SystemInit()<br/>(void)main()"]
+    L9{"Loop: ;;?"}
+    E10(["End"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> L3
+    L3 -->|"No"| A5
+    A5 --> L6
+    L6 -->|"Yes"| A7
+    A7 --> L6
+    L6 -->|"No"| A8
+    A8 --> L9
+    L9 -->|"Yes"| L9
+    L9 -->|"No"| E10
+
+    class S1 startNode
+    class E10 endNode
+    class L3,L6,L9 decNode
+    class A2,A4,A5,A7,A8 actNode

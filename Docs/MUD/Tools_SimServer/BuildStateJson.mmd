@@ -1,0 +1,98 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:899
+    %% Function: BuildStateJson
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BuildStateJson(const SimEngine_t *e, char *buf, size_t cap, int scop...)</b><br/>Serialize the full simulation state and zoomed scope knots into a JSO..."])
+    A2["Mtr_GetMeasurements(&amp;e-&gt;mtr, &amp;meas)<br/>Mtr_State_t st = Mtr_GetState(&amp;e-&gt;mtr)<br/>uint8_t stage_en = IsStageActive(st)<br/>uint16_t faults = Mtr_GetFaultFlags(&amp;e-&gt;mtr)"]
+    D3{"trig_cycles &lt; 1?"}
+    A4["trig_cycles = 1"]
+    D5{"trig_cycles &gt; 4?"}
+    A6["trig_cycles = 4"]
+    D7{"zoom_start &lt; 0.0?"}
+    A8["zoom_start = 0.0"]
+    D9{"zoom_end &gt; 1.0?"}
+    A10["zoom_end = 1.0"]
+    D11{"zoom_end &lt;= zoom_start + 1e-6?"}
+    A12["zoom_start = 0.0<br/>zoom_end = 1.0"]
+    A13["int hb0 = stage_en ? (int)HostSim_GetHalfBridgeMode(HAL_PWM...<br/>int hb1 = stage_en ? (int)HostSim_GetHalfBridgeMode(HAL_PWM...<br/>int hb2 = stage_en ? (int)HostSim_GetHalfBridgeMode(HAL_PWM...<br/>double theta_m_deg = fmod(e-&gt;plant.theta_mech_rad * (180.0..."]
+    D14{"theta_m_deg &lt; 0.0?"}
+    A15["theta_m_deg += 360.0"]
+    A16["size_t n = 0<br/>n += (size_t)snprintf(buf + n, cap - n, '{' '\'simMs\':%.4f...<br/>uint32_t base_start = 0U<br/>uint32_t base_end = e-&gt;ring_count"]
+    A17["double t_base_0 = 0.0<br/>double t_base_1 = 0.01<br/>int is_triggered = 0<br/>int actual_cycles = 1"]
+    A18["FindScopeTriggerWindow(e, st, scope_triggered, trig_cycles,...<br/>double t_view_0 = t_base_0 + zoom_start * (t_base_1 - t_bas...<br/>double t_view_1 = t_base_0 + zoom_end * (t_base_1 - t_base_0)<br/>uint32_t base_len = (base_end &gt; base_start) ? (base_end - b..."]
+    A19["int32_t k0 = (int32_t)base_start + (int32_t)floor(zoom_star...<br/>int32_t k1 = (int32_t)base_start + (int32_t)ceil(zoom_end *..."]
+    D20{"k0 &lt; 0?"}
+    A21["k0 = 0"]
+    D22{"k1 &gt; (int32_t)e-&gt;ring_count?"}
+    A23["k1 = (int32_t)e-&gt;ring_count"]
+    D24{"k1 &lt; k0?"}
+    A25["k1 = k0"]
+    A26["uint32_t avail = (uint32_t)(k1 - k0)<br/>uint32_t out_n = avail"]
+    D27{"out_n &gt; SIM_MAX_OUT_SAMPLES?"}
+    A28["out_n = SIM_MAX_OUT_SAMPLES"]
+    A29["double deg_start = zoom_start * (double)actual_cycles * 360.0<br/>double deg_end = zoom_end * (double)actual_cycles * 360.0<br/>n += (size_t)snprintf(buf + n, cap - n, '\'triggered\':%d,\..."]
+    L30{"Loop: uint32_t i = 0U; i &lt; out_n &amp;&amp; n + 180U &lt; cap; i++?"}
+    A31["uint32_t src = (uint32_t)k0"]
+    D32{"out_n &gt; 1U?"}
+    A33["src = (uint32_t)k0 + (uint32_t)(((uint64_t)i * (uint64_t)(a..."]
+    A34["const SimSample_t *p = RingGet(e, src)<br/>uint8_t comp_bits = (uint8_t)((p-&gt;comp[0] ? 1U : 0U) | (p-&gt;...<br/>n += (size_t)snprintf(buf + n, cap - n, '%s[%.4f,%.1f,%.2f,..."]
+    A35["n += (size_t)snprintf(buf + n, cap - n, ']}')"]
+    R36(["Return n"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> D11
+    D9 -->|"No"| D11
+    D11 -->|"Yes"| A12
+    A12 --> A13
+    D11 -->|"No"| A13
+    A13 --> D14
+    D14 -->|"Yes"| A15
+    A15 --> A16
+    D14 -->|"No"| A16
+    A16 --> A17
+    A17 --> A18
+    A18 --> A19
+    A19 --> D20
+    D20 -->|"Yes"| A21
+    A21 --> D22
+    D20 -->|"No"| D22
+    D22 -->|"Yes"| A23
+    A23 --> D24
+    D22 -->|"No"| D24
+    D24 -->|"Yes"| A25
+    A25 --> A26
+    D24 -->|"No"| A26
+    A26 --> D27
+    D27 -->|"Yes"| A28
+    A28 --> A29
+    D27 -->|"No"| A29
+    A29 --> L30
+    L30 -->|"Yes"| A31
+    A31 --> D32
+    D32 -->|"Yes"| A33
+    A33 --> A34
+    D32 -->|"No"| A34
+    A34 --> L30
+    L30 -->|"No"| A35
+    A35 --> R36
+
+    class S1 startNode
+    class D3,D5,D7,D9,D11,D14,D20,D22,D24,D27,L30,D32 decNode
+    class A2,A4,A6,A8,A10,A12,A13,A15,A16,A17,A18,A19,A21,A23,A25,A26,A28,A29,A31,A33,A34,A35 actNode
+    class R36 retNode

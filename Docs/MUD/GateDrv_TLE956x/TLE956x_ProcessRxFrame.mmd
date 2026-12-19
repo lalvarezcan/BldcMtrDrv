@@ -1,0 +1,41 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:379
+    %% Function: TLE956x_ProcessRxFrame
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_ProcessRxFrame(TLE956x_Drv_t *p_drv)</b><br/>Validate CRC8 (or static 0x5A sentinel) on the completed 4-byte MISO..."])
+    A2["crc_ok = (p_drv-&gt;rx_buf[3] == TLE956x_CalcCrc8(p_drv-&gt;rx_bu...<br/>crc_ok = (p_drv-&gt;rx_buf[3] == TLE956X_CRC_STATIC_MISO) ? 1U..."]
+    D3{"(crc_ok != 0U) || (p_drv-&gt;active_cmd.op == (uint8_t...?"}
+    A4["uint16_t rx_val = (uint16_t)(((uint16_t)p_drv-&gt;rx_buf[2] &lt;&lt;...<br/>p_drv-&gt;shadow.sif.byte = p_drv-&gt;rx_buf[0]<br/>p_drv-&gt;sif_pending = (uint8_t)(p_drv-&gt;sif_pending | (uint8_..."]
+    D5{"p_drv-&gt;active_cmd.op == (uint8_t)TLE956X_CMD_READ?"}
+    A6["TLE956x_UpdateStatusShadow(p_drv, p_drv-&gt;active_cmd.addr, r..."]
+    D7{"p_drv-&gt;active_cmd.op == (uint8_t)TLE956X_CMD_CLEAR?"}
+    D8{"p_drv-&gt;active_cmd.data == 0x0000U?"}
+    A9["TLE956x_UpdateStatusShadow(p_drv, p_drv-&gt;active_cmd.addr, 0..."]
+    R10(["Return HAL_OK"])
+    A11["p_drv-&gt;crc_err_cnt++"]
+    R12(["Return HAL_ERR_HW"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| D8
+    D8 -->|"Yes"| A9
+    A6 --> R10
+    A9 --> R10
+    D8 -->|"No"| R10
+    D7 -->|"No"| R10
+    D3 -->|"No"| A11
+    A11 --> R12
+
+    class S1 startNode
+    class D3,D5,D7,D8 decNode
+    class A2,A4,A6,A9,A11 actNode
+    class R10,R12 retNode

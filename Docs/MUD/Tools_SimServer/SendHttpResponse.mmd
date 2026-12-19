@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:1119
+    %% Function: SendHttpResponse
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SendHttpResponse(sock_t fd, int status, const char *status_text, const...)</b><br/>Format and transmit an HTTP/1.1 response header and optional body. *"])
+    A2["int hlen = snprintf(hdr, sizeof(hdr), 'HTTP/1.1 %d %s\r\n'..."]
+    D3{"SendAll(fd, hdr, (size_t)hlen) == 0 &amp;&amp; body_len &gt; 0?"}
+    A4["(void)SendAll(fd, body, body_len)"]
+    E5(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> E5
+    D3 -->|"No"| E5
+
+    class S1 startNode
+    class E5 endNode
+    class D3 decNode
+    class A2,A4 actNode

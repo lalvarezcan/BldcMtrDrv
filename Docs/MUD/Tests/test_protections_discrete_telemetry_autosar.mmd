@@ -1,0 +1,31 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:460
+    %% Function: test_protections_discrete_telemetry_autosar
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_protections_discrete_telemetry_autosar(void)</b><br/>Unit test 7: verify drop-in Discrete_GateDrv substitution (zero SPI),..."])
+    A2["Discrete_GateDrvCfg_t dcfg = { 1000, 2500, 10, 0, 20U, 1U }<br/>Sense_Cal_t cal = MakeDefaultCal()<br/>HostSim_Reset()<br/>iface = Discrete_GateDrv_Create(&amp;disc, &amp;dcfg)"]
+    A3["ASSERT_TRUE(Mtr_Init(&amp;mtr, &amp;iface, &amp;cal) == HAL_OK)<br/>ASSERT_TRUE(HostSim_GetSpiTxCount() == 0U)<br/>cal.current_scale_den = 100<br/>ASSERT_TRUE(Sense_UpdateCal(&amp;mtr.sense, &amp;cal) == HAL_OK)"]
+    A4["HostSim_TriggerAdcEoc(RAW_I_MAX_ADC, RAW_VBUS_12V)<br/>Mtr_Step(&amp;mtr)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_FAULT)<br/>ASSERT_TRUE((Mtr_GetFaultFlags(&amp;mtr) &amp; MTR_FAULT_OVERCURREN..."]
+    A5["HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V)<br/>Mtr_SetCommand(&amp;mtr, 20U, CTN_DIR_FORWARD)<br/>ASSERT_TRUE(Mtr_ClearFault(&amp;mtr) == HAL_ERR_BUSY)<br/>Mtr_SetCommand(&amp;mtr, 19U, CTN_DIR_FORWARD)"]
+    A6["ASSERT_TRUE(Mtr_ClearFault(&amp;mtr) == HAL_OK)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_STANDSTILL)<br/>ASSERT_TRUE(Telemetry_Init(&amp;telem, HAL_UART_PORT_TELEMETRY)...<br/>Telemetry_SendAll(&amp;telem, 1500U, -2500, 12000U, 4U, 600U, 0..."]
+    A7["n = HostSim_PopUartTx(buf, (uint16_t)sizeof(buf))<br/>ASSERT_TRUE(n == 51U)<br/>HostSim_Reset()<br/>R_BldcMtrDrv_Init()"]
+    A8["R_BldcMtrDrv_Cyclic_1ms()<br/>R_BldcMtrDrv_Cyclic()<br/>ASSERT_TRUE(HostSim_GetWdogRefreshCount() == 1U)<br/>ASSERT_TRUE(HostSim_PopUartTx(buf, (uint16_t)sizeof(buf)) =..."]
+    E9(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> E9
+
+    class S1 startNode
+    class E9 endNode
+    class A2,A3,A4,A5,A6,A7,A8 actNode

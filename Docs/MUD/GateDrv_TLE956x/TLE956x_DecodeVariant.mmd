@@ -1,0 +1,34 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:541
+    %% Function: TLE956x_DecodeVariant
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_DecodeVariant(uint16_t fam_prod_stat)</b><br/>Decode TLE9563 (CAN) vs TLE9564 (LIN) and 5 V vs 3.3 V from FAM_PROD_..."])
+    A2["uint8_t fam = (uint8_t)((fam_prod_stat &amp; TLE956X_FAM_MASK)...<br/>uint8_t prod = (uint8_t)(fam_prod_stat &amp; TLE956X_PROD_MASK)"]
+    D3{"fam != TLE956X_FAM_BLDC_SBC?"}
+    R4(["Return TLE956X_VARIANT_AUTO"])
+    SW5{"Switch: prod"}
+    R6(["Return TLE956X_VARIANT_TLE9563_5V"])
+    R7(["Return TLE956X_VARIANT_TLE9563_3V"])
+    R8(["Return TLE956X_VARIANT_TLE9564_5V"])
+    R9(["Return TLE956X_VARIANT_TLE9564_3V"])
+    R10(["Return TLE956X_VARIANT_AUTO"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| SW5
+    SW5 -->|"TLE956X_PROD_TLE9563_5V"| R6
+    SW5 -->|"TLE956X_PROD_TLE9563_3V3"| R7
+    SW5 -->|"TLE956X_PROD_TLE9564_5V"| R8
+    SW5 -->|"TLE956X_PROD_TLE9564_3V3"| R9
+    SW5 -->|"default"| R10
+
+    class S1 startNode
+    class D3,SW5 decNode
+    class A2 actNode
+    class R4,R6,R7,R8,R9,R10 retNode

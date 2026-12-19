@@ -1,0 +1,29 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:428
+    %% Function: TLE956x_PackTxFrame
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_PackTxFrame(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd)</b><br/>Serialize a command into a 32-bit LSB-first TLE956x MOSI wire frame i..."])
+    D2{"p_cmd-&gt;op == (uint8_t)TLE956X_CMD_CRC_RECOVERY?"}
+    A3["p_drv-&gt;tx_buf[1] = (uint8_t)(TLE956X_CRC_REC_PAYLOAD &amp; 0xFFU)<br/>p_drv-&gt;tx_buf[2] = (uint8_t)((TLE956X_CRC_REC_PAYLOAD &gt;&gt; 8U...<br/>p_drv-&gt;tx_buf[0] = TLE956X_CRC_REC_EN_B0<br/>p_drv-&gt;tx_buf[3] = TLE956X_CRC_REC_EN_B3"]
+    A4["p_drv-&gt;tx_buf[0] = TLE956X_CRC_REC_DIS_B0<br/>p_drv-&gt;tx_buf[3] = TLE956X_CRC_REC_DIS_B3"]
+    A5["uint8_t rw = ((p_cmd-&gt;op == (uint8_t)TLE956X_CMD_WRITE) ||...<br/>p_drv-&gt;tx_buf[0] = (uint8_t)((p_cmd-&gt;addr &amp; TLE956X_SPI_ADD...<br/>p_drv-&gt;tx_buf[1] = (uint8_t)(p_cmd-&gt;data &amp; 0xFFU)<br/>p_drv-&gt;tx_buf[2] = (uint8_t)((p_cmd-&gt;data &gt;&gt; 8U) &amp; 0xFFU)"]
+    A6["p_drv-&gt;tx_buf[3] = TLE956x_CalcCrc8(p_drv-&gt;tx_buf)<br/>p_drv-&gt;tx_buf[3] = TLE956X_CRC_STATIC_MOSI"]
+    E7(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| A3
+    A3 --> A4
+    D2 -->|"No"| A5
+    A5 --> A6
+    A4 --> E7
+    A6 --> E7
+
+    class S1 startNode
+    class E7 endNode
+    class D2 decNode
+    class A3,A4,A5,A6 actNode

@@ -1,0 +1,56 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:244
+    %% Function: Ra4m1_SampleBemfPinsAndNotify
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ra4m1_SampleBemfPinsAndNotify(void)</b><br/>Sample BEMF comparator pins, detect zero-crossing transitions, and di..."])
+    A2["uint32_t ts_ticks = BldcMtrDrv_Hal_Tmr_GetTicks()<br/>uint8_t sum = Ra4m1_ComputeSwXor()<br/>__NOP()<br/>__NOP()"]
+    A3["sum = (uint8_t)(sum + Ra4m1_ComputeSwXor())<br/>__NOP()<br/>__NOP()<br/>sum = (uint8_t)(sum + Ra4m1_ComputeSwXor())"]
+    A4["xor_lvl = (sum &gt;= 2U) ? 1U : 0U<br/>edge = (xor_lvl != 0U) ? HAL_GPIO_EDGE_RISING : HAL_GPIO_ED..."]
+    D5{"g_zc_cb != NULL?"}
+    A6["g_zc_cb(edge, ts_ticks, g_zc_ctx)"]
+    A7["xor_lvl = Ra4m1_ReadBemfXorLevel()"]
+    D8{"g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ?"}
+    A9["uint8_t token = Ra4m1_ReadBemfSampleToken()"]
+    D10{"token == g_sw_sample_prev?"}
+    R11(["Return"])
+    A12["g_sw_sample_rollback = g_sw_sample_prev<br/>g_sw_sample_prev = token<br/>g_sw_xor_prev = xor_lvl"]
+    D13{"xor_lvl == g_sw_xor_prev?"}
+    R14(["Return"])
+    A15["g_sw_xor_prev = xor_lvl"]
+    A16["edge = (xor_lvl != 0U) ? HAL_GPIO_EDGE_RISING : HAL_GPIO_ED..."]
+    D17{"g_zc_cb != NULL?"}
+    A18["g_zc_cb(edge, ts_ticks, g_zc_ctx)"]
+    E19(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    D5 -->|"No"| A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    A9 --> D10
+    D10 -->|"Yes"| R11
+    D10 -->|"No"| A12
+    D8 -->|"No"| D13
+    D13 -->|"Yes"| R14
+    D13 -->|"No"| A15
+    A12 --> A16
+    A15 --> A16
+    A16 --> D17
+    D17 -->|"Yes"| A18
+    A18 --> E19
+    D17 -->|"No"| E19
+
+    class S1 startNode
+    class E19 endNode
+    class D5,D8,D10,D13,D17 decNode
+    class A2,A3,A4,A6,A7,A9,A12,A15,A16,A18 actNode
+    class R11,R14 retNode

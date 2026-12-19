@@ -1,0 +1,19 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:1247
+    %% Function: Test_OsHook_1ms
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Test_OsHook_1ms(void)</b><br/>OS scheduler test hook counting 1 ms periodic task invocations."])
+    A2["g_test_os_hook_cnt[OS_TASK_1MS]++"]
+    E3(["End"])
+
+    S1 --> A2
+    A2 --> E3
+
+    class S1 startNode
+    class E3 endNode
+    class A2 actNode

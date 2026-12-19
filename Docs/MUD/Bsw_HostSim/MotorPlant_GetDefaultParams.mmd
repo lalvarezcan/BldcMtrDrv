@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/MotorPlant_Sim.c:90
+    %% Function: MotorPlant_GetDefaultParams
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>MotorPlant_GetDefaultParams(MotorPlant_Params_t *p_out)</b><br/>Populate a MotorPlant_Params_t structure with datasheet defaults for..."])
+    D2{"p_out == NULL?"}
+    R3(["Return"])
+    A4["p_out-&gt;vbus_V = 18.0<br/>p_out-&gt;r_shunt_Ohm = 0.010<br/>p_out-&gt;pwm_freq_Hz = 16000.0<br/>p_out-&gt;mosfet_rds_on_Ohm = 0.0027"]
+    A5["p_out-&gt;mosfet_vsd_V = 0.84<br/>p_out-&gt;mosfet_td_on_ns = 13.1<br/>p_out-&gt;mosfet_td_off_ns = 19.8<br/>p_out-&gt;mosfet_tf_ns = 3.8"]
+    A6["p_out-&gt;vds_ov_thresh_V = 0.80<br/>p_out-&gt;pole_pairs = 7U<br/>p_out-&gt;r_pp_Ohm = 0.367<br/>p_out-&gt;l_pp_H = 0.00018"]
+    A7["p_out-&gt;kt_Nm_per_A = 0.0167<br/>p_out-&gt;ke_V_per_rads = 0.0167<br/>p_out-&gt;inertia_kgm2 = 2.42e-6<br/>p_out-&gt;damping_Nms = 7.6e-6"]
+    A8["p_out-&gt;ipd_saliency = 0.25<br/>p_out-&gt;comp_phase_shift_deg = 0.0<br/>p_out-&gt;comp_min_bemf_V = 0.12"]
+    E9(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> E9
+
+    class S1 startNode
+    class E9 endNode
+    class D2 decNode
+    class A4,A5,A6,A7,A8 actNode
+    class R3 retNode

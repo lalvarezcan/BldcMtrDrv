@@ -1,0 +1,77 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:608
+    %% Function: TLE956x_CyclicTask
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_CyclicTask(TLE956x_Drv_t *p_drv)</b><br/>Execute one non-blocking step of the TLE956x SPI state machine: harve..."])
+    A2["Hal_Status_t rx_status = HAL_OK<br/>uint8_t from_queue = 0U"]
+    D3{"p_drv == NULL?"}
+    R4(["Return HAL_ERR_PARAM"])
+    D5{"p_drv-&gt;spi_state == (uint8_t)TLE956X_SPI_IN_FLIGHT?"}
+    R6(["Return HAL_ERR_BUSY"])
+    D7{"p_drv-&gt;spi_state == (uint8_t)TLE956X_SPI_RX_ERROR?"}
+    A8["p_drv-&gt;spi_err_cnt++<br/>p_drv-&gt;spi_state = (uint8_t)TLE956X_SPI_IDLE"]
+    R9(["Return HAL_ERR_HW"])
+    D10{"p_drv-&gt;spi_state == (uint8_t)TLE956X_SPI_RX_READY?"}
+    A11["rx_status = TLE956x_ProcessRxFrame(p_drv)<br/>p_drv-&gt;spi_state = (uint8_t)TLE956X_SPI_IDLE"]
+    D12{"TLE956x_QueuePeek(p_drv, &amp;next_cmd) != 0U?"}
+    A13["from_queue = 1U"]
+    A14["uint8_t poll_addr = 0U<br/>uint8_t allow_poll = 1U<br/>uint32_t now_us = BldcMtrDrv_Hal_Tmr_GetUs()"]
+    D15{"(p_drv-&gt;sif_pending == 0U) &amp;&amp; (p_drv-&gt;bg_poll_perio...?"}
+    D16{"(uint32_t)(now_us - p_drv-&gt;last_bg_poll_us) &lt; p_drv...?"}
+    A17["allow_poll = 0U"]
+    D18{"(allow_poll != 0U) &amp;&amp; (TLE956x_PickNextPollAddr(p_d...?"}
+    A19["p_drv-&gt;last_bg_poll_us = now_us<br/>p_drv-&gt;bg_poll_armed = 1U<br/>next_cmd.addr = poll_addr<br/>next_cmd.op = (uint8_t)TLE956X_CMD_READ"]
+    A20["next_cmd.data = 0x0000U"]
+    R21(["Return rx_status"])
+    A22["Hal_Status_t tx_st = TLE956x_LaunchCmd(p_drv, &amp;next_cmd)"]
+    D23{"tx_st == HAL_OK?"}
+    D24{"from_queue != 0U?"}
+    A25["TLE956x_QueueDropHead(p_drv)"]
+    R26(["Return rx_status"])
+    D27{"tx_st == HAL_ERR_BUSY?"}
+    R28(["Return (rx_status != HAL_OK) ? rx_status : HAL_ERR_BUSY"])
+    R29(["Return tx_st"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> R9
+    D7 -->|"No"| D10
+    D10 -->|"Yes"| A11
+    A11 --> D12
+    D10 -->|"No"| D12
+    D12 -->|"Yes"| A13
+    D12 -->|"No"| A14
+    A14 --> D15
+    D15 -->|"Yes"| D16
+    D16 -->|"Yes"| A17
+    A17 --> D18
+    D16 -->|"No"| D18
+    D15 -->|"No"| D18
+    D18 -->|"Yes"| A19
+    A19 --> A20
+    D18 -->|"No"| R21
+    A13 --> A22
+    A20 --> A22
+    A22 --> D23
+    D23 -->|"Yes"| D24
+    D24 -->|"Yes"| A25
+    A25 --> R26
+    D24 -->|"No"| R26
+    D23 -->|"No"| D27
+    D27 -->|"Yes"| R28
+    D27 -->|"No"| R29
+
+    class S1 startNode
+    class D3,D5,D7,D10,D12,D15,D16,D18,D23,D24,D27 decNode
+    class A2,A8,A11,A13,A14,A17,A19,A20,A22,A25 actNode
+    class R4,R6,R9,R21,R26,R28,R29 retNode

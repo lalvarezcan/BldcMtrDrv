@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:785
+    %% Function: BldcMtrDrv_Hal_Gpio_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Gpio_Init(void)</b><br/>Initialize GPIO pins and SYSCFG/EXTI routing for BEMF comparators, TL..."])
+    A2["LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOA | LL_AHB...<br/>LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_SYSCFG)<br/>LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_4, LL_GPIO_MODE_INPUT)<br/>LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_10, LL_GPIO_MODE_INPUT)"]
+    A3["LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_5, LL_GPIO_MODE_INPUT)<br/>LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_4, LL_GPIO_PULL_NO)<br/>LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_10, LL_GPIO_PULL_NO)<br/>LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_5, LL_GPIO_PULL_NO)"]
+    A4["LL_GPIO_SetPinMode(GPIOC, LL_GPIO_PIN_7, LL_GPIO_MODE_INPUT)<br/>LL_GPIO_SetPinPull(GPIOC, LL_GPIO_PIN_7, LL_GPIO_PULL_UP)<br/>LL_GPIO_SetOutputPin(GPIOB, LL_GPIO_PIN_6)<br/>LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_6, LL_GPIO_MODE_OUTPUT)"]
+    A5["LL_GPIO_SetPinSpeed(GPIOB, LL_GPIO_PIN_6, LL_GPIO_SPEED_FRE...<br/>LL_GPIO_SetPinOutputType(GPIOB, LL_GPIO_PIN_6, LL_GPIO_OUTP...<br/>LL_GPIO_ResetOutputPin(GPIOC, LL_GPIO_PIN_6)<br/>LL_GPIO_SetPinMode(GPIOC, LL_GPIO_PIN_6, LL_GPIO_MODE_OUTPUT)"]
+    A6["LL_GPIO_SetPinOutputType(GPIOC, LL_GPIO_PIN_6, LL_GPIO_OUTP...<br/>LL_SYSCFG_SetEXTISource(LL_SYSCFG_EXTI_PORTB, LL_SYSCFG_EXT...<br/>LL_SYSCFG_SetEXTISource(LL_SYSCFG_EXTI_PORTB, LL_SYSCFG_EXT...<br/>LL_SYSCFG_SetEXTISource(LL_SYSCFG_EXTI_PORTB, LL_SYSCFG_EXT..."]
+    A7["LL_SYSCFG_SetEXTISource(LL_SYSCFG_EXTI_PORTC, LL_SYSCFG_EXT...<br/>LL_EXTI_EnableRisingTrig_0_31(LL_EXTI_LINE_4 | LL_EXTI_LINE...<br/>LL_EXTI_EnableFallingTrig_0_31(LL_EXTI_LINE_4 | LL_EXTI_LIN...<br/>LL_EXTI_ClearFlag_0_31(LL_EXTI_LINE_4 | LL_EXTI_LINE_5 | LL..."]
+    A8["NVIC_SetPriority(EXTI4_IRQn, 1U)<br/>NVIC_SetPriority(EXTI9_5_IRQn, 1U)<br/>NVIC_SetPriority(EXTI15_10_IRQn, 1U)<br/>NVIC_EnableIRQ(EXTI4_IRQn)"]
+    A9["NVIC_EnableIRQ(EXTI9_5_IRQn)<br/>NVIC_EnableIRQ(EXTI15_10_IRQn)"]
+    R10(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> A9
+    A9 --> R10
+
+    class S1 startNode
+    class A2,A3,A4,A5,A6,A7,A8,A9 actNode
+    class R10 retNode

@@ -1,0 +1,37 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:1261
+    %% Function: test_os_periodic_scheduler
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_os_periodic_scheduler(void)</b><br/>Integration test 14: verify the portable Os/ cooperative scheduler di..."])
+    A2["HostSim_Reset()<br/>R_BldcMtrDrv_Init()<br/>memset(g_test_os_hook_cnt, 0, sizeof(g_test_os_hook_cnt))<br/>Os_Init()"]
+    A3["Os_RegisterTaskHook(OS_TASK_1MS, Test_OsHook_1ms)<br/>Os_RegisterTaskHook(OS_TASK_2MS, Test_OsHook_2ms)<br/>Os_RegisterTaskHook(OS_TASK_5MS, Test_OsHook_5ms)<br/>Os_RegisterTaskHook(OS_TASK_10MS, Test_OsHook_10ms)"]
+    A4["ASSERT_TRUE(Os_Start() == HAL_OK)<br/>spi_before = HostSim_GetSpiTxCount()"]
+    L5{"Loop: ms = 0U; ms &lt; 20U; ms++?"}
+    A6["HostSim_AdvanceTimeUs(1000U)<br/>(void)Os_RunSchedulerStep()"]
+    A7["spi_after = HostSim_GetSpiTxCount()<br/>Os_Stop()<br/>Os_GetStats(&amp;stats)<br/>ASSERT_TRUE(stats.tick_ms == 20U)"]
+    A8["ASSERT_TRUE(stats.run_cnt[OS_TASK_1MS] == 20U)<br/>ASSERT_TRUE(stats.run_cnt[OS_TASK_2MS] == 10U)<br/>ASSERT_TRUE(stats.run_cnt[OS_TASK_5MS] == 4U)<br/>ASSERT_TRUE(stats.run_cnt[OS_TASK_10MS] == 2U)"]
+    A9["ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_1MS] == 20U)<br/>ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_2MS] == 10U)<br/>ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_5MS] == 4U)<br/>ASSERT_TRUE(g_test_os_hook_cnt[OS_TASK_10MS] == 2U)"]
+    A10["ASSERT_TRUE(stats.overrun_cnt[OS_TASK_1MS] == 0U)<br/>ASSERT_TRUE(stats.overrun_cnt[OS_TASK_10MS] == 0U)<br/>ASSERT_TRUE(spi_after &gt; spi_before)"]
+    E11(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> L5
+    L5 -->|"Yes"| A6
+    A6 --> L5
+    L5 -->|"No"| A7
+    A7 --> A8
+    A8 --> A9
+    A9 --> A10
+    A10 --> E11
+
+    class S1 startNode
+    class E11 endNode
+    class L5 decNode
+    class A2,A3,A4,A6,A7,A8,A9,A10 actNode

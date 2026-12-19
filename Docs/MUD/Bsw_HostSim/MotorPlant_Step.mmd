@@ -1,0 +1,179 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/MotorPlant_Sim.c:199
+    %% Function: MotorPlant_Step
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>MotorPlant_Step(MotorPlant_t *p_plant, const Hal_HalfBridgeMode_t hb_...)</b><br/>Advance the coupled 6-MOSFET inverter, 3-phase BLDC electrical R-L-Ke..."])
+    A2["const MotorPlant_Params_t *p = &amp;p_plant-&gt;params<br/>int pwm_ph = -1<br/>int low_ph = -1<br/>int flt_ph = -1"]
+    A3["int active_count = 0"]
+    D4{"(p_plant == NULL) || (dt_s &lt;= 0.0)?"}
+    R5(["Return"])
+    A6["pwm_period_ns = 1.0e9 / p-&gt;pwm_freq_Hz<br/>min_safe_dt_ns = p-&gt;mosfet_td_off_ns + p-&gt;mosfet_tf_ns<br/>dt_loss_frac = ((double)dead_time_ns - (p-&gt;mosfet_td_off_ns..."]
+    D7{"dt_loss_frac &lt; 0.0?"}
+    A8["dt_loss_frac = 0.0"]
+    L9{"Loop: ph = 0; ph &lt; 3; ph++?"}
+    A10["Hal_HalfBridgeMode_t m = (stage_en != 0U) ? hb_mode[ph] : H...<br/>double d = (double)duty_permille[ph] / 1000.0"]
+    D11{"d &gt; 1.0?"}
+    A12["d = 1.0"]
+    D13{"(m == HAL_HB_PWM) &amp;&amp; (pwm_mode == HAL_PWM_MODE_6PWM...?"}
+    A14["p_plant-&gt;inv.shoot_through_fault = 1U<br/>p_plant-&gt;inv.vds_ov_fault = 1U"]
+    SW15{"Switch: m"}
+    A16["p_plant-&gt;inv.hs_on[ph] = 1U<br/>p_plant-&gt;inv.ls_on[ph] = 1U<br/>p_plant-&gt;inv.hs_eff_duty[ph] = (d &gt; dt_loss_frac) ? (d - dt...<br/>p_plant-&gt;inv.ls_eff_duty[ph] = ((1.0 - d) &gt; dt_loss_frac) ?..."]
+    A17["pwm_ph = ph<br/>active_count++"]
+    A18["p_plant-&gt;inv.hs_on[ph] = 0U<br/>p_plant-&gt;inv.ls_on[ph] = 1U<br/>p_plant-&gt;inv.hs_eff_duty[ph] = 0.0<br/>p_plant-&gt;inv.ls_eff_duty[ph] = 1.0"]
+    A19["low_ph = ph<br/>active_count++"]
+    A20["p_plant-&gt;inv.hs_on[ph] = 1U<br/>p_plant-&gt;inv.ls_on[ph] = 0U<br/>p_plant-&gt;inv.hs_eff_duty[ph] = 1.0<br/>p_plant-&gt;inv.ls_eff_duty[ph] = 0.0"]
+    A21["pwm_ph = ph<br/>active_count++"]
+    A22["p_plant-&gt;inv.hs_on[ph] = 0U<br/>p_plant-&gt;inv.ls_on[ph] = 0U<br/>p_plant-&gt;inv.hs_eff_duty[ph] = 0.0<br/>p_plant-&gt;inv.ls_eff_duty[ph] = 0.0"]
+    A23["flt_ph = ph"]
+    A24["f_bemf[0] = TrapWave(p_plant-&gt;theta_elec_deg)<br/>f_bemf[1] = TrapWave(p_plant-&gt;theta_elec_deg - 120.0)<br/>f_bemf[2] = TrapWave(p_plant-&gt;theta_elec_deg - 240.0)"]
+    L25{"Loop: ph = 0; ph &lt; 3; ph++?"}
+    A26["p_plant-&gt;bemf_V[ph] = p-&gt;ke_V_per_rads * p_plant-&gt;omega_mec..."]
+    D27{"(stage_en != 0U) &amp;&amp; (active_count == 2) &amp;&amp; (pwm_ph...?"}
+    A28["double i_bus = p_plant-&gt;i_phase_A[pwm_ph]<br/>double sign_i = (i_bus &gt; 0.01) ? 1.0 : ((i_bus &lt; -0.01) ? -...<br/>double v_hs_leg = (p_plant-&gt;inv.hs_eff_duty[pwm_ph] * p-&gt;vb...<br/>double v_ls_leg = i_bus * (p-&gt;mosfet_rds_on_Ohm + p-&gt;r_shun..."]
+    A29["double v_app = v_hs_leg - v_ls_leg<br/>double f_pair = 0.5 * (f_bemf[pwm_ph] - f_bemf[low_ph])<br/>double e_pp = p-&gt;ke_V_per_rads * p_plant-&gt;omega_mech_rads *...<br/>double vec_deg = StatorVectorDeg(pwm_ph, low_ph)"]
+    A30["double angle_rad = (p_plant-&gt;theta_elec_deg - vec_deg) * PL...<br/>double l_eff = p-&gt;l_pp_H * (1.0 - p-&gt;ipd_saliency * cos(ang...<br/>double r_total = p-&gt;r_pp_Ohm + (2.0 * p-&gt;mosfet_rds_on_Ohm)...<br/>double di = ((v_app - e_pp - r_total * i_bus) / l_eff) * dt_s"]
+    A31["i_bus += di<br/>p_plant-&gt;i_phase_A[pwm_ph] = i_bus<br/>p_plant-&gt;i_phase_A[low_ph] = -i_bus"]
+    D32{"flt_ph &gt;= 0?"}
+    A33["p_plant-&gt;i_phase_A[flt_ph] = 0.0"]
+    A34["p_plant-&gt;i_shunt_A = i_bus<br/>p_plant-&gt;inv.v_leg_V[pwm_ph] = v_hs_leg<br/>p_plant-&gt;inv.v_leg_V[low_ph] = v_ls_leg"]
+    D35{"flt_ph &gt;= 0?"}
+    A36["p_plant-&gt;inv.v_leg_V[flt_ph] = 0.5 * (v_hs_leg + v_ls_leg)..."]
+    A37["p_plant-&gt;torque_em_Nm = p-&gt;kt_Nm_per_A * i_bus * f_pair"]
+    D38{"(stage_en != 0U) &amp;&amp; (active_count == 3)?"}
+    A39["double r_ph = 0.5 * p-&gt;r_pp_Ohm + p-&gt;mosfet_rds_on_Ohm<br/>double l_ph = 0.5 * p-&gt;l_pp_H<br/>double v_n = 0.0<br/>double i_sum_pos = 0.0"]
+    A40["double t_em = 0.0"]
+    L41{"Loop: ph = 0; ph &lt; 3; ph++?"}
+    A42["p_plant-&gt;inv.v_leg_V[ph] = p_plant-&gt;inv.hs_eff_duty[ph] * p...<br/>v_n += (p_plant-&gt;inv.v_leg_V[ph] - p_plant-&gt;bemf_V[ph])"]
+    A43["v_n /= 3.0"]
+    L44{"Loop: ph = 0; ph &lt; 3; ph++?"}
+    A45["double di = ((p_plant-&gt;inv.v_leg_V[ph] - v_n - p_plant-&gt;bem...<br/>p_plant-&gt;i_phase_A[ph] += di"]
+    D46{"p_plant-&gt;i_phase_A[ph] &gt; 0.0?"}
+    A47["i_sum_pos += p_plant-&gt;i_phase_A[ph]"]
+    A48["t_em += 0.5 * p-&gt;kt_Nm_per_A * f_bemf[ph] * p_plant-&gt;i_phas..."]
+    A49["p_plant-&gt;i_shunt_A = i_sum_pos<br/>p_plant-&gt;torque_em_Nm = t_em"]
+    A50["double decay = exp(-(p-&gt;r_pp_Ohm / p-&gt;l_pp_H) * dt_s)"]
+    L51{"Loop: ph = 0; ph &lt; 3; ph++?"}
+    A52["p_plant-&gt;i_phase_A[ph] *= decay<br/>p_plant-&gt;inv.v_leg_V[ph] = 0.5 * p-&gt;vbus_V + p_plant-&gt;bemf_..."]
+    A53["p_plant-&gt;i_shunt_A = 0.0<br/>p_plant-&gt;torque_em_Nm = 0.0"]
+    L54{"Loop: ph = 0; ph &lt; 3; ph++?"}
+    D55{"(fabs(p_plant-&gt;i_phase_A[ph]) * p-&gt;mosfet_rds_on_Oh...?"}
+    A56["p_plant-&gt;inv.vds_ov_fault = 1U"]
+    A57["double t_load_mag = fabs(p_plant-&gt;torque_load_Nm)<br/>double omega_prev = p_plant-&gt;omega_mech_rads<br/>double t_em = p_plant-&gt;torque_em_Nm<br/>double t_visc = p-&gt;damping_Nms * omega_prev"]
+    D58{"fabs(omega_prev) &lt; 1e-6?"}
+    D59{"fabs(t_em) &lt;= t_load_mag?"}
+    A60["p_plant-&gt;omega_mech_rads = 0.0"]
+    A61["double t_net = t_em - ((t_em &gt; 0.0) ? t_load_mag : -t_load_...<br/>p_plant-&gt;omega_mech_rads = (t_net / p-&gt;inertia_kgm2) * dt_s"]
+    A62["double t_resist = (omega_prev &gt; 0.0) ? t_load_mag : -t_load...<br/>double t_net = t_em - t_visc - t_resist<br/>double omega_next = omega_prev + (t_net / p-&gt;inertia_kgm2)..."]
+    D63{"(((omega_prev &gt; 0.0) &amp;&amp; (omega_next &lt;= 0.0)) || ((o...?"}
+    A64["p_plant-&gt;omega_mech_rads = 0.0"]
+    A65["p_plant-&gt;omega_mech_rads = omega_next"]
+    A66["p_plant-&gt;theta_mech_rad += p_plant-&gt;omega_mech_rads * dt_s<br/>p_plant-&gt;theta_elec_deg = WrapDeg360((p_plant-&gt;theta_mech_r...<br/>p_plant-&gt;speed_rpm = (p_plant-&gt;omega_mech_rads * 60.0) / PL...<br/>double peak_bemf = fabs(p-&gt;ke_V_per_rads * p_plant-&gt;omega_m..."]
+    A67["p_plant-&gt;bemf_valid = (peak_bemf &gt;= p-&gt;comp_min_bemf_V) ? 1..."]
+    D68{"p_plant-&gt;bemf_valid != 0U?"}
+    A69["double bemf_sign = (p_plant-&gt;omega_mech_rads &gt;= 0.0) ? 1.0...<br/>double lag_deg = bemf_sign * p-&gt;comp_phase_shift_deg<br/>double th_c = p_plant-&gt;theta_elec_deg - lag_deg<br/>p_plant-&gt;comp_out[0] = ((bemf_sign * TrapWave(th_c)) &gt;= 0.0..."]
+    A70["p_plant-&gt;comp_out[1] = ((bemf_sign * TrapWave(th_c - 120.0)...<br/>p_plant-&gt;comp_out[2] = ((bemf_sign * TrapWave(th_c - 240.0)...<br/>p_plant-&gt;comp_xor = (uint8_t)((p_plant-&gt;comp_out[0] ^ p_pla..."]
+    E71(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> L9
+    D7 -->|"No"| L9
+    L9 -->|"Yes"| A10
+    A10 --> D11
+    D11 -->|"Yes"| A12
+    A12 --> D13
+    D11 -->|"No"| D13
+    D13 -->|"Yes"| A14
+    A14 --> SW15
+    D13 -->|"No"| SW15
+    SW15 -->|"HAL_HB_PWM"| A16
+    A16 --> A17
+    SW15 -->|"HAL_HB_LOW"| A18
+    A18 --> A19
+    SW15 -->|"HAL_HB_HIGH"| A20
+    A20 --> A21
+    SW15 -->|"HAL_HB_FLOAT / default"| A22
+    A22 --> A23
+    A17 --> L9
+    A19 --> L9
+    A21 --> L9
+    A23 --> L9
+    L9 -->|"No"| A24
+    A24 --> L25
+    L25 -->|"Yes"| A26
+    A26 --> L25
+    L25 -->|"No"| D27
+    D27 -->|"Yes"| A28
+    A28 --> A29
+    A29 --> A30
+    A30 --> A31
+    A31 --> D32
+    D32 -->|"Yes"| A33
+    A33 --> A34
+    D32 -->|"No"| A34
+    A34 --> D35
+    D35 -->|"Yes"| A36
+    A36 --> A37
+    D35 -->|"No"| A37
+    D27 -->|"No"| D38
+    D38 -->|"Yes"| A39
+    A39 --> A40
+    A40 --> L41
+    L41 -->|"Yes"| A42
+    A42 --> L41
+    L41 -->|"No"| A43
+    A43 --> L44
+    L44 -->|"Yes"| A45
+    A45 --> D46
+    D46 -->|"Yes"| A47
+    A47 --> A48
+    D46 -->|"No"| A48
+    A48 --> L44
+    L44 -->|"No"| A49
+    D38 -->|"No"| A50
+    A50 --> L51
+    L51 -->|"Yes"| A52
+    A52 --> L51
+    L51 -->|"No"| A53
+    A37 --> L54
+    A49 --> L54
+    A53 --> L54
+    L54 -->|"Yes"| D55
+    D55 -->|"Yes"| A56
+    A56 --> L54
+    D55 -->|"No"| L54
+    L54 -->|"No"| A57
+    A57 --> D58
+    D58 -->|"Yes"| D59
+    D59 -->|"Yes"| A60
+    D59 -->|"No"| A61
+    D58 -->|"No"| A62
+    A62 --> D63
+    D63 -->|"Yes"| A64
+    D63 -->|"No"| A65
+    A60 --> A66
+    A61 --> A66
+    A64 --> A66
+    A65 --> A66
+    A66 --> A67
+    A67 --> D68
+    D68 -->|"Yes"| A69
+    A69 --> A70
+    A70 --> E71
+    D68 -->|"No"| E71
+
+    class S1 startNode
+    class E71 endNode
+    class D4,D7,L9,D11,D13,SW15,L25,D27,D32,D35,D38,L41,L44,D46,L51,L54,D55,D58,D59,D63,D68 decNode
+    class A2,A3,A6,A8,A10,A12,A14,A16,A17,A18,A19,A20,A21,A22,A23,A24,A26,A28,A29,A30,A31,A33,A34,A36,A37,A39,A40,A42,A43,A45,A47,A48,A49,A50,A52,A53,A56,A57,A60,A61,A62,A64,A65,A66,A67,A69,A70 actNode
+    class R5 retNode

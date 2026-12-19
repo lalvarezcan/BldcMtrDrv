@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/MotorPlant_Sim.c:23
+    %% Function: WrapDeg360
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>WrapDeg360(double deg)</b><br/>Physical 6-MOSFET (NVMFWS2D9N04XM) inverter + Maxon EC-i 40 (339243)..."])
+    A2["double r = fmod(deg, 360.0)"]
+    D3{"r &lt; 0.0?"}
+    A4["r += 360.0"]
+    R5(["Return r"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> R5
+    D3 -->|"No"| R5
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A4 actNode
+    class R5 retNode

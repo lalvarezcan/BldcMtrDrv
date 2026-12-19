@@ -1,0 +1,23 @@
+flowchart TD
+    %% Module Unit Design (MUD) — App/SpeedController.c:293
+    %% Function: R_SpeedController_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>R_SpeedController_Init(void)</b><br/>AUTOSAR Init Runnable: load default Q15 gains, reset state, and publi..."])
+    A2["g_speed_ctrl.kp_q15 = SPEEDCTRL_KP_Q15_DEFAULT<br/>g_speed_ctrl.ki_ts_q15 = SPEEDCTRL_KI_TS_Q15_DEFAULT<br/>g_speed_ctrl.initialized = 1U<br/>SpeedController_Reset()"]
+    A3["(void)Rte_Write_PP_MotorCmd_DutyPermille(SPEEDCTRL_DUTY_MIN)<br/>(void)Rte_Write_PP_MotorCmd_Direction(RTE_MOTOR_DIR_FORWARD)<br/>(void)Rte_Write_PP_SpeedCtrlDiag_ErrorRpm(0)<br/>(void)Rte_Write_PP_SpeedCtrlDiag_OutputDuty(SPEEDCTRL_DUTY_..."]
+    A4["(void)Rte_Write_PP_SpeedCtrlDiag_Saturated(0U)"]
+    E5(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> E5
+
+    class S1 startNode
+    class E5 endNode
+    class A2,A3,A4 actNode

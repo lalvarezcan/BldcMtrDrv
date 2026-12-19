@@ -1,0 +1,34 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x.c:1830
+    %% Function: TLE956x_GetDiagnostics
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_GetDiagnostics(const TLE956x_Drv_t *p_drv, TLE956x_Diag_t *p_out)</b><br/>Populate a decoded diagnostic snapshot from the driver's RAM shadow a..."])
+    A2["const TLE956x_Shadow_t *p_sh"]
+    D3{"(p_drv == NULL) || (p_out == NULL)?"}
+    R4(["Return HAL_ERR_PARAM"])
+    A5["p_sh = &amp;p_drv-&gt;shadow<br/>p_out-&gt;vds_fault = ((p_sh-&gt;dsov.reg &amp; TLE956X_DSOV_VDS_ANY_...<br/>p_out-&gt;csa_oc = ((p_sh-&gt;dsov.reg &amp; TLE956X_DSOV_OC_CSA) !=...<br/>p_out-&gt;overtemp = (p_sh-&gt;therm_stat.reg != 0U) ? 1U : 0U"]
+    A6["p_out-&gt;supply_fault = (p_sh-&gt;sup_stat.reg != 0U) ? 1U : 0U<br/>p_out-&gt;bus_fault = (p_sh-&gt;bus_stat.reg != 0U) ? 1U : 0U<br/>p_out-&gt;wd_fail = ((p_sh-&gt;dev_stat.reg &amp; TLE956X_DEVSTAT_WD_...<br/>p_out-&gt;spi_crc_fail = ((p_sh-&gt;sif.byte &amp; TLE956X_SIF_SPI_CR..."]
+    A7["p_out-&gt;sif = p_sh-&gt;sif.byte<br/>p_out-&gt;sup_stat = p_sh-&gt;sup_stat.reg<br/>p_out-&gt;therm_stat = p_sh-&gt;therm_stat.reg<br/>p_out-&gt;dev_stat = p_sh-&gt;dev_stat.reg"]
+    A8["p_out-&gt;bus_stat = p_sh-&gt;bus_stat.reg<br/>p_out-&gt;dsov = p_sh-&gt;dsov.reg<br/>p_out-&gt;wk_stat = p_sh-&gt;wk_stat.reg<br/>p_out-&gt;tx_frame_cnt = p_drv-&gt;tx_frame_cnt"]
+    A9["p_out-&gt;spi_err_cnt = p_drv-&gt;spi_err_cnt<br/>p_out-&gt;crc_err_cnt = p_drv-&gt;crc_err_cnt<br/>p_out-&gt;queue_overflow_cnt = p_drv-&gt;queue_overflow_cnt"]
+    R10(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> A9
+    A9 --> R10
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A5,A6,A7,A8,A9 actNode
+    class R4,R10 retNode

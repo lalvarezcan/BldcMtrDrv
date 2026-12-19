@@ -1,0 +1,30 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/discrete/Discrete_GateDrv.c:125
+    %% Function: Discrete_Op_SetCsaConfig
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Discrete_Op_SetCsaConfig(void *p_raw_ctx, uint8_t gain_vv, GateDrv_CsaDir_t di...)</b><br/>Populate Sense_Cal_t for the resistor-fixed external op-amp CSA."])
+    A2["const Discrete_GateDrv_t *p_ctx = (const Discrete_GateDrv_t..."]
+    D3{"(p_ctx == NULL) || (p_cal_out == NULL) || (p_ctx-&gt;c...?"}
+    R4(["Return HAL_ERR_PARAM"])
+    D5{"(gain_vv != 0U) &amp;&amp; (gain_vv != p_ctx-&gt;cfg.fixed_gai...?"}
+    R6(["Return HAL_ERR_UNSUPPORTED"])
+    A7["p_cal_out-&gt;current_vref_mV = (dir == GATEDRV_CSA_BIDIRECTIO...<br/>p_cal_out-&gt;current_vos_mV = p_ctx-&gt;cfg.vos_mV<br/>p_cal_out-&gt;current_scale_num = 1000<br/>p_cal_out-&gt;current_scale_den = (int32_t)p_ctx-&gt;cfg.fixed_ga..."]
+    R8(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| A7
+    A7 --> R8
+
+    class S1 startNode
+    class D3,D5 decNode
+    class A2,A7 actNode
+    class R4,R6,R8 retNode

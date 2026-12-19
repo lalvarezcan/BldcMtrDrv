@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Rte/Rte.c:43
+    %% Function: Rte_InitBuffers
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Rte_InitBuffers(void)</b><br/>Reset all RTE Sender-Receiver signal buffers and live-watch targets t..."])
+    A2["Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>g_rte_target_rpm = 0U<br/>g_rte_target_dir = RTE_MOTOR_DIR_FORWARD<br/>g_rte_clear_fault = 0U"]
+    A3["g_rte_motor_cmd.duty_permille = 0U<br/>g_rte_motor_cmd.direction = RTE_MOTOR_DIR_FORWARD<br/>g_rte_motor_cmd.clear_fault = 0U<br/>g_rte_motor_fb.speed_rpm = 0U"]
+    A4["g_rte_motor_fb.current_mA = 0<br/>g_rte_motor_fb.vbus_mV = 0U<br/>g_rte_motor_fb.state = RTE_MTR_STATE_STANDSTILL<br/>g_rte_motor_fb.fault_flags = 0U"]
+    A5["g_rte_speed_diag.error_rpm = 0<br/>g_rte_speed_diag.output_duty_permille = 0U<br/>g_rte_speed_diag.saturated = 0U<br/>BldcMtrDrv_Hal_Irq_ExitCritical(s)"]
+    E6(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> E6
+
+    class S1 startNode
+    class E6 endNode
+    class A2,A3,A4,A5 actNode

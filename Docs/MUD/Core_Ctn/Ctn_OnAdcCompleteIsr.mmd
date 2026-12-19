@@ -1,0 +1,79 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Ctn/Ctn.c:1025
+    %% Function: Ctn_OnAdcCompleteIsr
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ctn_OnAdcCompleteIsr(uint16_t raw_current, uint16_t raw_vbus, void *p_user...)</b><br/>Event-driven 16 kHz ADC End-of-Conversion ISR callback (zero busy-wai..."])
+    A2["Ctn_t *p_ctx = (Ctn_t *)p_user_ctx"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return"])
+    A5["current_mA = Sense_RawToCurrent_mA(p_ctx-&gt;p_sense, raw_curr...<br/>vbus_mV = Sense_RawToVbus_mV(p_ctx-&gt;p_sense, raw_vbus)<br/>p_ctx-&gt;current_mA = current_mA<br/>p_ctx-&gt;vbus_mV = vbus_mV"]
+    A6["abs_i_mA = (current_mA &gt;= 0) ? current_mA : -current_mA"]
+    D7{"(p_ctx-&gt;ipd_capture_en != 0U) &amp;&amp; (abs_i_mA &gt; p_ctx-...?"}
+    A8["p_ctx-&gt;ipd_peak_mA = abs_i_mA"]
+    D9{"(p_ctx-&gt;oc_thresh_mA &gt; 0) &amp;&amp; (abs_i_mA &gt; p_ctx-&gt;oc_...?"}
+    A10["BldcMtrDrv_Hal_Tmr_StopCommCountdown()<br/>BldcMtrDrv_Hal_Pwm_AllOff()<br/>p_ctx-&gt;closed_loop_en = 0U<br/>p_ctx-&gt;startup_sync_en = 0U"]
+    A11["p_ctx-&gt;ilim_mA = 0"]
+    D12{"p_ctx-&gt;fault_cb != NULL?"}
+    A13["p_ctx-&gt;fault_cb(MTR_FAULT_OVERCURRENT, p_ctx-&gt;p_fault_ctx)"]
+    R14(["Return"])
+    D15{"p_ctx-&gt;ilim_mA &gt; 0?"}
+    A16["Hal_IrqState_t irq_state = BldcMtrDrv_Hal_Irq_EnterCritical()<br/>uint16_t prev_out = p_ctx-&gt;duty_out<br/>uint16_t new_out = prev_out<br/>uint8_t sec = p_ctx-&gt;sector"]
+    D17{"abs_i_mA &gt; p_ctx-&gt;ilim_mA?"}
+    A18["new_out = (prev_out &gt; MOTOR_CFG_ILIM_STEP_DOWN_PERMILLE) ?..."]
+    D19{"prev_out &lt; p_ctx-&gt;duty?"}
+    A20["new_out = (uint16_t)(prev_out + MOTOR_CFG_ILIM_STEP_UP_PERM..."]
+    D21{"new_out &gt; p_ctx-&gt;duty?"}
+    A22["new_out = p_ctx-&gt;duty"]
+    D23{"prev_out &gt; p_ctx-&gt;duty?"}
+    A24["new_out = p_ctx-&gt;duty"]
+    D25{"(new_out != prev_out) &amp;&amp; (p_ctx-&gt;ilim_mA &gt; 0) &amp;&amp; (s...?"}
+    A26["p_ctx-&gt;duty_out = new_out<br/>BldcMtrDrv_Hal_Pwm_SetHalfBridge(k_Ctn_SectorTable[sec].hs,..."]
+    A27["BldcMtrDrv_Hal_Irq_ExitCritical(irq_state)"]
+    E28(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> D9
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> A11
+    A11 --> D12
+    D12 -->|"Yes"| A13
+    A13 --> R14
+    D12 -->|"No"| R14
+    D9 -->|"No"| D15
+    D15 -->|"Yes"| A16
+    A16 --> D17
+    D17 -->|"Yes"| A18
+    D17 -->|"No"| D19
+    D19 -->|"Yes"| A20
+    A20 --> D21
+    D21 -->|"Yes"| A22
+    D19 -->|"No"| D23
+    D23 -->|"Yes"| A24
+    A18 --> D25
+    A22 --> D25
+    D21 -->|"No"| D25
+    A24 --> D25
+    D23 -->|"No"| D25
+    D25 -->|"Yes"| A26
+    A26 --> A27
+    D25 -->|"No"| A27
+    A27 --> E28
+    D15 -->|"No"| E28
+
+    class S1 startNode
+    class E28 endNode
+    class D3,D7,D9,D12,D15,D17,D19,D21,D23,D25 decNode
+    class A2,A5,A6,A8,A10,A11,A13,A16,A18,A20,A22,A24,A26,A27 actNode
+    class R4,R14 retNode

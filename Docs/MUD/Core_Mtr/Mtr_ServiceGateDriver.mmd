@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Mtr/Mtr.c:824
+    %% Function: Mtr_ServiceGateDriver
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Mtr_ServiceGateDriver(Mtr_t *p_ctx)</b><br/>Delegate periodic gate-driver status polling / SPI cyclic task."])
+    D2{"(p_ctx == NULL) || (p_ctx-&gt;gatedrv.p_ops == NULL)?"}
+    R3(["Return HAL_ERR_PARAM"])
+    D4{"p_ctx-&gt;gatedrv.p_ops-&gt;cyclic_task == NULL?"}
+    R5(["Return HAL_OK"])
+    R6(["Return p_ctx-&gt;gatedrv.p_ops-&gt;cyclic_task(p_ctx-&gt;gatedrv...."])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| R6
+
+    class S1 startNode
+    class D2,D4 decNode
+    class R3,R5,R6 retNode

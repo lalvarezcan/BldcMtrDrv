@@ -1,0 +1,24 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x_Adapter.c:281
+    %% Function: TLE956x_Op_CyclicTask
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_Op_CyclicTask(void *p_raw_ctx)</b><br/>Advance the non-blocking TLE956x SPI state machine by one step."])
+    A2["TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return HAL_ERR_PARAM"])
+    R5(["Return TLE956x_CyclicTask(&amp;p_ctx-&gt;drv)"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| R5
+
+    class S1 startNode
+    class D3 decNode
+    class A2 actNode
+    class R4,R5 retNode

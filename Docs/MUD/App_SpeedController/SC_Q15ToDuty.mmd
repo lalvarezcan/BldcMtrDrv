@@ -1,0 +1,33 @@
+flowchart TD
+    %% Module Unit Design (MUD) — App/SpeedController.c:84
+    %% Function: SC_Q15ToDuty
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SC_Q15ToDuty(int32_t u_q15)</b><br/>Convert a normalized Q15 controller output [0 .. 32768] to duty permi..."])
+    D2{"u_q15 &lt;= 0?"}
+    R3(["Return SPEEDCTRL_DUTY_MIN"])
+    D4{"u_q15 &gt;= SC_Q15_SCALE?"}
+    R5(["Return SPEEDCTRL_DUTY_MAX"])
+    A6["duty = (uint32_t)(((uint64_t)(uint32_t)u_q15 * (uint64_t)SP..."]
+    D7{"duty &gt; SPEEDCTRL_DUTY_MAX?"}
+    A8["duty = SPEEDCTRL_DUTY_MAX"]
+    R9(["Return (uint16_t)duty"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> R9
+    D7 -->|"No"| R9
+
+    class S1 startNode
+    class D2,D4,D7 decNode
+    class A6,A8 actNode
+    class R3,R5,R9 retNode

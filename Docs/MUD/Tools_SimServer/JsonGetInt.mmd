@@ -1,0 +1,26 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:695
+    %% Function: JsonGetInt
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>JsonGetInt(const char *json, const char *key, int *out)</b><br/>Extract a rounded integer value for a given key from a flat JSON body. *"])
+    A2["double v = 0.0"]
+    D3{"!JsonGetDouble(json, key, &amp;v)?"}
+    R4(["Return 0"])
+    A5["*out = (int)llround(v)"]
+    R6(["Return 1"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> R6
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A5 actNode
+    class R4,R6 retNode

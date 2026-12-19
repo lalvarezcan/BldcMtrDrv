@@ -1,0 +1,59 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:290
+    %% Function: test_open_loop_to_running_and_q15_countdown
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_open_loop_to_running_and_q15_countdown(void)</b><br/>Unit test 5: verify Open-Loop (State 3) to Closed-Loop Running (State..."])
+    A2["uint16_t ipd_raws[6] = { RAW_I_5A_UNI, RAW_I_1A_UNI, RAW_I_...<br/>Hal_Gpio_Edge_t edge = HAL_GPIO_EDGE_RISING<br/>HostSim_Reset()<br/>ASSERT_TRUE(Bsp_Init(&amp;gatedrv, &amp;cal) == HAL_OK)"]
+    A3["ASSERT_TRUE(Mtr_Init(&amp;mtr, &amp;gatedrv, &amp;cal) == HAL_OK)<br/>HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V)<br/>Mtr_SetCommand(&amp;mtr, 600U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)"]
+    A4["DriveIpdSequence(&amp;mtr, ipd_raws)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_OPEN_LOOP)"]
+    L5{"Loop: i = 0U; i &lt; (START_CFG_ZC_HANDOFF_COUNT + 2U); i++?"}
+    A6["HostSim_AdvanceTimeUs(2500U)<br/>HostSim_TriggerBemfZcEdge(edge)<br/>HostSim_AdvanceTimeUs(50U)<br/>HostSim_TriggerBemfZcEdge(edge)"]
+    A7["edge = (edge == HAL_GPIO_EDGE_RISING) ? HAL_GPIO_EDGE_FALLI...<br/>Mtr_Step(&amp;mtr)"]
+    D8{"Mtr_GetState(&amp;mtr) == MTR_STATE_RUNNING?"}
+    A9["ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_RUNNING)"]
+    L10{"Loop: i = 0U; i &lt; 40U; i++?"}
+    A11["HostSim_AdvanceTimeUs(2000U)<br/>HostSim_TriggerBemfZcEdge(edge)<br/>edge = (edge == HAL_GPIO_EDGE_RISING) ? HAL_GPIO_EDGE_FALLI...<br/>HostSim_AdvanceTicks(HostSim_GetLastCountdownTicks())"]
+    A12["Mtr_SetPhaseAdvanceDegX10(&amp;mtr, 0U)<br/>Mtr_GetMeasurements(&amp;mtr, &amp;meas)<br/>sector_before = meas.sector<br/>HostSim_AdvanceTimeUs(2000U)"]
+    A13["HostSim_TriggerBemfZcEdge(edge)<br/>edge = (edge == HAL_GPIO_EDGE_RISING) ? HAL_GPIO_EDGE_FALLI...<br/>Mtr_GetMeasurements(&amp;mtr, &amp;meas)<br/>expected_ticks = Q15_MulU32(meas.sector_period_ticks, Q15_H..."]
+    A14["ASSERT_TRUE(HostSim_IsCountdownArmed() == 1U)<br/>ASSERT_TRUE(HostSim_GetLastCountdownTicks() == expected_ticks)<br/>ASSERT_TRUE(meas.sector == sector_before)<br/>HostSim_AdvanceTicks(expected_ticks)"]
+    A15["Mtr_GetMeasurements(&amp;mtr, &amp;meas)<br/>ASSERT_TRUE(meas.sector == (uint8_t)((sector_before + 1U) %...<br/>ASSERT_TRUE(HostSim_IsCountdownArmed() == 0U)<br/>Mtr_SetPhaseAdvanceDegX10(&amp;mtr, 150U)"]
+    A16["HostSim_AdvanceTimeUs(2000U)<br/>HostSim_TriggerBemfZcEdge(edge)<br/>edge = (edge == HAL_GPIO_EDGE_RISING) ? HAL_GPIO_EDGE_FALLI...<br/>Mtr_GetMeasurements(&amp;mtr, &amp;meas)"]
+    A17["expected_ticks = Q15_MulU32(meas.sector_period_ticks, 8192)<br/>ASSERT_TRUE(HostSim_GetLastCountdownTicks() == expected_ticks)<br/>HostSim_AdvanceTicks(expected_ticks)<br/>Mtr_SetPhaseAdvanceDegX10(&amp;mtr, 300U)"]
+    A18["Mtr_GetMeasurements(&amp;mtr, &amp;meas)<br/>sector_before = meas.sector<br/>HostSim_AdvanceTimeUs(2000U)<br/>HostSim_TriggerBemfZcEdge(edge)"]
+    A19["Mtr_GetMeasurements(&amp;mtr, &amp;meas)<br/>ASSERT_TRUE(meas.last_countdown_ticks == 0U)<br/>ASSERT_TRUE(HostSim_IsCountdownArmed() == 0U)<br/>ASSERT_TRUE(meas.sector == (uint8_t)((sector_before + 1U) %..."]
+    A20["Mtr_SetCommand(&amp;mtr, 745U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)<br/>ASSERT_TRUE(mtr.ctn.duty == 745U)"]
+    E21(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> L5
+    L5 -->|"Yes"| A6
+    A6 --> A7
+    A7 --> D8
+    D8 -->|"No"| L5
+    L5 -->|"No"| A9
+    D8 -->|"Yes"| A9
+    A9 --> L10
+    L10 -->|"Yes"| A11
+    A11 --> L10
+    L10 -->|"No"| A12
+    A12 --> A13
+    A13 --> A14
+    A14 --> A15
+    A15 --> A16
+    A16 --> A17
+    A17 --> A18
+    A18 --> A19
+    A19 --> A20
+    A20 --> E21
+
+    class S1 startNode
+    class E21 endNode
+    class L5,D8,L10 decNode
+    class A2,A3,A4,A6,A7,A9,A11,A12,A13,A14,A15,A16,A17,A18,A19,A20 actNode

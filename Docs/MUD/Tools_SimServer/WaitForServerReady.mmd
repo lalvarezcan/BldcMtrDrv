@@ -1,0 +1,42 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/DesktopLauncher_Win32.c:97
+    %% Function: WaitForServerReady
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>WaitForServerReady(int port, int timeout_ms)</b><br/>Poll 127.0.0.1 until the SIL HTTP server begins accepting TCP connect..."])
+    A2["int elapsed = 0"]
+    L3{"While: elapsed &lt; timeout_ms?"}
+    A4["SOCKET s = socket(AF_INET, SOCK_STREAM, 0)"]
+    D5{"s != INVALID_SOCKET?"}
+    A6["struct sockaddr_in addr<br/>memset(&amp;addr, 0, sizeof(addr))<br/>addr.sin_family = AF_INET<br/>addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK)"]
+    A7["addr.sin_port = htons((u_short)port)"]
+    D8{"connect(s, (struct sockaddr *)&amp;addr, sizeof(addr))...?"}
+    A9["closesocket(s)"]
+    R10(["Return 1"])
+    A11["closesocket(s)"]
+    A12["Sleep(25)<br/>elapsed += 25"]
+    R13(["Return 0"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    A9 --> R10
+    D8 -->|"No"| A11
+    A11 --> A12
+    D5 -->|"No"| A12
+    A12 --> L3
+    L3 -->|"No"| R13
+
+    class S1 startNode
+    class L3,D5,D8 decNode
+    class A2,A4,A6,A7,A9,A11,A12 actNode
+    class R10,R13 retNode

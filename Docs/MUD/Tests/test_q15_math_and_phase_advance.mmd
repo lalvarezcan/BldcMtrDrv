@@ -1,0 +1,27 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:118
+    %% Function: test_q15_math_and_phase_advance
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_q15_math_and_phase_advance(void)</b><br/>Unit test 1: verify Q15 fixed-point phase-advance delay fractions, Q1..."])
+    A2["uint32_t period_ticks = 96000U<br/>frac = Q15_CommDelayFracFromAdvDegX10(0U)<br/>ASSERT_TRUE(frac == Q15_HALF)<br/>ticks = Q15_MulU32(period_ticks, frac)"]
+    A3["ASSERT_TRUE(ticks == 48000U)<br/>frac = Q15_CommDelayFracFromAdvDegX10(150U)<br/>ASSERT_TRUE(frac == 8192)<br/>ticks = Q15_MulU32(period_ticks, frac)"]
+    A4["ASSERT_TRUE(ticks == 24000U)<br/>frac = Q15_CommDelayFracFromAdvDegX10(100U)<br/>ticks = Q15_MulU32(period_ticks, frac)<br/>ASSERT_TRUE((ticks &gt;= 31998U) &amp;&amp; (ticks &lt;= 32002U))"]
+    A5["frac = Q15_CommDelayFracFromAdvDegX10(300U)<br/>ASSERT_TRUE(frac == 0)<br/>ASSERT_TRUE(Q15_MulU32(period_ticks, frac) == 0U)<br/>ASSERT_TRUE(Q15_IirFilterU32(100000U, 100000U, 28672) == 10..."]
+    A6["ASSERT_TRUE(Q15_IirFilterU32(100000U, 108000U, 28672) == 10..."]
+    E7(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> E7
+
+    class S1 startNode
+    class E7 endNode
+    class A2,A3,A4,A5,A6 actNode

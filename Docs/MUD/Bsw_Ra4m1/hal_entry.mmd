@@ -1,0 +1,23 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_Main.c:138
+    %% Function: hal_entry
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>hal_entry(void)</b><br/>Renesas FSP application entry point. * Initializes either the AUTOSAR..."])
+    A2["(void)Rte_Start()<br/>R_BldcMtrDrv_Init()<br/>g_dbg_hw_genctrl = Ra4m1_ReadTleRegDirect(TLE956X_REG_GENCTRL)<br/>g_dbg_hw_csa = Ra4m1_ReadTleRegDirect(TLE956X_REG_CSA)"]
+    A3["g_dbg_hw_hbmode = Ra4m1_ReadTleRegDirect(TLE956X_REG_HBMODE)<br/>g_dbg_hw_msctrl = Ra4m1_ReadTleRegDirect(TLE956X_REG_M_S_CTRL)<br/>Os_Init()<br/>Os_RegisterTaskHook(OS_TASK_1MS, Ra4m1_Task1msHook)"]
+    A4["(void)Os_Start()<br/>Os_Run()"]
+    E5(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> E5
+
+    class S1 startNode
+    class E5 endNode
+    class A2,A3,A4 actNode

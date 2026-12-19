@@ -1,0 +1,21 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Telemetry/Telemetry.c:118
+    %% Function: Telemetry_SendVbus
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Telemetry_SendVbus(const Telemetry_t *p_ctx, uint32_t vbus_mV)</b><br/>Encode and enqueue a big-endian 32-bit DC bus voltage telemetry frame."])
+    A2["data[0] = (uint8_t)((vbus_mV &gt;&gt; 24U) &amp; 0xFFU)<br/>data[1] = (uint8_t)((vbus_mV &gt;&gt; 16U) &amp; 0xFFU)<br/>data[2] = (uint8_t)((vbus_mV &gt;&gt; 8U) &amp; 0xFFU)<br/>data[3] = (uint8_t)( vbus_mV &amp; 0xFFU)"]
+    A3["Telemetry_SendFrame(p_ctx, TELEM_FRAME_ID_VBUS, data, 4U)"]
+    E4(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> E4
+
+    class S1 startNode
+    class E4 endNode
+    class A2,A3 actNode

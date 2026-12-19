@@ -1,0 +1,49 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/DesktopLauncher_Win32.c:173
+    %% Function: FindAppWindowRuntime
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>FindAppWindowRuntime(char *out, size_t cap)</b><br/>Locate a Chromium-based runtime supporting chromeless '--app' windows..."])
+    A2["static const char *k_reg_names[] = { 'msedge.exe', 'chrome...."]
+    L3{"Loop: size_t i = 0; i &lt; sizeof(k_reg_names) / sizeof(...?"}
+    D4{"QueryRegAppPath(k_reg_names[i], out, cap)?"}
+    R5(["Return 1"])
+    A6["static const char *k_paths[] = { 'C:\\Program Files (x86)\\..."]
+    L7{"Loop: size_t i = 0; i &lt; sizeof(k_paths) / sizeof(k_pa...?"}
+    D8{"FileExistsA(k_paths[i])?"}
+    A9["snprintf(out, cap, '%s', k_paths[i])"]
+    R10(["Return 1"])
+    A11["const char *local_app = getenv('LOCALAPPDATA')"]
+    D12{"local_app &amp;&amp; local_app[0] != '\0'?"}
+    A13["snprintf(out, cap, '%s\\Google\\Chrome\\Application\\chrome..."]
+    D14{"FileExistsA(out)?"}
+    R15(["Return 1"])
+    R16(["Return 0"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| D4
+    D4 -->|"Yes"| R5
+    D4 -->|"No"| L3
+    L3 -->|"No"| A6
+    A6 --> L7
+    L7 -->|"Yes"| D8
+    D8 -->|"Yes"| A9
+    A9 --> R10
+    D8 -->|"No"| L7
+    L7 -->|"No"| A11
+    A11 --> D12
+    D12 -->|"Yes"| A13
+    A13 --> D14
+    D14 -->|"Yes"| R15
+    D14 -->|"No"| R16
+    D12 -->|"No"| R16
+
+    class S1 startNode
+    class L3,D4,L7,D8,D12,D14 decNode
+    class A2,A6,A9,A11,A13 actNode
+    class R5,R10,R15,R16 retNode

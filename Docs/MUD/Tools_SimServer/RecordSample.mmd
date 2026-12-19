@@ -1,0 +1,153 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:292
+    %% Function: RecordSample
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>RecordSample(SimEngine_t *e)</b><br/>Capture one 5 us electromechanical knot into the 32768-sample ring bu..."])
+    A2["Mtr_State_t st = Mtr_GetState(&amp;e-&gt;mtr)<br/>uint8_t stage_en = IsStageActive(st)<br/>uint8_t sec = e-&gt;mtr.ctn.sector"]
+    D3{"sec &gt;= 6U?"}
+    A4["sec = 0U"]
+    D5{"stage_en &amp;&amp; sec != e-&gt;prev_sector?"}
+    A6["int old_hs = k_sector_hs[e-&gt;prev_sector]<br/>int old_ls = k_sector_ls[e-&gt;prev_sector]<br/>int new_flt = k_sector_flt[sec]<br/>double i_mag = fabs(e-&gt;plant.i_shunt_A)"]
+    A7["double vbus = (e-&gt;plant.params.vbus_V &gt; 1.0) ? e-&gt;plant.par...<br/>e-&gt;last_comm_us = e-&gt;sim_time_us<br/>e-&gt;demag_phase = (uint8_t)new_flt<br/>e-&gt;demag_rising = (new_flt == old_ls) ? 1U : 0U"]
+    D8{"new_flt != old_ls &amp;&amp; new_flt != old_hs?"}
+    A9["e-&gt;demag_duration_us = 0.0"]
+    D10{"i_mag &gt; 0.06?"}
+    A11["double t_us = (e-&gt;plant.params.l_pp_H * i_mag / vbus) * 1.0e6"]
+    D12{"t_us &lt; 24.0?"}
+    A13["t_us = 24.0"]
+    D14{"t_us &gt; 240.0?"}
+    A15["t_us = 240.0"]
+    A16["e-&gt;demag_duration_us = t_us"]
+    A17["e-&gt;demag_duration_us = 0.0"]
+    D18{"st == MTR_STATE_RUNNING &amp;&amp; sec == 0U &amp;&amp; fabs(e-&gt;pla...?"}
+    A19["int8_t cur_dir = (e-&gt;plant.speed_rpm &gt;= 0.0) ? 1 : -1<br/>double rad = e-&gt;plant.theta_elec_deg * (3.14159265358979323...<br/>double sv = sin(rad)<br/>double cv = cos(rad)"]
+    D20{"!e-&gt;trig_valid || e-&gt;trig_dir != cur_dir || (sv * e...?"}
+    A21["e-&gt;trig_sin = sv<br/>e-&gt;trig_cos = cv<br/>e-&gt;trig_dir = cur_dir<br/>e-&gt;trig_valid = 1U"]
+    A22["e-&gt;trig_sin = 0.92 * e-&gt;trig_sin + 0.08 * sv<br/>e-&gt;trig_cos = 0.92 * e-&gt;trig_cos + 0.08 * cv<br/>double mag = hypot(e-&gt;trig_sin, e-&gt;trig_cos)"]
+    D23{"mag &gt; 1e-9?"}
+    A24["e-&gt;trig_sin /= mag<br/>e-&gt;trig_cos /= mag"]
+    A25["e-&gt;prev_sector = sec"]
+    A26["double active_duty = 0.0<br/>int pwm_ph = -1"]
+    L27{"Loop: int p = 0; p &lt; 3; p++?"}
+    A28["Hal_HalfBridgeMode_t hb = stage_en ? HostSim_GetHalfBridgeM..."]
+    D29{"hb == HAL_HB_PWM?"}
+    A30["pwm_ph = p<br/>active_duty = (double)HostSim_GetPwmDuty((Hal_PwmPhase_t)p)..."]
+    A31["double pwm_period_us = 1.0e6 / e-&gt;plant.params.pwm_freq_Hz<br/>double phase_frac = fmod((double)e-&gt;sim_time_us, pwm_period...<br/>uint8_t pwm_st = 0U"]
+    D32{"!stage_en || pwm_ph &lt; 0?"}
+    A33["pwm_st = 0U"]
+    D34{"active_duty &lt;= 0.005?"}
+    A35["pwm_st = 3U"]
+    D36{"active_duty &gt;= 0.995?"}
+    A37["pwm_st = 1U"]
+    A38["double dt_vis = 0.035 * 0.5"]
+    D39{"phase_frac &lt; dt_vis?"}
+    A40["pwm_st = 2U"]
+    D41{"phase_frac &lt; active_duty?"}
+    A42["pwm_st = 1U"]
+    D43{"phase_frac &lt; active_duty + dt_vis?"}
+    A44["pwm_st = 2U"]
+    A45["pwm_st = 3U"]
+    A46["e-&gt;last_pwm_state = pwm_st<br/>double since_comm_us = (double)(e-&gt;sim_time_us - e-&gt;last_co...<br/>uint8_t dm_mask = 0U"]
+    D47{"stage_en &amp;&amp; e-&gt;demag_duration_us &gt; 1.0 &amp;&amp; since_com...?"}
+    A48["dm_mask = (uint8_t)((1U &lt;&lt; e-&gt;demag_phase) | (e-&gt;demag_risi..."]
+    A49["s.t_ms = (double)e-&gt;sim_time_us * 0.001<br/>s.theta_e = e-&gt;plant.theta_elec_deg<br/>s.vbus = e-&gt;plant.params.vbus_V<br/>s.duty = active_duty"]
+    A50["s.stage_en = stage_en<br/>s.sector = sec<br/>s.demag_mask = dm_mask<br/>s.i_dc = e-&gt;plant.i_shunt_A"]
+    A51["s.comp_xor = e-&gt;plant.comp_xor"]
+    L52{"Loop: int p = 0; p &lt; 3; p++?"}
+    A53["s.bemf[p] = e-&gt;plant.bemf_V[p]<br/>s.i_ph[p] = e-&gt;plant.i_phase_A[p]<br/>s.comp[p] = e-&gt;plant.comp_out[p]"]
+    D54{"s.comp_xor != e-&gt;prev_xor &amp;&amp; e-&gt;plant.bemf_valid?"}
+    A55["e-&gt;zc_event_pulse = 1U<br/>e-&gt;prev_xor = s.comp_xor"]
+    A56["e-&gt;ring[e-&gt;ring_head] = s<br/>e-&gt;ring_head = (e-&gt;ring_head + 1U) % SIM_RING_CAP"]
+    D57{"e-&gt;ring_count &lt; SIM_RING_CAP?"}
+    A58["e-&gt;ring_count++"]
+    E59(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    D8 -->|"No"| D10
+    D10 -->|"Yes"| A11
+    A11 --> D12
+    D12 -->|"Yes"| A13
+    A13 --> D14
+    D12 -->|"No"| D14
+    D14 -->|"Yes"| A15
+    A15 --> A16
+    D14 -->|"No"| A16
+    D10 -->|"No"| A17
+    A9 --> D18
+    A16 --> D18
+    A17 --> D18
+    D18 -->|"Yes"| A19
+    A19 --> D20
+    D20 -->|"Yes"| A21
+    D20 -->|"No"| A22
+    A22 --> D23
+    D23 -->|"Yes"| A24
+    A21 --> A25
+    A24 --> A25
+    D23 -->|"No"| A25
+    D18 -->|"No"| A25
+    A25 --> A26
+    D5 -->|"No"| A26
+    A26 --> L27
+    L27 -->|"Yes"| A28
+    A28 --> D29
+    D29 -->|"Yes"| A30
+    A30 --> L27
+    D29 -->|"No"| L27
+    L27 -->|"No"| A31
+    A31 --> D32
+    D32 -->|"Yes"| A33
+    D32 -->|"No"| D34
+    D34 -->|"Yes"| A35
+    D34 -->|"No"| D36
+    D36 -->|"Yes"| A37
+    D36 -->|"No"| A38
+    A38 --> D39
+    D39 -->|"Yes"| A40
+    D39 -->|"No"| D41
+    D41 -->|"Yes"| A42
+    D41 -->|"No"| D43
+    D43 -->|"Yes"| A44
+    D43 -->|"No"| A45
+    A33 --> A46
+    A35 --> A46
+    A37 --> A46
+    A40 --> A46
+    A42 --> A46
+    A44 --> A46
+    A45 --> A46
+    A46 --> D47
+    D47 -->|"Yes"| A48
+    A48 --> A49
+    D47 -->|"No"| A49
+    A49 --> A50
+    A50 --> A51
+    A51 --> L52
+    L52 -->|"Yes"| A53
+    A53 --> L52
+    L52 -->|"No"| D54
+    D54 -->|"Yes"| A55
+    A55 --> A56
+    D54 -->|"No"| A56
+    A56 --> D57
+    D57 -->|"Yes"| A58
+    A58 --> E59
+    D57 -->|"No"| E59
+
+    class S1 startNode
+    class E59 endNode
+    class D3,D5,D8,D10,D12,D14,D18,D20,D23,L27,D29,D32,D34,D36,D39,D41,D43,D47,L52,D54,D57 decNode
+    class A2,A4,A6,A7,A9,A11,A13,A15,A16,A17,A19,A21,A22,A24,A25,A26,A28,A30,A31,A33,A35,A37,A38,A40,A42,A44,A45,A46,A48,A49,A50,A51,A53,A55,A56,A58 actNode

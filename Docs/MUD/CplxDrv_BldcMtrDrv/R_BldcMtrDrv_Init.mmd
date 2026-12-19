@@ -1,0 +1,37 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/BldcMtrDrv.c:53
+    %% Function: R_BldcMtrDrv_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>R_BldcMtrDrv_Init(void)</b><br/>AUTOSAR Init Runnable: initializes BSP, GateDrv, Motor FSM, and Telem..."])
+    A2["g_mon_init_status = 0x10U"]
+    D3{"Bsp_Init(&amp;gatedrv, &amp;initial_cal) != HAL_OK?"}
+    A4["g_mon_init_status = 0xE1U"]
+    R5(["Return"])
+    A6["g_mon_init_status = 0x20U<br/>(void)Telemetry_Init(&amp;g_telemetry, HAL_UART_PORT_TELEMETRY)<br/>g_mon_init_status = 0x30U"]
+    D7{"Mtr_Init(&amp;g_motor, &amp;gatedrv, &amp;initial_cal) != HAL_OK?"}
+    A8["g_mon_init_status = 0xE2U<br/>g_mon_state = (uint8_t)Mtr_GetState(&amp;g_motor)<br/>g_mon_fault_flags = Mtr_GetFaultFlags(&amp;g_motor)"]
+    R9(["Return"])
+    A10["g_mon_init_status = 1U"]
+    E11(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> R5
+    D3 -->|"No"| A6
+    A6 --> D7
+    D7 -->|"Yes"| A8
+    A8 --> R9
+    D7 -->|"No"| A10
+    A10 --> E11
+
+    class S1 startNode
+    class E11 endNode
+    class D3,D7 decNode
+    class A2,A4,A6,A8,A10 actNode
+    class R5,R9 retNode

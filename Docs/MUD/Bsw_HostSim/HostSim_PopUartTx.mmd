@@ -1,0 +1,30 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:638
+    %% Function: HostSim_PopUartTx
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_PopUartTx(uint8_t *p_out, uint16_t max_len)</b><br/>Pop up to max_len bytes from the simulated UART TX ring buffer."])
+    A2["uint16_t popped = 0U"]
+    L3{"While: (popped &lt; max_len) &amp;&amp; (g_sim.uart_tail != g_sim...?"}
+    D4{"p_out != NULL?"}
+    A5["p_out[popped] = g_sim.uart_ring[g_sim.uart_tail]"]
+    A6["g_sim.uart_tail = (uint16_t)((g_sim.uart_tail + 1U) &amp; SIM_U...<br/>popped++"]
+    R7(["Return popped"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| D4
+    D4 -->|"Yes"| A5
+    A5 --> A6
+    D4 -->|"No"| A6
+    A6 --> L3
+    L3 -->|"No"| R7
+
+    class S1 startNode
+    class L3,D4 decNode
+    class A2,A5,A6 actNode
+    class R7 retNode

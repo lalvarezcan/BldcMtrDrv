@@ -1,0 +1,47 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:1138
+    %% Function: BldcMtrDrv_Hal_Spi_TransferAsync
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev, const uint8_t *p_tx, uint8_t *p_rx,...)</b><br/>Start a non-blocking asynchronous SPI transfer. Completes immediately..."])
+    A2["(void)dev"]
+    D3{"(p_tx == NULL) || (len == 0U) || (len &gt; 4U)?"}
+    R4(["Return HAL_ERR_PARAM"])
+    D5{"g_sim.spi_async_busy != 0U?"}
+    R6(["Return HAL_ERR_BUSY"])
+    D7{"g_sim.spi_force_err != 0U?"}
+    R8(["Return HAL_ERR_HW"])
+    D9{"g_sim.spi_async_defer != 0U?"}
+    A10["memcpy(g_sim.spi_async_tx, p_tx, len)<br/>g_sim.spi_async_rx_ptr = p_rx<br/>g_sim.spi_async_len = len<br/>g_sim.spi_async_cb = cb"]
+    A11["g_sim.spi_async_ctx = p_user_ctx<br/>g_sim.spi_async_busy = 1U"]
+    R12(["Return HAL_OK"])
+    A13["Sim_ProcessSpiFrame(p_tx, p_rx, len)"]
+    D14{"cb != NULL?"}
+    A15["cb(HAL_OK, p_user_ctx)"]
+    R16(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| R8
+    D7 -->|"No"| D9
+    D9 -->|"Yes"| A10
+    A10 --> A11
+    A11 --> R12
+    D9 -->|"No"| A13
+    A13 --> D14
+    D14 -->|"Yes"| A15
+    A15 --> R16
+    D14 -->|"No"| R16
+
+    class S1 startNode
+    class D3,D5,D7,D9,D14 decNode
+    class A2,A10,A11,A13,A15 actNode
+    class R4,R6,R8,R12,R16 retNode

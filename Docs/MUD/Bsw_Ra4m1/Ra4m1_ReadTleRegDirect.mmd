@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_Main.c:53
+    %% Function: Ra4m1_ReadTleRegDirect
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Ra4m1_ReadTleRegDirect(uint8_t addr)</b>"])
+    A2["uint16_t val = 0U<br/>TLE956x_Drv_t *p_drv = Bsp_Ra4m1_GetTle956xDrv()"]
+    D3{"p_drv != NULL?"}
+    A4["(void)TLE956x_ReadRegSync(p_drv, addr, &amp;val, 200000U)"]
+    R5(["Return val"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> R5
+    D3 -->|"No"| R5
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A4 actNode
+    class R5 retNode

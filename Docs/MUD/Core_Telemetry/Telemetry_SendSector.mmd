@@ -1,0 +1,19 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Telemetry/Telemetry.c:169
+    %% Function: Telemetry_SendSector
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Telemetry_SendSector(const Telemetry_t *p_ctx, uint8_t sector)</b><br/>Encode and enqueue an 8-bit commutation sector telemetry frame."])
+    A2["Telemetry_SendFrame(p_ctx, TELEM_FRAME_ID_SECTOR, &amp;sector, 1U)"]
+    E3(["End"])
+
+    S1 --> A2
+    A2 --> E3
+
+    class S1 startNode
+    class E3 endNode
+    class A2 actNode

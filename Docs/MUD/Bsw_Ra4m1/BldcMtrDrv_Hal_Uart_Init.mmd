@@ -1,0 +1,24 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:1457
+    %% Function: BldcMtrDrv_Hal_Uart_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Uart_Init(Hal_UartPort_t port)</b><br/>Initialize SCI1 UART (115200 8N1) and reset the TX software ring buff..."])
+    A2["(void)port<br/>g_uart_head = 0U<br/>g_uart_tail = 0U<br/>g_uart_tx_busy = 0U"]
+    D3{"R_SCI_UART_Open(&amp;g_uart1_ctrl, &amp;g_uart1_cfg) != FSP...?"}
+    R4(["Return HAL_ERR_HW"])
+    R5(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| R5
+
+    class S1 startNode
+    class D3 decNode
+    class A2 actNode
+    class R4,R5 retNode

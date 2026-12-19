@@ -1,0 +1,39 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:230
+    %% Function: test_ipd_fail_fallback_to_align_fixed_and_random
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>test_ipd_fail_fallback_to_align_fixed_and_random(void)</b><br/>Unit test 4: verify that an inconclusive (flat-current) IPD result fa..."])
+    A2["uint16_t flat_raws[6] = { RAW_I_1A_UNI, RAW_I_1A_UNI, RAW_I...<br/>uint8_t seen_mask = 0U<br/>HostSim_Reset()<br/>ASSERT_TRUE(Bsp_Init(&amp;gatedrv, &amp;cal) == HAL_OK)"]
+    A3["ASSERT_TRUE(Mtr_Init(&amp;mtr, &amp;gatedrv, &amp;cal) == HAL_OK)<br/>Mtr_SetAlignConfig(&amp;mtr, ALIGN_CFG_MODE_FIXED, 2U)<br/>HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V)<br/>Mtr_SetCommand(&amp;mtr, 300U, CTN_DIR_FORWARD)"]
+    A4["Mtr_Step(&amp;mtr)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_INDUCTANCE_SENSE)<br/>DriveIpdSequence(&amp;mtr, flat_raws)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_ALIGN)"]
+    A5["ASSERT_TRUE(mtr.align.target_sector == 2U)<br/>HostSim_AdvanceTimeUs((uint32_t)ALIGN_CFG_DURATION_MS * 100...<br/>Mtr_Step(&amp;mtr)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_OPEN_LOOP)"]
+    A6["ASSERT_TRUE(mtr.strt.sector == 2U)<br/>Mtr_SetAlignConfig(&amp;mtr, ALIGN_CFG_MODE_RANDOM, 0U)"]
+    L7{"Loop: trial = 0U; trial &lt; 12U; trial++?"}
+    A8["Mtr_SetCommand(&amp;mtr, 0U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_STANDSTILL)<br/>HostSim_AdvanceTicks(137U + (uint32_t)trial * 7919U)"]
+    A9["Mtr_SetCommand(&amp;mtr, 300U, CTN_DIR_FORWARD)<br/>Mtr_Step(&amp;mtr)<br/>DriveIpdSequence(&amp;mtr, flat_raws)<br/>ASSERT_TRUE(Mtr_GetState(&amp;mtr) == MTR_STATE_ALIGN)"]
+    A10["ASSERT_TRUE(mtr.align.target_sector &lt; 6U)<br/>seen_mask |= (uint8_t)(1U &lt;&lt; mtr.align.target_sector)"]
+    A11["ASSERT_TRUE((seen_mask &amp; (uint8_t)(seen_mask - 1U)) != 0U)"]
+    E12(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> L7
+    L7 -->|"Yes"| A8
+    A8 --> A9
+    A9 --> A10
+    A10 --> L7
+    L7 -->|"No"| A11
+    A11 --> E12
+
+    class S1 startNode
+    class E12 endNode
+    class L7 decNode
+    class A2,A3,A4,A5,A6,A8,A9,A10,A11 actNode

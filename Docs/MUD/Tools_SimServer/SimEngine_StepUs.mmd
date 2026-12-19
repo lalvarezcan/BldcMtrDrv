@@ -1,0 +1,60 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tools/SimServer/SimServer_Main.c:532
+    %% Function: SimEngine_StepUs
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SimEngine_StepUs(SimEngine_t *e, uint32_t total_us)</b><br/>Advance the coupled firmware and physical motor plant by"])
+    A2["uint32_t elapsed = 0U"]
+    L3{"While: elapsed &lt; total_us?"}
+    A4["uint32_t chunk = SIM_PHYSICS_STEP_US"]
+    D5{"total_us - elapsed &lt; chunk?"}
+    A6["chunk = total_us - elapsed"]
+    A7["uint8_t stage_en = IsStageActive(Mtr_GetState(&amp;e-&gt;mtr))<br/>e-&gt;mtr_accum_us += chunk"]
+    D8{"e-&gt;mtr_accum_us &gt;= SIM_MTR_TICK_US?"}
+    A9["e-&gt;mtr_accum_us -= SIM_MTR_TICK_US<br/>SimEngine_ApplyControls(e, (double)SIM_MTR_TICK_US * 1.0e-6)<br/>Mtr_Step(&amp;e-&gt;mtr)"]
+    A10["HostSim_StepPlantClosedLoop(&amp;e-&gt;plant, &amp;e-&gt;cal, stage_en, c...<br/>e-&gt;sim_time_us += chunk<br/>e-&gt;sample_accum_us += chunk"]
+    D11{"e-&gt;sample_accum_us &gt;= 5U?"}
+    A12["e-&gt;sample_accum_us = 0U<br/>RecordSample(e)"]
+    A13["elapsed += chunk"]
+    D14{"total_us == 0U?"}
+    A15["SimEngine_ApplyControls(e, 0.0)<br/>Mtr_Step(&amp;e-&gt;mtr)"]
+    A16["uint32_t spi_now = HostSim_GetSpiTxCount()"]
+    D17{"spi_now != e-&gt;prev_spi_count?"}
+    A18["e-&gt;spi_active = 1U"]
+    A19["e-&gt;prev_spi_count = spi_now"]
+    E20(["End"])
+
+    S1 --> A2
+    A2 --> L3
+    L3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    D5 -->|"No"| A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    A9 --> A10
+    D8 -->|"No"| A10
+    A10 --> D11
+    D11 -->|"Yes"| A12
+    A12 --> A13
+    D11 -->|"No"| A13
+    A13 --> L3
+    L3 -->|"No"| D14
+    D14 -->|"Yes"| A15
+    A15 --> A16
+    D14 -->|"No"| A16
+    A16 --> D17
+    D17 -->|"Yes"| A18
+    A18 --> A19
+    D17 -->|"No"| A19
+    A19 --> E20
+
+    class S1 startNode
+    class E20 endNode
+    class L3,D5,D8,D11,D14,D17 decNode
+    class A2,A4,A6,A7,A9,A10,A12,A13,A15,A16,A18,A19 actNode

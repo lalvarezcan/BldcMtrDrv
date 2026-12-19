@@ -1,0 +1,28 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Math/Q15.h:29
+    %% Function: Q15_FromRatio
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Q15_FromRatio(int32_t num, int32_t den)</b>"])
+    D2{"den == 0?"}
+    R3(["Return 0"])
+    A4["scaled = (int64_t)num * (int64_t)Q15_SCALE"]
+    D5{"scaled &gt;= 0?"}
+    R6(["Return (int32_t)((scaled + ((int64_t)den / 2)) / (int64_..."])
+    R7(["Return (int32_t)((scaled - ((int64_t)den / 2)) / (int64_..."])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| R7
+
+    class S1 startNode
+    class D2,D5 decNode
+    class A4 actNode
+    class R3,R6,R7 retNode

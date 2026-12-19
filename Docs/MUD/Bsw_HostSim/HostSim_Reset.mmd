@@ -1,0 +1,21 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:151
+    %% Function: HostSim_Reset
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_Reset(void)</b><br/>Reset all simulated peripheral state, virtual clocks, SPI register ba..."])
+    A2["memset(&amp;g_sim, 0, sizeof(g_sim))<br/>g_sim.pin_in[HAL_PIN_GATEDRV_FAULT] = 1U<br/>g_sim.pwm_mode = HAL_PWM_MODE_6PWM<br/>g_sim.dead_time_ns = 250U"]
+    A3["g_sim.spi_regs[0x70U] = 0x0402U"]
+    E4(["End"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> E4
+
+    class S1 startNode
+    class E4 endNode
+    class A2,A3 actNode

@@ -1,0 +1,35 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/host_sim/HostSim_BldcMtrDrv_Hal.c:167
+    %% Function: HostSim_AdvanceTicks
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>HostSim_AdvanceTicks(uint32_t delta_ticks)</b><br/>Advance the virtual 48 MHz CPU tick counter by delta_ticks, firing th..."])
+    A2["const uint64_t ticks_per_ms = (uint64_t)HOSTSIM_TICKS_PER_U...<br/>g_sim.time_ticks += (uint64_t)delta_ticks"]
+    D3{"(g_sim.comm_armed != 0U) &amp;&amp; (g_sim.time_ticks &gt;= g_...?"}
+    A4["g_sim.comm_armed = 0U"]
+    D5{"g_sim.comm_cb != NULL?"}
+    A6["g_sim.comm_cb(g_sim.comm_ctx)"]
+    L7{"While: (g_sim.os_tick_running != 0U) &amp;&amp; (g_sim.os_tick...?"}
+    A8["g_sim.os_tick_next_tick += ticks_per_ms<br/>g_sim.os_tick_cb()"]
+    E9(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> L7
+    D5 -->|"No"| L7
+    D3 -->|"No"| L7
+    L7 -->|"Yes"| A8
+    A8 --> L7
+    L7 -->|"No"| E9
+
+    class S1 startNode
+    class E9 endNode
+    class D3,D5,L7 decNode
+    class A2,A4,A6,A8 actNode

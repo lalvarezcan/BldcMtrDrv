@@ -1,0 +1,16 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Os/Os.c:159
+    %% Function: Os_Start
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Os_Start(void)</b><br/>Start the platform's 1 ms OS tick timer and bind Os_TickIsr_1ms as ca..."])
+    R2(["Return (Os_Port_StartTick1ms(Os_TickIsr_1ms) == 0U) ? HA..."])
+
+    S1 --> R2
+
+    class S1 startNode
+    class R2 retNode

@@ -1,0 +1,25 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/Core/Mtr/Mtr.c:560
+    %% Function: Mtr_SetAlignConfig
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Mtr_SetAlignConfig(Mtr_t *p_ctx, uint8_t align_mode, uint8_t fixed_sector)</b><br/>Configure the forced alignment strategy used in MTR_STATE_ALIGN."])
+    D2{"p_ctx == NULL?"}
+    R3(["Return"])
+    A4["p_ctx-&gt;align_mode = (align_mode == ALIGN_CFG_MODE_RANDOM) ?...<br/>p_ctx-&gt;align_fixed_sector = (uint8_t)(fixed_sector % 6U)"]
+    E5(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| R3
+    D2 -->|"No"| A4
+    A4 --> E5
+
+    class S1 startNode
+    class E5 endNode
+    class D2 decNode
+    class A4 actNode
+    class R3 retNode

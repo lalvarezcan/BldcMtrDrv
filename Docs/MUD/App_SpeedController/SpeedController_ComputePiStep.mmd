@@ -1,0 +1,76 @@
+flowchart TD
+    %% Module Unit Design (MUD) — App/SpeedController.c:138
+    %% Function: SpeedController_ComputePiStep
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>SpeedController_ComputePiStep(SpeedController_State_t *p_state, uint16_t target_rpm...)</b><br/>Execute one deterministic Q15 PI control step with conditional-integr..."])
+    A2["uint8_t sat_flag = 0U"]
+    D3{"p_state == NULL?"}
+    R4(["Return SPEEDCTRL_DUTY_MIN"])
+    D5{"duty_max &gt; SPEEDCTRL_DUTY_MAX?"}
+    A6["duty_max = SPEEDCTRL_DUTY_MAX"]
+    D7{"duty_min &gt; duty_max?"}
+    A8["duty_min = duty_max"]
+    A9["clamped_target = (target_rpm &gt; SPEEDCTRL_MAX_RPM) ? SPEEDCT...<br/>clamped_meas = (meas_rpm &gt; SPEEDCTRL_MAX_RPM) ? SPEEDCTRL_M...<br/>err_rpm = (int32_t)clamped_target - (int32_t)clamped_meas<br/>err_q15 = SC_RpmErrToQ15(err_rpm)"]
+    A10["p_term_q15 = SC_Q15Mul(p_state-&gt;kp_q15, err_q15)<br/>delta_i_q30 = (int64_t)p_state-&gt;ki_ts_q15 * (int64_t)err_q15<br/>i_cand_q30 = p_state-&gt;i_acc_q30 + delta_i_q30<br/>i_cand_q15 = SC_Q30ToQ15(i_cand_q30)"]
+    A11["u_min_q15 = SC_DutyToQ15(duty_min)<br/>u_max_q15 = SC_DutyToQ15(duty_max)<br/>u_unsat_q15 = p_term_q15 + i_cand_q15"]
+    D12{"u_unsat_q15 &gt; u_max_q15?"}
+    A13["u_sat_q15 = u_max_q15<br/>sat_flag = 1U"]
+    D14{"err_q15 &lt; 0?"}
+    A15["p_state-&gt;i_acc_q30 = i_cand_q30"]
+    D16{"u_unsat_q15 &lt; u_min_q15?"}
+    A17["u_sat_q15 = u_min_q15<br/>sat_flag = 1U"]
+    D18{"err_q15 &gt; 0?"}
+    A19["p_state-&gt;i_acc_q30 = i_cand_q30"]
+    A20["u_sat_q15 = u_unsat_q15<br/>p_state-&gt;i_acc_q30 = i_cand_q30"]
+    A21["i_min_q30 = ((int64_t)u_min_q15) &lt;&lt; SC_Q15_SHIFT<br/>i_max_q30 = ((int64_t)u_max_q15) &lt;&lt; SC_Q15_SHIFT"]
+    D22{"p_state-&gt;i_acc_q30 &gt; i_max_q30?"}
+    A23["p_state-&gt;i_acc_q30 = i_max_q30"]
+    D24{"p_state-&gt;i_acc_q30 &lt; i_min_q30?"}
+    A25["p_state-&gt;i_acc_q30 = i_min_q30"]
+    A26["p_state-&gt;last_error_rpm = (int16_t)err_rpm<br/>p_state-&gt;last_error_q15 = err_q15<br/>p_state-&gt;saturated = sat_flag<br/>p_state-&gt;out_duty_permille = SC_Q15ToDuty(u_sat_q15)"]
+    R27(["Return p_state-&gt;out_duty_permille"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| A6
+    A6 --> D7
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| A8
+    A8 --> A9
+    D7 -->|"No"| A9
+    A9 --> A10
+    A10 --> A11
+    A11 --> D12
+    D12 -->|"Yes"| A13
+    A13 --> D14
+    D14 -->|"Yes"| A15
+    D12 -->|"No"| D16
+    D16 -->|"Yes"| A17
+    A17 --> D18
+    D18 -->|"Yes"| A19
+    D16 -->|"No"| A20
+    A15 --> A21
+    D14 -->|"No"| A21
+    A19 --> A21
+    D18 -->|"No"| A21
+    A20 --> A21
+    A21 --> D22
+    D22 -->|"Yes"| A23
+    D22 -->|"No"| D24
+    D24 -->|"Yes"| A25
+    A23 --> A26
+    A25 --> A26
+    D24 -->|"No"| A26
+    A26 --> R27
+
+    class S1 startNode
+    class D3,D5,D7,D12,D14,D16,D18,D22,D24 decNode
+    class A2,A6,A8,A9,A10,A11,A13,A15,A17,A19,A20,A21,A23,A25,A26 actNode
+    class R4,R27 retNode

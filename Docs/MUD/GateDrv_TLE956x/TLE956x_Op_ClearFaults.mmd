@@ -1,0 +1,31 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x_Adapter.c:409
+    %% Function: TLE956x_Op_ClearFaults
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TLE956x_Op_ClearFaults(void *p_raw_ctx)</b><br/>Enqueue status clears for DSOV, SUP_STAT, THERM_STAT, and DEV_STAT an..."])
+    A2["TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return HAL_ERR_PARAM"])
+    A5["st = TLE956x_ClearAllFaults(&amp;p_ctx-&gt;drv)"]
+    D6{"st == HAL_OK?"}
+    A7["TLE956x_KickIfIdle(&amp;p_ctx-&gt;drv)"]
+    R8(["Return st"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> D6
+    D6 -->|"Yes"| A7
+    A7 --> R8
+    D6 -->|"No"| R8
+
+    class S1 startNode
+    class D3,D6 decNode
+    class A2,A5,A7 actNode
+    class R4,R8 retNode

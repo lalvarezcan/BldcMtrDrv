@@ -1,0 +1,21 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Tests/test_bldcmtrdrv.c:75
+    %% Function: MakeDefaultCal
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>MakeDefaultCal(void)</b>"])
+    A2["cal.vadc_ref_mV = 3300<br/>cal.adc_counts_max = 4095U<br/>cal.current_vref_mV = 1000<br/>cal.current_vos_mV = 0"]
+    A3["cal.current_scale_num = 1000<br/>cal.current_scale_den = 200<br/>cal.vbus_div_num = 11U<br/>cal.vbus_div_den = 1U"]
+    R4(["Return cal"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> R4
+
+    class S1 startNode
+    class A2,A3 actNode
+    class R4 retNode

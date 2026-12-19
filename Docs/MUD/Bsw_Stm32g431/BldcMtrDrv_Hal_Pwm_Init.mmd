@@ -1,0 +1,35 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:477
+    %% Function: BldcMtrDrv_Hal_Pwm_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Pwm_Init(void)</b><br/>Initialize TIM1 for 16 kHz center-aligned 6-PWM with hardware BDTR de..."])
+    A2["LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOA | LL_AHB...<br/>LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_TIM1)<br/>Stm32_ConfigAfPin(GPIOA, LL_GPIO_PIN_8, LL_GPIO_AF_6)<br/>Stm32_ConfigAfPin(GPIOA, LL_GPIO_PIN_9, LL_GPIO_AF_6)"]
+    A3["Stm32_ConfigAfPin(GPIOA, LL_GPIO_PIN_10, LL_GPIO_AF_6)<br/>Stm32_ConfigAfPin(GPIOB, LL_GPIO_PIN_13, LL_GPIO_AF_6)<br/>Stm32_ConfigAfPin(GPIOB, LL_GPIO_PIN_14, LL_GPIO_AF_6)<br/>Stm32_ConfigAfPin(GPIOB, LL_GPIO_PIN_15, LL_GPIO_AF_6)"]
+    A4["LL_TIM_SetCounterMode(TIM1, LL_TIM_COUNTERMODE_CENTER_UP)<br/>LL_TIM_EnableARRPreload(TIM1)<br/>LL_TIM_SetPrescaler(TIM1, 0U)<br/>LL_TIM_SetAutoReload(TIM1, BSP_PWM_PERIOD_COUNTS)"]
+    A5["LL_TIM_SetRepetitionCounter(TIM1, 1U)<br/>LL_TIM_OC_SetMode(TIM1, LL_TIM_CHANNEL_CH1, LL_TIM_OCMODE_P...<br/>LL_TIM_OC_SetMode(TIM1, LL_TIM_CHANNEL_CH2, LL_TIM_OCMODE_P...<br/>LL_TIM_OC_SetMode(TIM1, LL_TIM_CHANNEL_CH3, LL_TIM_OCMODE_P..."]
+    A6["LL_TIM_OC_EnablePreload(TIM1, LL_TIM_CHANNEL_CH1)<br/>LL_TIM_OC_EnablePreload(TIM1, LL_TIM_CHANNEL_CH2)<br/>LL_TIM_OC_EnablePreload(TIM1, LL_TIM_CHANNEL_CH3)<br/>LL_TIM_OC_SetCompareCH1(TIM1, 0U)"]
+    A7["LL_TIM_OC_SetCompareCH2(TIM1, 0U)<br/>LL_TIM_OC_SetCompareCH3(TIM1, 0U)<br/>LL_TIM_CC_DisableChannel(TIM1, LL_TIM_CHANNEL_CH1 | LL_TIM_...<br/>dtg = __LL_TIM_CALC_DEADTIME(BSP_SYSCLK_HZ, LL_TIM_CLOCKDIV..."]
+    A8["LL_TIM_OC_SetDeadTime(TIM1, dtg)<br/>LL_TIM_SetOffStates(TIM1, LL_TIM_OSSI_ENABLE, LL_TIM_OSSR_E...<br/>LL_TIM_EnableAllOutputs(TIM1)<br/>LL_TIM_GenerateEvent_UPDATE(TIM1)"]
+    A9["LL_TIM_ClearFlag_UPDATE(TIM1)<br/>LL_TIM_EnableIT_UPDATE(TIM1)<br/>NVIC_SetPriority(TIM1_UP_TIM16_IRQn, 2U)<br/>NVIC_EnableIRQ(TIM1_UP_TIM16_IRQn)"]
+    A10["LL_TIM_EnableCounter(TIM1)"]
+    R11(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> A3
+    A3 --> A4
+    A4 --> A5
+    A5 --> A6
+    A6 --> A7
+    A7 --> A8
+    A8 --> A9
+    A9 --> A10
+    A10 --> R11
+
+    class S1 startNode
+    class A2,A3,A4,A5,A6,A7,A8,A9,A10 actNode
+    class R11 retNode

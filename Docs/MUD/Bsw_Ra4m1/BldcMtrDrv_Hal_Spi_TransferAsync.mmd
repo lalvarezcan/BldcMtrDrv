@@ -1,0 +1,47 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:1140
+    %% Function: BldcMtrDrv_Hal_Spi_TransferAsync
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev, const uint8_t *p_tx, uint8_t *p_rx,...)</b><br/>Start a non-blocking full-duplex SPI1 transfer with software CSN cont..."])
+    A2["(void)dev"]
+    D3{"(p_tx == NULL) || (len == 0U)?"}
+    R4(["Return HAL_ERR_PARAM"])
+    D5{"g_spi_async_busy != 0U?"}
+    R6(["Return HAL_ERR_BUSY"])
+    D7{"(g_spi_csn_stamp_ok != 0U) &amp;&amp; (R_GPT0-&gt;GTCR_b.CST !...?"}
+    D8{"(uint32_t)(R_GPT0-&gt;GTCNT - g_spi_csn_high_tick) &lt; 168U?"}
+    R9(["Return HAL_ERR_BUSY"])
+    A10["g_spi_done = 0U<br/>g_spi_err = 0U<br/>g_spi_async_cb = cb<br/>g_spi_async_ctx = p_user_ctx"]
+    A11["g_spi_async_busy = 1U<br/>(void)R_IOPORT_PinWrite(&amp;g_ioport_ctrl, Ra4m1_FspPin(HAL_PI...<br/>err = R_SPI_WriteRead(&amp;g_spi1_ctrl, (void *)p_tx, (void *)p..."]
+    D12{"err != FSP_SUCCESS?"}
+    A13["(void)R_IOPORT_PinWrite(&amp;g_ioport_ctrl, Ra4m1_FspPin(HAL_PI...<br/>g_spi_csn_high_tick = R_GPT0-&gt;GTCNT<br/>g_spi_csn_stamp_ok = 1U<br/>g_spi_async_busy = 0U"]
+    A14["g_spi_async_cb = NULL<br/>g_spi_async_ctx = NULL"]
+    R15(["Return HAL_ERR_HW"])
+    R16(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| D5
+    D5 -->|"Yes"| R6
+    D5 -->|"No"| D7
+    D7 -->|"Yes"| D8
+    D8 -->|"Yes"| R9
+    D8 -->|"No"| A10
+    D7 -->|"No"| A10
+    A10 --> A11
+    A11 --> D12
+    D12 -->|"Yes"| A13
+    A13 --> A14
+    A14 --> R15
+    D12 -->|"No"| R16
+
+    class S1 startNode
+    class D3,D5,D7,D8,D12 decNode
+    class A2,A10,A11,A13,A14 actNode
+    class R4,R6,R9,R15,R16 retNode

@@ -1,0 +1,37 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c:499
+    %% Function: adc_callback
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>adc_callback(adc_callback_args_t *p_args)</b><br/>FSP ADC0 scan-complete callback delivering CSA and VBUS raw counts. *..."])
+    A2["uint16_t raw_i = 0U<br/>uint16_t raw_vbus = 0U"]
+    D3{"(p_args != NULL) &amp;&amp; (p_args-&gt;event == ADC_EVENT_SCA...?"}
+    A4["(void)R_ADC_Read(&amp;g_adc0_ctrl, (adc_channel_t)BSP_ADC_CH_CS...<br/>g_dbg_adc_last_raw_i = raw_i"]
+    D5{"raw_i &gt; g_dbg_adc_max_raw_i?"}
+    A6["g_dbg_adc_max_raw_i = raw_i"]
+    A7["(void)R_ADC_Read(&amp;g_adc0_ctrl, (adc_channel_t)BSP_ADC_CH_VB...<br/>raw_vbus = BSP_NOMINAL_VBUS_RAW"]
+    D8{"g_adc_eoc_cb != NULL?"}
+    A9["g_adc_eoc_cb(raw_i, raw_vbus, g_adc_eoc_ctx)"]
+    E10(["End"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| A4
+    A4 --> D5
+    D5 -->|"Yes"| A6
+    A6 --> A7
+    D5 -->|"No"| A7
+    A7 --> D8
+    D8 -->|"Yes"| A9
+    A9 --> E10
+    D8 -->|"No"| E10
+    D3 -->|"No"| E10
+
+    class S1 startNode
+    class E10 endNode
+    class D3,D5,D8 decNode
+    class A2,A4,A6,A7,A9 actNode

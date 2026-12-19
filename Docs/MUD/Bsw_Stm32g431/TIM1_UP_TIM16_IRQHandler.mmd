@@ -1,0 +1,28 @@
+flowchart TD
+    %% Module Unit Design (MUD) — Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c:281
+    %% Function: TIM1_UP_TIM16_IRQHandler
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>TIM1_UP_TIM16_IRQHandler(void)</b><br/>TIM1 16 kHz update ISR triggering synchronous ADC1 scan and BEMF samp..."])
+    D2{"LL_TIM_IsActiveFlag_UPDATE(TIM1) != 0U?"}
+    A3["LL_TIM_ClearFlag_UPDATE(TIM1)<br/>BldcMtrDrv_Hal_Adc_TriggerScan()"]
+    D4{"(g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ) &amp;...?"}
+    A5["Stm32_SampleBemfPinsAndNotify()"]
+    E6(["End"])
+
+    S1 --> D2
+    D2 -->|"Yes"| A3
+    A3 --> D4
+    D4 -->|"Yes"| A5
+    A5 --> E6
+    D4 -->|"No"| E6
+    D2 -->|"No"| E6
+
+    class S1 startNode
+    class E6 endNode
+    class D2,D4 decNode
+    class A3,A5 actNode

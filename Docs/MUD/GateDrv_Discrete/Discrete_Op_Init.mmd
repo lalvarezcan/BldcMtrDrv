@@ -1,0 +1,26 @@
+flowchart TD
+    %% Module Unit Design (MUD) — CplxDrv/BldcMtrDrv/GateDrv/discrete/Discrete_GateDrv.c:15
+    %% Function: Discrete_Op_Init
+    classDef startNode fill:#0f172a,stroke:#0284c7,stroke-width:2px,color:#f8fafc
+    classDef endNode fill:#1e293b,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef decNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#451a03
+    classDef actNode fill:#eff6ff,stroke:#2563eb,stroke-width:1.6px,color:#1e3a8a
+    classDef retNode fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+
+    S1(["<b>Discrete_Op_Init(void *p_raw_ctx)</b><br/>Reference discrete MOSFET gate-driver adapter implementation."])
+    A2["Discrete_GateDrv_t *p_ctx = (Discrete_GateDrv_t *)p_raw_ctx"]
+    D3{"p_ctx == NULL?"}
+    R4(["Return HAL_ERR_PARAM"])
+    A5["BldcMtrDrv_Hal_Gpio_Write(HAL_PIN_GATEDRV_EN, 0U)<br/>p_ctx-&gt;stage_enabled = 0U"]
+    R6(["Return HAL_OK"])
+
+    S1 --> A2
+    A2 --> D3
+    D3 -->|"Yes"| R4
+    D3 -->|"No"| A5
+    A5 --> R6
+
+    class S1 startNode
+    class D3 decNode
+    class A2,A5 actNode
+    class R4,R6 retNode
