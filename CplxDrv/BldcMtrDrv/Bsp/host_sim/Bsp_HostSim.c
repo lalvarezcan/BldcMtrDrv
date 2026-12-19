@@ -48,6 +48,14 @@ static const TLE956x_AdapterCfg_t k_sim_tle956x_cfg =
 };
 #endif
 
+/**
+ * @brief  Initialize host-simulation HAL peripherals, configure BEMF sensing
+ *         modes, and populate the simulated GateDrv_If_t and Sense_Cal_t.
+ * @param[out] p_gatedrv_out  Receives the bound TLE956x or discrete GateDrv_If_t.
+ * @param[out] p_cal_out      Receives the simulated 3.3 V ADC, 11:1 VBUS divider,
+ *                            and 10 mOhm / 20 V/V CSA calibration parameters.
+ * @return     HAL_OK on success, HAL_ERR_PARAM on NULL pointers, or HAL error.
+ */
 Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
 {
     Hal_Status_t st;
@@ -73,6 +81,8 @@ Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
     if ((st = BldcMtrDrv_Hal_Adc_Init())  != HAL_OK) { return st; }
     if ((st = BldcMtrDrv_Hal_Wdog_Init()) != HAL_OK) { return st; }
 
+    /* Simulated 12-bit 3.3 V ADC with 11:1 VBUS resistor divider:
+     *   V_bus_mV = (raw * 3300 / 4095) * (11 / 1), full-scale = 36.3 V. */
     p_cal_out->vadc_ref_mV    = 3300;
     p_cal_out->adc_counts_max = 4095U;
     p_cal_out->vbus_div_num   = 11U;

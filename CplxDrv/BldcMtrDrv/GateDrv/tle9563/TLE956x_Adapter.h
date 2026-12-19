@@ -66,13 +66,21 @@ typedef struct
 /**
  * @brief  Bind configuration into a TLE956x adapter handle and return a
  *         generic GateDrv_If_t interface ready for injection into Mtr_Init().
+ * @param[out] p_ctx  Pointer to caller-allocated TLE956x_Adapter_t instance.
+ * @param[in]  p_cfg  Pointer to static board electrical & gate-driver configuration.
+ * @return     Initialized GateDrv_If_t vtable handle (NULL fields on invalid args).
  */
 GateDrv_If_t TLE956x_Adapter_Create(TLE956x_Adapter_t *p_ctx,
                                     const TLE956x_AdapterCfg_t *p_cfg);
 
 /**
- * @brief  Populate Sense_Cal_t for a given TLE956x CSA gain & direction using
- *         board ADC reference and VBUS divider ratios.
+ * @brief  Populate Sense_Cal_t current-sensing fields for a given TLE956x CSA
+ *         gain and direction using the shunt resistance and VCC1 bias model.
+ * @param[in]     p_cfg        Board electrical configuration (VCC1, shunt, Vos).
+ * @param[in]     gain_vv      CSA gain in V/V (10, 20, 40, or 60).
+ * @param[in]     dir          Unidirectional (VCC1/5) or bidirectional (VCC1/2) mode.
+ * @param[in,out] p_cal_inout  Calibration structure whose current-sense fields are updated.
+ * @return     HAL_OK on success, HAL_ERR_PARAM if pointers are NULL or gain/shunt invalid.
  */
 Hal_Status_t TLE956x_Adapter_ComputeCal(const TLE956x_AdapterCfg_t *p_cfg,
                                         uint8_t gain_vv,
@@ -82,6 +90,8 @@ Hal_Status_t TLE956x_Adapter_ComputeCal(const TLE956x_AdapterCfg_t *p_cfg,
 /**
  * @brief  Obtain direct pointer to the underlying TLE956x_Drv_t instance
  *         for LIN/CAN control, decoded diagnostics, or shadow inspection.
+ * @param[in]  p_ctx  Pointer to initialized TLE956x_Adapter_t instance.
+ * @return     Pointer to embedded TLE956x_Drv_t, or NULL if p_ctx is NULL.
  */
 TLE956x_Drv_t *TLE956x_Adapter_GetDriver(TLE956x_Adapter_t *p_ctx);
 

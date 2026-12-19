@@ -10,11 +10,12 @@
 
 /**
  * @brief  Initialize the MCU internal watchdog peripheral.
+ * @return HAL_OK on success, or HAL_ERR_HW on watchdog configuration failure.
  */
 Hal_Status_t BldcMtrDrv_Hal_Wdog_Init(void);
 
 /**
- * @brief  Service (kick) the MCU internal watchdog timer.
+ * @brief  Service (refresh/kick) the MCU internal watchdog timer before timeout.
  */
 void BldcMtrDrv_Hal_Wdog_Refresh(void);
 

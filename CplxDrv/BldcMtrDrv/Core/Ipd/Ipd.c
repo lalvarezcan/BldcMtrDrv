@@ -9,13 +9,20 @@
 #include "BldcMtrDrv_Hal_tmr.h"
 #include <stddef.h>
 
+/**
+ * @brief         Advance a 32-bit Marsaglia xorshift32 PRNG for random alignment sector choice.
+ * @param[in,out] p_state  Pointer to the 32-bit PRNG state (re-seeded if zero).
+ * @return        Next pseudo-random 32-bit unsigned integer.
+ */
 static uint32_t Align_NextRandom(uint32_t *p_state)
 {
     uint32_t x = *p_state;
+    /* Xorshift32 has a fixed point at 0; substitute a non-zero fallback seed. */
     if (x == 0U)
     {
         x = 0xA5A55A5AU;
     }
+    /* Standard Marsaglia xorshift32 triple (13, 17, 5) with period 2^32 - 1. */
     x ^= (x << 13U);
     x ^= (x >> 17U);
     x ^= (x << 5U);
@@ -27,6 +34,12 @@ static uint32_t Align_NextRandom(uint32_t *p_state)
  * State 1: Inductance Sense (IPD)
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief         Initialize Inductance Sense (IPD) and start diagnostic pulse on vector 0.
+ * @param[out]    p_ctx  Pointer to the IPD instance handle.
+ * @param[in,out] p_ctn  Pointer to the commutation module used to energize test vectors.
+ * @return        HAL_OK on success, or HAL_ERR_PARAM if @p p_ctx or @p p_ctn is NULL.
+ */
 Hal_Status_t Ipd_Init(Ipd_t *p_ctx, Ctn_t *p_ctn)
 {
     uint8_t i;
@@ -53,6 +66,13 @@ Hal_Status_t Ipd_Init(Ipd_t *p_ctx, Ctn_t *p_ctn)
     return HAL_OK;
 }
 
+/**
+ * @brief         Step the 6-vector IPD pulse/settle sequence and evaluate saliency contrast.
+ * @param[in,out] p_ctx         Pointer to the IPD instance handle.
+ * @param[out]    p_sector_out  Optional pointer receiving detected sector (0..5) on IPD_RESULT_OK.
+ * @return        IPD_RESULT_BUSY while pulsing/settling, IPD_RESULT_OK when magnetic saturation
+ *                contrast uniquely identifies a rotor sector, or IPD_RESULT_FAIL otherwise.
+ */
 Ipd_Result_t Ipd_Step(Ipd_t *p_ctx, uint8_t *p_sector_out)
 {
     uint32_t now_us;
@@ -100,7 +120,9 @@ Ipd_Result_t Ipd_Step(Ipd_t *p_ctx, uint8_t *p_sector_out)
         return IPD_RESULT_BUSY;
     }
 
-    /* All 6 vectors measured: evaluate peak saturation contrast. */
+    /* All 6 vectors measured: find highest and second-highest peak currents.
+     * The vector aligned with the rotor d-axis saturates the stator core slightly,
+     * lowering incremental inductance L and producing the highest di/dt peak. */
     for (i = 0U; i < 6U; i++)
     {
         if (p_ctx->peaks_mA[i] > max_i)
@@ -115,6 +137,8 @@ Ipd_Result_t Ipd_Step(Ipd_t *p_ctx, uint8_t *p_sector_out)
         }
     }
 
+    /* Require both a minimum absolute peak and sufficient saliency contrast (max - 2nd)
+     * so low-saliency/slotless motors cleanly fall back to Forced Alignment (State 2). */
     if ((max_i >= IPD_CFG_MIN_PEAK_MA) &&
         ((max_i - second_i) >= IPD_CFG_MIN_CONTRAST_MA))
     {
@@ -133,6 +157,14 @@ Ipd_Result_t Ipd_Step(Ipd_t *p_ctx, uint8_t *p_sector_out)
  * State 2: Forced Alignment (Fixed or Pseudo-Random Sector)
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief         Initialize Forced Alignment and energize the target alignment sector.
+ * @param[in,out] p_ctx         Pointer to the Align instance handle (retains PRNG state).
+ * @param[in,out] p_ctn         Pointer to the commutation module handle.
+ * @param[in]     align_mode    ALIGN_CFG_MODE_FIXED or ALIGN_CFG_MODE_RANDOM.
+ * @param[in]     fixed_sector  Target sector (0..5) used in fixed mode.
+ * @return        HAL_OK on success, or HAL_ERR_PARAM if @p p_ctx or @p p_ctn is NULL.
+ */
 Hal_Status_t Align_Init(Align_t *p_ctx,
                         Ctn_t *p_ctn,
                         uint8_t align_mode,
@@ -149,6 +181,8 @@ Hal_Status_t Align_Init(Align_t *p_ctx,
 
     if (align_mode == ALIGN_CFG_MODE_RANDOM)
     {
+        /* Mix free-running timer jitter and golden-ratio constant into xorshift32 state
+         * to distribute wear across sectors and avoid repeated dead-zone starts. */
         entropy = BldcMtrDrv_Hal_Tmr_GetTicks() ^ BldcMtrDrv_Hal_Tmr_GetUs() ^ 0x9E3779B9UL;
         p_ctx->prng_state   ^= entropy;
         p_ctx->target_sector = (uint8_t)(Align_NextRandom(&p_ctx->prng_state) % 6U);
@@ -165,6 +199,12 @@ Hal_Status_t Align_Init(Align_t *p_ctx,
     return HAL_OK;
 }
 
+/**
+ * @brief      Step the Forced Alignment hold timer.
+ * @param[in]  p_ctx         Pointer to the Align instance handle.
+ * @param[out] p_sector_out  Optional pointer receiving aligned sector (0..5) when complete.
+ * @return     0 while holding (or if @p p_ctx is NULL); 1 when ALIGN_CFG_DURATION_MS has elapsed.
+ */
 uint8_t Align_Step(Align_t *p_ctx, uint8_t *p_sector_out)
 {
     uint32_t elapsed_us;

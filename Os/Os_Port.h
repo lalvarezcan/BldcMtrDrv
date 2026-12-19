@@ -17,11 +17,15 @@ typedef void (*Os_TickCb_t)(void);
 
 /**
  * @brief  Configure and start the MCU's dedicated 1 ms OS tick timer / OSTM.
- * @return 0U on success, non-zero on error.
+ * @param[in] cb  ISR callback function invoked once every 1 ms (typically Os_TickIsr_1ms).
+ * @return 0U on success, non-zero on hardware or configuration error.
  */
 uint8_t Os_Port_StartTick1ms(Os_TickCb_t cb);
 
-/** Stop the 1 ms OS tick timer / OSTM resource safely. */
+/**
+ * @brief  Stop the 1 ms OS tick timer / OSTM resource safely.
+ * @return None.
+ */
 void Os_Port_StopTick1ms(void);
 
 #endif /* OS_OS_PORT_H */

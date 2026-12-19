@@ -78,32 +78,58 @@ typedef struct
     uint8_t  bemf_valid;          /**< Non-zero when |BEMF| >= comp_min_bemf_V  */
 } MotorPlant_t;
 
-/** Fill MotorPlant_Params_t with Maxon EC-i 40 (339243) + NVMFWS2D9N04XM defaults. */
+/**
+ * @brief   Populate a MotorPlant_Params_t structure with default physical parameters
+ *          matching the Maxon EC-i 40 (P/N 339243) motor and 6x onsemi
+ *          NVMFWS2D9N04XM MOSFET inverter stage.
+ * @param[out] p_out  Destination parameter structure to populate. Ignored if NULL.
+ */
 void MotorPlant_GetDefaultParams(MotorPlant_Params_t *p_out);
 
-/** Initialize physical plant at standstill with optional initial electrical angle. */
+/**
+ * @brief   Initialize the physical motor and inverter plant at mechanical standstill
+ *          with a specified starting electrical rotor angle.
+ * @param[out] p_plant        Plant state instance to reset and initialize. Ignored if NULL.
+ * @param[in]  p_params       Optional custom physical parameters; NULL loads datasheet defaults.
+ * @param[in]  init_elec_deg  Initial rotor electrical angle in degrees (wrapped to [0, 360)).
+ */
 void MotorPlant_Init(MotorPlant_t *p_plant,
                      const MotorPlant_Params_t *p_params,
                      double init_elec_deg);
 
-/** Set DC bus voltage (13.5 V .. 24.0 V operating range, or fault levels). */
+/**
+ * @brief   Set the simulated DC-link bus voltage (nominal 13.5 V to 24.0 V, or
+ *          fault-injection levels for OV/UV testing).
+ * @param[in,out] p_plant  Plant instance whose bus voltage is updated. Ignored if NULL.
+ * @param[in]     vbus_V   New DC-link bus voltage in volts.
+ */
 void MotorPlant_SetVbusV(MotorPlant_t *p_plant, double vbus_V);
 
-/** Apply external mechanical load torque in N*m (e.g. to test stall). */
+/**
+ * @brief   Apply an external resistive mechanical load torque to the rotor shaft
+ *          (e.g., for rated-load regulation or locked-rotor stall testing).
+ * @param[in,out] p_plant  Plant instance whose load torque is updated. Ignored if NULL.
+ * @param[in]     load_Nm  External load torque magnitude in N*m.
+ */
 void MotorPlant_SetLoadTorqueNm(MotorPlant_t *p_plant, double load_Nm);
 
-/** Set simulated comparator phase-shift lag in electrical degrees (0..30). */
+/**
+ * @brief   Configure simulated analog/RC BEMF comparator phase lag in electrical degrees.
+ * @param[in,out] p_plant  Plant instance whose comparator lag is updated. Ignored if NULL.
+ * @param[in]     lag_deg  Comparator phase-shift lag in electrical degrees (clamped to [0.0, 30.0]).
+ */
 void MotorPlant_SetCompPhaseShiftDeg(MotorPlant_t *p_plant, double lag_deg);
 
 /**
- * @brief  Integrate 6-MOSFET inverter + Maxon EC-i 40 dynamics for dt_s seconds.
- * @param  p_plant      Plant instance.
- * @param  hb_mode      Current half-bridge mode per phase (FLOAT/PWM/LOW/HIGH).
- * @param  duty_permille Current normalized duty (0..1000) per phase.
- * @param  pwm_mode     HAL_PWM_MODE_6PWM or HAL_PWM_MODE_3PWM.
- * @param  dead_time_ns Active complementary dead-time in nanoseconds.
- * @param  stage_en     Non-zero if SBC/GateDrv power stage is enabled.
- * @param  dt_s         Integration time step in seconds (e.g. 5e-6 s).
+ * @brief   Integrate 6-MOSFET inverter and Maxon EC-i 40 electro-mechanical ODEs
+ *          forward by one time step dt_s.
+ * @param[in,out] p_plant        Plant state instance to advance. Ignored if NULL.
+ * @param[in]     hb_mode        Commanded half-bridge mode per phase (FLOAT, PWM, LOW, HIGH).
+ * @param[in]     duty_permille  Commanded normalized PWM duty cycle (0..1000) per phase.
+ * @param[in]     pwm_mode       Inverter modulation topology (HAL_PWM_MODE_6PWM or HAL_PWM_MODE_3PWM).
+ * @param[in]     dead_time_ns   Active complementary dead-time in nanoseconds.
+ * @param[in]     stage_en       Non-zero if the gate-driver/SBC power stage is enabled; 0 forces float.
+ * @param[in]     dt_s           Integration time step in seconds (must be > 0.0, e.g. 5e-6 s).
  */
 void MotorPlant_Step(MotorPlant_t *p_plant,
                      const Hal_HalfBridgeMode_t hb_mode[HAL_PWM_PHASE_COUNT],
@@ -113,9 +139,23 @@ void MotorPlant_Step(MotorPlant_t *p_plant,
                      uint8_t stage_en,
                      double dt_s);
 
-/** Compute 12-bit ADC raw counts matching Sense_Cal_t for shunt current & VBUS. */
+/**
+ * @brief   Convert the simulated DC-link shunt current into a 12-bit raw ADC count
+ *          consistent with the firmware's Sense_Cal_t calibration model.
+ * @param[in] p_plant  Plant instance providing instantaneous shunt current (i_shunt_A).
+ * @param[in] p_cal    ADC/CSA calibration parameters (reference, offset, gain scale).
+ * @return  Quantized, saturated 12-bit ADC raw count representing shunt current, or 0 on invalid input.
+ */
 uint16_t MotorPlant_GetAdcRawCurrent(const MotorPlant_t *p_plant,
                                      const Sense_Cal_t *p_cal);
+
+/**
+ * @brief   Convert the simulated DC-link bus voltage into a 12-bit raw ADC count
+ *          consistent with the firmware's Sense_Cal_t resistor divider model.
+ * @param[in] p_plant  Plant instance providing current DC bus voltage (params.vbus_V).
+ * @param[in] p_cal    ADC/divider calibration parameters.
+ * @return  Quantized, saturated 12-bit ADC raw count representing VBUS, or 0 on invalid input.
+ */
 uint16_t MotorPlant_GetAdcRawVbus(const MotorPlant_t *p_plant,
                                   const Sense_Cal_t *p_cal);
 

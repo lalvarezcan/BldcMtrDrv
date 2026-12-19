@@ -149,14 +149,30 @@ static volatile uint16_t    g_uart_tail          = 0U;
 static volatile uint8_t     g_uart_tx_busy       = 0U;
 static uint8_t              g_uart_tx_byte       = 0U;
 
+/**
+ * @brief  Convert a logical HAL pin ID into a Renesas FSP port-pin bitfield.
+ *
+ * @param[in]  pin  Logical HAL pin identifier from @ref Hal_PinId_t.
+ * @return     Packed 16-bit FSP @c bsp_io_port_pin_t value (port << 8 | pin).
+ */
 static inline bsp_io_port_pin_t Ra4m1_FspPin(Hal_PinId_t pin)
 {
     return (bsp_io_port_pin_t)(((uint16_t)k_pin_map[pin].port << 8U) |
                                 (uint16_t)k_pin_map[pin].pin);
 }
 
+/**
+ * @brief  Read a digital input pin with optional BEMF comparator polarity inversion.
+ *
+ * Reads the raw IOPORT PIDR state via FSP @c R_BSP_PinRead() and applies
+ * compile-time inversion when @c BSP_BEMF_COMP_INVERTED is non-zero.
+ *
+ * @param[in]  pin  Logical HAL pin identifier.
+ * @return     Logic level (0 or 1) after optional comparator polarity normalization.
+ */
 static uint8_t Ra4m1_ReadRawPin(Hal_PinId_t pin)
 {
+    /* Read single-bit pin input state from RA4M1 PFS/PIDR register. */
     uint8_t lvl = (uint8_t)(R_BSP_PinRead(Ra4m1_FspPin(pin)) & 0x01U);
 
 #if (BSP_BEMF_COMP_INVERTED != 0U)
@@ -171,6 +187,11 @@ static uint8_t Ra4m1_ReadRawPin(Hal_PinId_t pin)
     return lvl;
 }
 
+/**
+ * @brief  Compute the software XOR of the three BEMF comparator inputs (U ^ V ^ W).
+ *
+ * @return     1-bit XOR parity (0 or 1) representing combined zero-crossing state.
+ */
 static uint8_t Ra4m1_ComputeSwXor(void)
 {
     uint8_t a = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_A);
@@ -179,6 +200,12 @@ static uint8_t Ra4m1_ComputeSwXor(void)
     return (uint8_t)((a ^ b ^ c) & 0x01U);
 }
 
+/**
+ * @brief  Read the effective BEMF XOR logic level according to the active BEMF mode.
+ *
+ * @return     1-bit BEMF XOR level (0 or 1) from either 3-pin software XOR or
+ *             a single hardware-XORed input pin.
+ */
 static uint8_t Ra4m1_ReadBemfXorLevel(void)
 {
     return (g_bemf_mode == HAL_BEMF_MODE_SW_XOR_3PIN)
@@ -186,6 +213,14 @@ static uint8_t Ra4m1_ReadBemfXorLevel(void)
          : Ra4m1_ReadRawPin(HAL_PIN_BEMF_XOR);
 }
 
+/**
+ * @brief  Pack the current BEMF comparator input(s) into a change-detection token.
+ *
+ * In 3-pin software-XOR mode, encodes all three comparator bits (A<<2 | B<<1 | C)
+ * so transitions on individual phases are distinguished even if parity repeats.
+ *
+ * @return     3-bit comparator state token (3-pin mode) or 1-bit XOR level (HW-XOR mode).
+ */
 static uint8_t Ra4m1_ReadBemfSampleToken(void)
 {
     if (g_bemf_mode == HAL_BEMF_MODE_SW_XOR_3PIN)
@@ -198,6 +233,14 @@ static uint8_t Ra4m1_ReadBemfSampleToken(void)
     return Ra4m1_ReadRawPin(HAL_PIN_BEMF_XOR);
 }
 
+/**
+ * @brief  Sample BEMF comparator pins, detect zero-crossing transitions, and
+ *         dispatch the registered ZC callback with a 48 MHz GPT0 timestamp.
+ *
+ * Invoked from the 16 kHz GPT1 crest ISR while high-side PWM is active and the
+ * motor virtual neutral sits near VBUS/2. Supports both legacy 3-sample majority
+ * voting and token-based edge detection with rollback support.
+ */
 static void Ra4m1_SampleBemfPinsAndNotify(void)
 {
     uint32_t        ts_ticks = BldcMtrDrv_Hal_Tmr_GetTicks();
@@ -229,6 +272,7 @@ static void Ra4m1_SampleBemfPinsAndNotify(void)
         {
             return;
         }
+        /* Save previous token so upper layer can roll back rejected/blanked edges. */
         g_sw_sample_rollback = g_sw_sample_prev;
         g_sw_sample_prev     = token;
         g_sw_xor_prev        = xor_lvl;
@@ -254,25 +298,47 @@ static void Ra4m1_SampleBemfPinsAndNotify(void)
  * Low-level GPT Pin Action & Compare Helpers
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Program static GTIOR pin action and output-enable bits for a GPT pin.
+ *
+ * Called once while the GPT counter is stopped so triangle-wave toggle polarity
+ * is locked in hardware and never disturbed during live commutation.
+ *
+ * @param[in]  p_pin  Pointer to GPT channel/pin descriptor (GTIOCA or GTIOCB).
+ * @param[in]  gtio   5-bit GTIOA/GTIOB output-control encoding (HS or LS toggle).
+ */
 static void Ra4m1_GptInitPinRole(const Ra4m1_PwmPin_t *p_pin, uint32_t gtio)
 {
     uint32_t gtior = p_pin->p_reg->GTIOR;
 
     if (p_pin->is_pin_b != 0U)
     {
+        /* Preserve GTIOCA half [15:0]; program GTIOB [20:16] and OBE (bit 24). */
         gtior &= GPT_GTIOR_A_MASK;
         gtior |= ((gtio & 0x1FUL) << 16U) | GPT_GTIOR_OBE_BIT;
     }
     else
     {
+        /* Preserve GTIOCB half [31:16]; program GTIOA [4:0] and OAE (bit 8). */
         gtior &= GPT_GTIOR_B_MASK;
         gtior |= (gtio & 0x1FUL) | GPT_GTIOR_OAE_BIT;
     }
     p_pin->p_reg->GTIOR = gtior;
 }
 
+/**
+ * @brief  Select synchronous trough-latched output duty forcing in GTUDDTYC.
+ *
+ * Updates OADTY[1:0] or OBDTY[1:0] while keeping OADTYR/OBDTYR set so releasing
+ * a forced 0% or 100% output restores the internal compare toggle state cleanly.
+ *
+ * @param[in]  p_pin     Pointer to GPT channel/pin descriptor.
+ * @param[in]  dty_mode  2-bit duty mode: @c GPT_DTY_PWM (0), @c GPT_DTY_LOW (2),
+ *                       or @c GPT_DTY_HIGH (3).
+ */
 static void Ra4m1_GptSetDutyMode(const Ra4m1_PwmPin_t *p_pin, uint32_t dty_mode)
 {
+    /* Clear immediate-force bits (OmDTYF) and preserve UD=1 and OmDTYR=1. */
     uint32_t reg = (p_pin->p_reg->GTUDDTYC & ~GPT_GTUDDTYC_FORCE_BITS) | GPT_GTUDDTYC_BASE;
 
     if (p_pin->is_pin_b != 0U)
@@ -286,6 +352,15 @@ static void Ra4m1_GptSetDutyMode(const Ra4m1_PwmPin_t *p_pin, uint32_t dty_mode)
     p_pin->p_reg->GTUDDTYC = reg;
 }
 
+/**
+ * @brief  Write the single-buffered compare register for a GPT PWM pin.
+ *
+ * Writes GTCCRC (@c GTCCR[2]) for GTIOCA or GTCCRE (@c GTCCR[3]) for GTIOCB,
+ * respecting the RA4M1 hardware register order where GTCCRE precedes GTCCRD.
+ *
+ * @param[in]  p_pin    Pointer to GPT channel/pin descriptor.
+ * @param[in]  cmp_val  Compare threshold in 48 MHz GPT timer counts.
+ */
 static void Ra4m1_GptSetCompare(const Ra4m1_PwmPin_t *p_pin, uint32_t cmp_val)
 {
     /* Write to single-buffered compare register (RA4M1 HW Manual 22.2.19:
@@ -303,10 +378,22 @@ static void Ra4m1_GptSetCompare(const Ra4m1_PwmPin_t *p_pin, uint32_t cmp_val)
     }
 }
 
+/**
+ * @brief  Configure one RA4M1 GPT channel for synchronized 16 kHz triangle-wave PWM.
+ *
+ * Enables the GPT module clock, unlocks GTWP, selects Triangle-wave PWM mode 1
+ * (MD = 4) at 48 MHz PCLKD/1, enables single-buffered compare transfers
+ * (GTCCRC->GTCCRA, GTCCRE->GTCCRB), enables hardware GTSTR lockstep start,
+ * and forces both outputs LOW until commanded.
+ *
+ * @param[in]  p_gpt    Pointer to the target GPT peripheral register block.
+ * @param[in]  channel  Hardware GPT channel index (1, 2, 3, 4, or 7).
+ */
 static void Ra4m1_GptConfigurePwmTimer(R_GPT0_Type *p_gpt, uint32_t channel)
 {
     const uint32_t mid = BSP_PWM_PERIOD_COUNTS / 2U;
 
+    /* Release module-stop state for this GPT channel in MSTPCRD. */
     R_BSP_MODULE_START(FSP_IP_GPT, channel);
 
     p_gpt->GTWP     = 0xA500UL;            /* Disable write protection            */
@@ -339,19 +426,22 @@ static void Ra4m1_GptConfigurePwmTimer(R_GPT0_Type *p_gpt, uint32_t channel)
 
 /**
  * @brief  Master 16 kHz PWM crest ISR (GPT1 overflow at GTCNT = 1500).
- *         Fires at the exact center of the active high-side PWM ON-pulse:
- *          1) Triggers ADC0 single-scan so CSO measures true phase current
- *             through the low-side shunt R33 after turn-on ringing has settled.
- *          2) Samples the 3 BEMF comparators while virtual neutral = VBUS/2.
+ *
+ * Fires at the exact center of the active high-side PWM ON-pulse:
+ *  1) Triggers ADC0 single-scan so CSO measures true phase current
+ *     through the low-side shunt R33 after turn-on ringing has settled.
+ *  2) Samples the 3 BEMF comparators while virtual neutral = VBUS/2.
  */
 void gpt1_pwm_crest_isr(void)
 {
+    /* Clear GPT1 crest overflow flag and ICU IELSR interrupt status. */
     R_GPT1->GTST_b.TCFPO = 0U;
     R_BSP_IrqStatusClear(GPT1_COUNTER_OVERFLOW_IRQn);
     g_dbg_pwm_isr_cnt++;
 
     if (g_adc_ready != 0U)
     {
+        /* Software-trigger ADC0 scan at PWM crest for quiet shunt current sampling. */
         (void)R_ADC_ScanStart(&g_adc0_ctrl);
     }
 
@@ -362,7 +452,11 @@ void gpt1_pwm_crest_isr(void)
     }
 }
 
-/** Unused placeholder kept in vector_data.c slot 1 for GPT5 blanking. */
+/**
+ * @brief  GPT5 blanking overflow ISR placeholder retained in vector_data.c slot 1.
+ *
+ * Stops GPT5 and clears both the timer overflow flag and ICU interrupt flag.
+ */
 void gpt5_blanking_overflow_isr(void)
 {
     R_GPT5->GTCR_b.CST   = 0U;
@@ -370,9 +464,15 @@ void gpt5_blanking_overflow_isr(void)
     R_BSP_IrqStatusClear(GPT5_COUNTER_OVERFLOW_IRQn);
 }
 
-/** 32-bit one-shot commutation countdown expiry ISR (GPT0 GTCCRA compare match). */
+/**
+ * @brief  32-bit one-shot commutation countdown expiry ISR (GPT0 GTCCRA compare match).
+ *
+ * Masks the GPT0 Compare-Match A NVIC line to enforce one-shot semantics,
+ * clears GTST.TCFA and the ICU flag, and invokes the registered commutation callback.
+ */
 void gpt0_comm_compare_a_isr(void)
 {
+    /* Disable IRQ first to guarantee strictly one-shot commutation firing. */
     NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
     R_GPT0->GTST_b.TCFA = 0U;
     R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn);
@@ -387,6 +487,15 @@ void gpt0_comm_compare_a_isr(void)
  * FSP Peripheral Callbacks
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  FSP ADC0 scan-complete callback delivering CSA and VBUS raw counts.
+ *
+ * Reads AN022 (CSO shunt current) and optional VBUS channel (or nominal raw
+ * constant when no analog divider is populated), updates peak/latest debug
+ * counters, and forwards the sample pair to the registered HAL EOC callback.
+ *
+ * @param[in]  p_args  FSP ADC callback arguments structure.
+ */
 void adc_callback(adc_callback_args_t *p_args)
 {
     uint16_t raw_i    = 0U;
@@ -415,6 +524,11 @@ void adc_callback(adc_callback_args_t *p_args)
     }
 }
 
+/**
+ * @brief  FSP ICU IRQ0 callback for TLE9563 active-low INTN fault assertion.
+ *
+ * @param[in]  p_args  FSP external IRQ callback arguments (unused).
+ */
 void intn_fault_callback(external_irq_callback_args_t *p_args)
 {
     (void)p_args;
@@ -424,6 +538,15 @@ void intn_fault_callback(external_irq_callback_args_t *p_args)
     }
 }
 
+/**
+ * @brief  FSP SPI1 transfer-completion callback for both sync and async transfers.
+ *
+ * Records completion/error status flags; if an asynchronous transfer is active,
+ * deasserts software CSN (D8), timestamps the rising edge in 48 MHz GPT0 ticks
+ * to enforce TLE956x t_CSN(high) >= 3.5 us, and invokes the user callback.
+ *
+ * @param[in]  p_args  FSP SPI callback arguments containing transfer event status.
+ */
 void spi_callback(spi_callback_args_t *p_args)
 {
     Hal_Status_t st = HAL_OK;
@@ -448,6 +571,7 @@ void spi_callback(spi_callback_args_t *p_args)
         Hal_Spi_DoneCb_t cb  = g_spi_async_cb;
         void            *ctx = g_spi_async_ctx;
 
+        /* Deassert CSN high and capture GPT0 timestamp for t_CSN(high) guard. */
         (void)R_IOPORT_PinWrite(&g_ioport_ctrl, Ra4m1_FspPin(HAL_PIN_SPI_CS), BSP_IO_LEVEL_HIGH);
         g_spi_csn_high_tick = R_GPT0->GTCNT;
         g_spi_csn_stamp_ok  = 1U;
@@ -461,6 +585,14 @@ void spi_callback(spi_callback_args_t *p_args)
     }
 }
 
+/**
+ * @brief  FSP SCI1 UART TX-complete callback draining the software ring buffer.
+ *
+ * Dequeues and starts the next byte from @c g_uart_ring until empty, then clears
+ * @c g_uart_tx_busy.
+ *
+ * @param[in]  p_args  FSP UART callback arguments structure.
+ */
 void uart_callback(uart_callback_args_t *p_args)
 {
     if ((p_args != NULL) && (p_args->event == UART_EVENT_TX_COMPLETE))
@@ -482,6 +614,16 @@ void uart_callback(uart_callback_args_t *p_args)
  * HAL Implementations: PWM
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Initialize synchronized 16 kHz 6-PWM complementary outputs on GPT1/2/3/4/7.
+ *
+ * Configures all five GPT timers in Triangle-wave PWM mode 1, locks static HS/LS
+ * GTIOR toggle roles while stopped, starts all five counters in hardware lockstep
+ * via @c R_GPT0->GTSTR, clears immediate force bits while keeping outputs LOW,
+ * and enables the GPT1 crest overflow ISR at NVIC priority 2.
+ *
+ * @return HAL_OK on success.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Pwm_Init(void)
 {
     uint8_t p;
@@ -516,27 +658,58 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_Init(void)
     return HAL_OK;
 }
 
+/**
+ * @brief  Select 3-PWM or complementary 6-PWM modulation mode.
+ *
+ * @param[in]  mode  Target PWM modulation mode (@c HAL_PWM_MODE_3PWM or @c HAL_PWM_MODE_6PWM).
+ * @return     HAL_OK.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Pwm_SetMode(Hal_PwmMode_t mode)
 {
     g_pwm_mode = mode;
     return HAL_OK;
 }
 
+/**
+ * @brief  Query the currently active PWM modulation mode.
+ *
+ * @return Active @ref Hal_PwmMode_t setting.
+ */
 Hal_PwmMode_t BldcMtrDrv_Hal_Pwm_GetMode(void)
 {
     return g_pwm_mode;
 }
 
+/**
+ * @brief  Set the software-computed dead-time inserted between HS and LS compare thresholds.
+ *
+ * @param[in]  dead_time_ns  Dead-time duration in nanoseconds.
+ */
 void BldcMtrDrv_Hal_Pwm_SetDeadTimeNs(uint32_t dead_time_ns)
 {
     g_dead_time_ns = dead_time_ns;
 }
 
+/**
+ * @brief  Query the configured dead-time duration in nanoseconds.
+ *
+ * @return Configured dead-time in nanoseconds.
+ */
 uint32_t BldcMtrDrv_Hal_Pwm_GetDeadTimeNs(void)
 {
     return g_dead_time_ns;
 }
 
+/**
+ * @brief  Command a single half-bridge phase to FLOAT, LOW, HIGH, or PWM with dead-time.
+ *
+ * Atomically updates single-buffered GTCCRC/GTCCRE compare thresholds and
+ * trough-latched GTUDDTYC duty forcing inside a PRIMASK critical section.
+ *
+ * @param[in]  phase          Target motor phase (A, B, or C).
+ * @param[in]  hb_mode        Desired half-bridge drive state.
+ * @param[in]  duty_permille  PWM duty cycle in permille (0..1000); used in @c HAL_HB_PWM.
+ */
 void BldcMtrDrv_Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
                            Hal_HalfBridgeMode_t hb_mode,
                            uint16_t duty_permille)
@@ -621,11 +794,22 @@ void BldcMtrDrv_Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief  Update PWM duty cycle on a phase in active @c HAL_HB_PWM mode.
+ *
+ * @param[in]  phase          Target motor phase (A, B, or C).
+ * @param[in]  duty_permille  PWM duty cycle in permille (0..1000).
+ */
 void BldcMtrDrv_Hal_Pwm_SetDuty(Hal_PwmPhase_t phase, uint16_t duty_permille)
 {
     BldcMtrDrv_Hal_Pwm_SetHalfBridge(phase, HAL_HB_PWM, duty_permille);
 }
 
+/**
+ * @brief  Release compare-match PWM output on the specified phase.
+ *
+ * @param[in]  phase  Target motor phase (A, B, or C).
+ */
 void BldcMtrDrv_Hal_Pwm_Enable(Hal_PwmPhase_t phase)
 {
     if (phase < HAL_PWM_PHASE_COUNT)
@@ -640,11 +824,19 @@ void BldcMtrDrv_Hal_Pwm_Enable(Hal_PwmPhase_t phase)
     }
 }
 
+/**
+ * @brief  Tri-state (float) a single phase half-bridge by forcing HS and LS LOW.
+ *
+ * @param[in]  phase  Target motor phase (A, B, or C).
+ */
 void BldcMtrDrv_Hal_Pwm_Disable(Hal_PwmPhase_t phase)
 {
     BldcMtrDrv_Hal_Pwm_SetHalfBridge(phase, HAL_HB_FLOAT, 0U);
 }
 
+/**
+ * @brief  Immediately tri-state all three inverter half-bridges (safe coast state).
+ */
 void BldcMtrDrv_Hal_Pwm_AllOff(void)
 {
     BldcMtrDrv_Hal_Pwm_SetHalfBridge(HAL_PWM_PHASE_A, HAL_HB_FLOAT, 0U);
@@ -656,6 +848,14 @@ void BldcMtrDrv_Hal_Pwm_AllOff(void)
  * HAL Implementations: ADC
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Open and configure RA4M1 ADC0 for 12-bit single-scan CSA/VBUS sampling.
+ *
+ * Sets @c g_adc_ready once FSP @c R_ADC_Open() and @c R_ADC_ScanCfg() succeed
+ * so the 16 kHz GPT1 crest ISR can trigger conversions safely.
+ *
+ * @return HAL_OK on success, or HAL_ERR_HW if FSP ADC initialization fails.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Adc_Init(void)
 {
     g_adc_ready = 0U;
@@ -671,6 +871,12 @@ Hal_Status_t BldcMtrDrv_Hal_Adc_Init(void)
     return HAL_OK;
 }
 
+/**
+ * @brief  Register the end-of-conversion callback invoked from @c adc_callback().
+ *
+ * @param[in]  cb          Callback function pointer (or NULL to unregister).
+ * @param[in]  p_user_ctx  Opaque user context forwarded to @p cb.
+ */
 void BldcMtrDrv_Hal_Adc_RegisterEocCb(Hal_Adc_EocCb_t cb, void *p_user_ctx)
 {
     Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical();
@@ -679,6 +885,9 @@ void BldcMtrDrv_Hal_Adc_RegisterEocCb(Hal_Adc_EocCb_t cb, void *p_user_ctx)
     BldcMtrDrv_Hal_Irq_ExitCritical(s);
 }
 
+/**
+ * @brief  Software-trigger a single ADC0 scan conversion.
+ */
 void BldcMtrDrv_Hal_Adc_TriggerScan(void)
 {
     (void)R_ADC_ScanStart(&g_adc0_ctrl);
@@ -688,6 +897,11 @@ void BldcMtrDrv_Hal_Adc_TriggerScan(void)
  * HAL Implementations: GPIO & BEMF Zero-Crossing Capture
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Initialize external fault IRQ (ICU IRQ0 on P105 / D2) for TLE9563 INTN.
+ *
+ * @return HAL_OK on success, or HAL_ERR_HW if FSP ICU open fails.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Gpio_Init(void)
 {
     /* Open ICU IRQ0 for TLE9563 INTN on D2 (P105). */
@@ -698,6 +912,15 @@ Hal_Status_t BldcMtrDrv_Hal_Gpio_Init(void)
     return HAL_OK;
 }
 
+/**
+ * @brief  Read the logic level of a logical HAL GPIO pin.
+ *
+ * Returns the software XOR parity when reading @c HAL_PIN_BEMF_XOR in 3-pin
+ * software-XOR mode; otherwise reads the mapped physical pin.
+ *
+ * @param[in]  pin  Logical HAL pin identifier.
+ * @return     Pin logic level (0 or 1), or 0 if @p pin is out of range.
+ */
 uint8_t BldcMtrDrv_Hal_Gpio_Read(Hal_PinId_t pin)
 {
     if (pin >= HAL_PIN_COUNT) { return 0U; }
@@ -708,6 +931,12 @@ uint8_t BldcMtrDrv_Hal_Gpio_Read(Hal_PinId_t pin)
     return Ra4m1_ReadRawPin(pin);
 }
 
+/**
+ * @brief  Configure BEMF sensing mode (3-pin software XOR vs single hardware XOR)
+ *         and resynchronize edge-detection baselines atomically.
+ *
+ * @param[in]  mode  Target @ref Hal_BemfMode_t selection.
+ */
 void BldcMtrDrv_Hal_Gpio_SetBemfMode(Hal_BemfMode_t mode)
 {
     Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical();
@@ -718,11 +947,22 @@ void BldcMtrDrv_Hal_Gpio_SetBemfMode(Hal_BemfMode_t mode)
     BldcMtrDrv_Hal_Irq_ExitCritical(s);
 }
 
+/**
+ * @brief  Query the active BEMF sensing mode.
+ *
+ * @return Active @ref Hal_BemfMode_t value.
+ */
 Hal_BemfMode_t BldcMtrDrv_Hal_Gpio_GetBemfMode(void)
 {
     return g_bemf_mode;
 }
 
+/**
+ * @brief  Configure BEMF sampling mode (16 kHz PWM-synchronized vs external IRQ)
+ *         and refresh edge-detection baselines atomically.
+ *
+ * @param[in]  sample_mode  Target @ref Hal_BemfSampleMode_t selection.
+ */
 void BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(Hal_BemfSampleMode_t sample_mode)
 {
     Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical();
@@ -733,11 +973,22 @@ void BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(Hal_BemfSampleMode_t sample_mode)
     BldcMtrDrv_Hal_Irq_ExitCritical(s);
 }
 
+/**
+ * @brief  Query the active BEMF sampling mode.
+ *
+ * @return Active @ref Hal_BemfSampleMode_t value.
+ */
 Hal_BemfSampleMode_t BldcMtrDrv_Hal_Gpio_GetBemfSampleMode(void)
 {
     return g_bemf_sample_mode;
 }
 
+/**
+ * @brief  Drive a logical HAL output pin HIGH or LOW via FSP IOPORT.
+ *
+ * @param[in]  pin    Logical HAL pin identifier.
+ * @param[in]  level  Output logic level (0 = LOW, non-zero = HIGH).
+ */
 void BldcMtrDrv_Hal_Gpio_Write(Hal_PinId_t pin, uint8_t level)
 {
     if (pin >= HAL_PIN_COUNT) { return; }
@@ -746,6 +997,13 @@ void BldcMtrDrv_Hal_Gpio_Write(Hal_PinId_t pin, uint8_t level)
                             (level != 0U) ? BSP_IO_LEVEL_HIGH : BSP_IO_LEVEL_LOW);
 }
 
+/**
+ * @brief  Register the gate-driver fault callback for the INTN external IRQ.
+ *
+ * @param[in]  pin         Logical pin ID (must be @c HAL_PIN_GATEDRV_FAULT).
+ * @param[in]  cb          Fault callback function pointer.
+ * @param[in]  p_user_ctx  Opaque user context forwarded to @p cb.
+ */
 void BldcMtrDrv_Hal_Gpio_RegisterFaultCb(Hal_PinId_t pin, Hal_Gpio_FaultCb_t cb, void *p_user_ctx)
 {
     if (pin == HAL_PIN_GATEDRV_FAULT)
@@ -757,6 +1015,11 @@ void BldcMtrDrv_Hal_Gpio_RegisterFaultCb(Hal_PinId_t pin, Hal_Gpio_FaultCb_t cb,
     }
 }
 
+/**
+ * @brief  Enable the ICU IRQ0 external fault interrupt on the INTN pin.
+ *
+ * @param[in]  pin  Logical pin ID (must be @c HAL_PIN_GATEDRV_FAULT).
+ */
 void BldcMtrDrv_Hal_Gpio_EnableFaultIrq(Hal_PinId_t pin)
 {
     if (pin == HAL_PIN_GATEDRV_FAULT)
@@ -765,6 +1028,13 @@ void BldcMtrDrv_Hal_Gpio_EnableFaultIrq(Hal_PinId_t pin)
     }
 }
 
+/**
+ * @brief  Register the BEMF zero-crossing callback.
+ *
+ * @param[in]  pin         Logical pin ID (must be @c HAL_PIN_BEMF_XOR).
+ * @param[in]  cb          Zero-crossing callback function pointer.
+ * @param[in]  p_user_ctx  Opaque user context forwarded to @p cb.
+ */
 void BldcMtrDrv_Hal_Gpio_RegisterZcCb(Hal_PinId_t pin, Hal_Gpio_ZcCb_t cb, void *p_user_ctx)
 {
     if (pin == HAL_PIN_BEMF_XOR)
@@ -776,6 +1046,11 @@ void BldcMtrDrv_Hal_Gpio_RegisterZcCb(Hal_PinId_t pin, Hal_Gpio_ZcCb_t cb, void 
     }
 }
 
+/**
+ * @brief  Arm BEMF zero-crossing monitoring and snapshot current comparator state.
+ *
+ * @param[in]  pin  Logical pin ID (must be @c HAL_PIN_BEMF_XOR).
+ */
 void BldcMtrDrv_Hal_Gpio_EnableZcIrq(Hal_PinId_t pin)
 {
     if (pin == HAL_PIN_BEMF_XOR)
@@ -789,6 +1064,12 @@ void BldcMtrDrv_Hal_Gpio_EnableZcIrq(Hal_PinId_t pin)
     }
 }
 
+/**
+ * @brief  Roll back the last 16 kHz BEMF sample token after a rejected/blanked edge.
+ *
+ * Ensures a valid transition that occurred during commutation blanking is
+ * re-detected on the next 16 kHz PWM crest once blanking expires.
+ */
 void BldcMtrDrv_Hal_Gpio_RejectZcEdge(void)
 {
     if (g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ)
@@ -797,6 +1078,11 @@ void BldcMtrDrv_Hal_Gpio_RejectZcEdge(void)
     }
 }
 
+/**
+ * @brief  Disable BEMF zero-crossing monitoring.
+ *
+ * @param[in]  pin  Logical pin ID (must be @c HAL_PIN_BEMF_XOR).
+ */
 void BldcMtrDrv_Hal_Gpio_DisableZcIrq(Hal_PinId_t pin)
 {
     if (pin == HAL_PIN_BEMF_XOR)
@@ -811,6 +1097,13 @@ void BldcMtrDrv_Hal_Gpio_DisableZcIrq(Hal_PinId_t pin)
  * HAL Implementations: SPI1 (TLE9563-3QX)
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Open RA4M1 SPI1 (Mode 1: CPOL=0, CPHA=1, LSB-first, 4 MHz) and
+ *         initialize software CSN (D8) HIGH.
+ *
+ * @param[in]  dev  Logical SPI device identifier (unused; single TLE9563 bus).
+ * @return     HAL_OK on success, or HAL_ERR_HW if @c R_SPI_Open() fails.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Spi_Init(Hal_SpiDev_t dev)
 {
     (void)dev;
@@ -828,6 +1121,22 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_Init(Hal_SpiDev_t dev)
     return HAL_OK;
 }
 
+/**
+ * @brief  Start a non-blocking full-duplex SPI1 transfer with software CSN control.
+ *
+ * Enforces TLE956x minimum inter-frame CSN high time (t_CSN(high) >= 3.5 us =
+ * 168 ticks at 48 MHz) without spinning; returns @c HAL_ERR_BUSY if a transfer
+ * is already in progress or the CSN quiet window has not yet elapsed.
+ *
+ * @param[in]  dev         Logical SPI device identifier (unused).
+ * @param[in]  p_tx        Pointer to transmit byte buffer (must be non-NULL).
+ * @param[out] p_rx        Pointer to receive byte buffer (may be NULL).
+ * @param[in]  len         Number of bytes to exchange (must be > 0).
+ * @param[in]  cb          Completion callback invoked from @c spi_callback().
+ * @param[in]  p_user_ctx  Opaque user context forwarded to @p cb.
+ * @return     HAL_OK if started, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if
+ *             busy or in CSN guard interval, or HAL_ERR_HW on FSP error.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev,
                                               const uint8_t *p_tx,
                                               uint8_t *p_rx,
@@ -861,6 +1170,7 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev,
     g_spi_async_ctx  = p_user_ctx;
     g_spi_async_busy = 1U;
 
+    /* Assert CSN low and start interrupt-driven FSP SPI1 transfer. */
     (void)R_IOPORT_PinWrite(&g_ioport_ctrl, Ra4m1_FspPin(HAL_PIN_SPI_CS), BSP_IO_LEVEL_LOW);
     err = R_SPI_WriteRead(&g_spi1_ctrl, (void *)p_tx, (void *)p_rx, (uint32_t)len, SPI_BIT_WIDTH_8_BITS);
     if (err != FSP_SUCCESS)
@@ -876,12 +1186,30 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev,
     return HAL_OK;
 }
 
+/**
+ * @brief  Check whether an asynchronous SPI1 transfer is currently in progress.
+ *
+ * @param[in]  dev  Logical SPI device identifier (unused).
+ * @return     Non-zero if busy, 0 if idle.
+ */
 uint8_t BldcMtrDrv_Hal_Spi_IsBusy(Hal_SpiDev_t dev)
 {
     (void)dev;
     return g_spi_async_busy;
 }
 
+/**
+ * @brief  Perform a blocking full-duplex SPI1 transfer with software CSN control.
+ *
+ * Intended for initialization and diagnostic readbacks outside the real-time loop.
+ *
+ * @param[in]  dev   Logical SPI device identifier (unused).
+ * @param[in]  p_tx  Pointer to transmit byte buffer (must be non-NULL).
+ * @param[out] p_rx  Pointer to receive byte buffer (may be NULL).
+ * @param[in]  len   Number of bytes to exchange (must be > 0).
+ * @return     HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_TIMEOUT
+ *             if completion callback does not arrive, or HAL_ERR_HW on error.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Spi_Transfer(Hal_SpiDev_t dev,
                               const uint8_t *p_tx,
                               uint8_t *p_rx,
@@ -907,6 +1235,7 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_Transfer(Hal_SpiDev_t dev,
         return HAL_ERR_HW;
     }
 
+    /* Poll for spi_callback() completion with bounded spin timeout. */
     while ((g_spi_done == 0U) && (timeout > 0U))
     {
         timeout--;
@@ -924,11 +1253,21 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_Transfer(Hal_SpiDev_t dev,
  * HAL Implementations: High-Resolution 32-Bit Timer (GPT0 @ 48 MHz)
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Initialize GPT0 as a 32-bit free-running 48 MHz timebase and
+ *         GTCCRA one-shot commutation countdown timer.
+ *
+ * Configures GPT0 in saw-wave up-count mode with full 32-bit period (0xFFFFFFFF),
+ * configures the Compare-Match A IRQ at NVIC priority 1 (initially masked),
+ * and starts the counter.
+ *
+ * @return HAL_OK on success.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Tmr_Init(void)
 {
     /* GPT0: 32-bit free-running 48 MHz counter + GTCCRA commutation compare. */
     R_BSP_MODULE_START(FSP_IP_GPT, 0U);
-    R_GPT0->GTWP     = 0xA500UL;
+    R_GPT0->GTWP     = 0xA500UL;      /* Unlock GPT0 register write protection */
     R_GPT0->GTCR     = 0UL;           /* Saw-wave up-count, PCLKD/1 = 48 MHz */
     R_GPT0->GTPR     = 0xFFFFFFFFUL;  /* Full 32-bit range (~89.48 s wrap)   */
     R_GPT0->GTCNT    = 0UL;
@@ -943,11 +1282,25 @@ Hal_Status_t BldcMtrDrv_Hal_Tmr_Init(void)
     return HAL_OK;
 }
 
+/**
+ * @brief  Read the raw 32-bit 48 MHz hardware counter value from GPT0.
+ *
+ * @return Current @c R_GPT0->GTCNT tick count.
+ */
 uint32_t BldcMtrDrv_Hal_Tmr_GetTicks(void)
 {
     return R_GPT0->GTCNT;
 }
 
+/**
+ * @brief  Return a monotonic microsecond timestamp accumulated in 64-bit ticks.
+ *
+ * Extends the 32-bit 48 MHz GPT0 counter (which wraps every ~89.48 s) into a
+ * 64-bit accumulator inside a critical section so microsecond deltas remain
+ * glitch-free across 32-bit counter wraparound.
+ *
+ * @return Monotonic elapsed time in microseconds (truncated to 32 bits).
+ */
 uint32_t BldcMtrDrv_Hal_Tmr_GetUs(void)
 {
     static uint32_t s_prev_cnt  = 0U;
@@ -956,6 +1309,7 @@ uint32_t BldcMtrDrv_Hal_Tmr_GetUs(void)
     uint32_t        now_cnt     = R_GPT0->GTCNT;
     uint64_t        ticks;
 
+    /* Unsigned 32-bit subtraction handles GTCNT wraparound seamlessly. */
     s_acc_ticks += (uint64_t)(uint32_t)(now_cnt - s_prev_cnt);
     s_prev_cnt   = now_cnt;
     ticks        = s_acc_ticks;
@@ -963,11 +1317,22 @@ uint32_t BldcMtrDrv_Hal_Tmr_GetUs(void)
     return (uint32_t)(ticks / (uint64_t)(BSP_TMR_TICK_FREQ_HZ / 1000000U));
 }
 
+/**
+ * @brief  Return the hardware timer tick frequency in Hertz (48 MHz).
+ *
+ * @return Timer clock frequency in Hz (@c BSP_TMR_TICK_FREQ_HZ).
+ */
 uint32_t BldcMtrDrv_Hal_Tmr_GetTickFreqHz(void)
 {
     return BSP_TMR_TICK_FREQ_HZ;
 }
 
+/**
+ * @brief  Register the callback invoked when the one-shot commutation countdown expires.
+ *
+ * @param[in]  cb          Commutation callback function pointer.
+ * @param[in]  p_user_ctx  Opaque user context forwarded to @p cb.
+ */
 void BldcMtrDrv_Hal_Tmr_RegisterCommCb(Hal_Tmr_CommCb_t cb, void *p_user_ctx)
 {
     Hal_IrqState_t s = BldcMtrDrv_Hal_Irq_EnterCritical();
@@ -976,6 +1341,15 @@ void BldcMtrDrv_Hal_Tmr_RegisterCommCb(Hal_Tmr_CommCb_t cb, void *p_user_ctx)
     BldcMtrDrv_Hal_Irq_ExitCritical(s);
 }
 
+/**
+ * @brief  Arm the GPT0 GTCCRA one-shot commutation countdown timer.
+ *
+ * Programs @c GTCCR[0] = GTCNT + ticks atomically, clears stale GTST.TCFA,
+ * ICU, and NVIC pending flags, and enables the Compare-Match A interrupt.
+ * If @p ticks is 0, fires the callback immediately.
+ *
+ * @param[in]  ticks  Countdown delay in 48 MHz GPT0 timer ticks.
+ */
 void BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(uint32_t ticks)
 {
     Hal_IrqState_t s;
@@ -988,6 +1362,7 @@ void BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(uint32_t ticks)
 
     s = BldcMtrDrv_Hal_Irq_EnterCritical();
     NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
+    /* Schedule absolute 32-bit compare match relative to current GTCNT. */
     R_GPT0->GTCCR[0]    = R_GPT0->GTCNT + ticks;
     R_GPT0->GTST_b.TCFA = 0U;
     R_BSP_IrqStatusClear(GPT0_CAPTURE_COMPARE_A_IRQn);
@@ -996,6 +1371,9 @@ void BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(uint32_t ticks)
     BldcMtrDrv_Hal_Irq_ExitCritical(s);
 }
 
+/**
+ * @brief  Disarm any pending GPT0 GTCCRA commutation countdown and clear flags.
+ */
 void BldcMtrDrv_Hal_Tmr_StopCommCountdown(void)
 {
     NVIC_DisableIRQ(GPT0_CAPTURE_COMPARE_A_IRQn);
@@ -1008,6 +1386,9 @@ static Os_TickCb_t g_os_tick_cb = NULL;
 
 void SysTick_Handler(void);
 
+/**
+ * @brief  Cortex-M4 SysTick exception handler firing every 1 ms for the OS scheduler.
+ */
 void SysTick_Handler(void)
 {
     if (g_os_tick_cb != NULL)
@@ -1016,6 +1397,12 @@ void SysTick_Handler(void)
     }
 }
 
+/**
+ * @brief  Configure and start the 1 kHz (1 ms) Cortex-M4 SysTick OS timer.
+ *
+ * @param[in]  cb  1 ms OS tick callback invoked from @c SysTick_Handler().
+ * @return     0 on success, 1 if @p cb is NULL, or 2 if @c SysTick_Config() fails.
+ */
 uint8_t Os_Port_StartTick1ms(Os_TickCb_t cb)
 {
     if (cb == NULL)
@@ -1032,12 +1419,20 @@ uint8_t Os_Port_StartTick1ms(Os_TickCb_t cb)
     return 0U;
 }
 
+/**
+ * @brief  Stop the 1 ms Cortex-M4 SysTick timer and unregister the OS callback.
+ */
 void Os_Port_StopTick1ms(void)
 {
     SysTick->CTRL &= ~(SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk);
     g_os_tick_cb   = NULL;
 }
 
+/**
+ * @brief  Busy-wait for at least @p ns nanoseconds using the 48 MHz GPT0 counter.
+ *
+ * @param[in]  ns  Minimum delay duration in nanoseconds.
+ */
 void BldcMtrDrv_Hal_Tmr_DelayNs(uint32_t ns)
 {
     uint32_t start_ticks = R_GPT0->GTCNT;
@@ -1053,6 +1448,12 @@ void BldcMtrDrv_Hal_Tmr_DelayNs(uint32_t ns)
  * HAL Implementations: Non-Blocking Telemetry UART (SCI1 @ 115200 8N1)
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Initialize SCI1 UART (115200 8N1) and reset the TX software ring buffer.
+ *
+ * @param[in]  port  Logical UART port identifier (unused; single SCI1 telemetry port).
+ * @return     HAL_OK on success, or HAL_ERR_HW if @c R_SCI_UART_Open() fails.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Uart_Init(Hal_UartPort_t port)
 {
     (void)port;
@@ -1066,6 +1467,12 @@ Hal_Status_t BldcMtrDrv_Hal_Uart_Init(Hal_UartPort_t port)
     return HAL_OK;
 }
 
+/**
+ * @brief  Query the number of free bytes available in the UART TX ring buffer.
+ *
+ * @param[in]  port  Logical UART port identifier (unused).
+ * @return     Available byte capacity before the ring buffer fills.
+ */
 uint16_t BldcMtrDrv_Hal_Uart_TxFreeSpace(Hal_UartPort_t port)
 {
     uint16_t used;
@@ -1074,6 +1481,14 @@ uint16_t BldcMtrDrv_Hal_Uart_TxFreeSpace(Hal_UartPort_t port)
     return (uint16_t)(UART_RING_MASK - used);
 }
 
+/**
+ * @brief  Enqueue bytes into the non-blocking SCI1 TX ring buffer and kick TX if idle.
+ *
+ * @param[in]  port    Logical UART port identifier (unused).
+ * @param[in]  p_data  Pointer to source byte buffer.
+ * @param[in]  len     Number of bytes requested to enqueue.
+ * @return     Actual number of bytes enqueued (may be less than @p len if full).
+ */
 uint16_t BldcMtrDrv_Hal_Uart_Write(Hal_UartPort_t port, const uint8_t *p_data, uint16_t len)
 {
     Hal_IrqState_t s;
@@ -1094,6 +1509,7 @@ uint16_t BldcMtrDrv_Hal_Uart_Write(Hal_UartPort_t port, const uint8_t *p_data, u
     }
     if ((g_uart_tx_busy == 0U) && (g_uart_tail != g_uart_head))
     {
+        /* Prime the first byte; subsequent bytes are chained in uart_callback(). */
         g_uart_tx_busy = 1U;
         g_uart_tx_byte = g_uart_ring[g_uart_tail];
         g_uart_tail    = (uint16_t)((g_uart_tail + 1U) & UART_RING_MASK);
@@ -1107,6 +1523,11 @@ uint16_t BldcMtrDrv_Hal_Uart_Write(Hal_UartPort_t port, const uint8_t *p_data, u
  * HAL Implementations: Critical Sections & Watchdog
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Enter a nestable critical section by saving PRIMASK and masking IRQs.
+ *
+ * @return Previous Cortex-M4 PRIMASK register value to restore on exit.
+ */
 Hal_IrqState_t BldcMtrDrv_Hal_Irq_EnterCritical(void)
 {
     uint32_t primask = 0U;
@@ -1115,11 +1536,21 @@ Hal_IrqState_t BldcMtrDrv_Hal_Irq_EnterCritical(void)
     return primask;
 }
 
+/**
+ * @brief  Exit a critical section by restoring the saved PRIMASK value.
+ *
+ * @param[in]  state  PRIMASK value previously returned by @c BldcMtrDrv_Hal_Irq_EnterCritical().
+ */
 void BldcMtrDrv_Hal_Irq_ExitCritical(Hal_IrqState_t state)
 {
     __asm volatile ("MSR primask, %0" :: "r" (state) : "memory");
 }
 
+/**
+ * @brief  Initialize RA4M1 register-start watchdog timer (WDT0) via FSP.
+ *
+ * @return HAL_OK.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Wdog_Init(void)
 {
     /* Register-start WDT0; safe with OFS0 = 0xFFFFFFFF and E2 Lite SWD debugging. */
@@ -1127,6 +1558,9 @@ Hal_Status_t BldcMtrDrv_Hal_Wdog_Init(void)
     return HAL_OK;
 }
 
+/**
+ * @brief  Refresh (kick) RA4M1 WDT0 to prevent watchdog reset.
+ */
 void BldcMtrDrv_Hal_Wdog_Refresh(void)
 {
     (void)R_WDT_Refresh(&g_wdt0_ctrl);

@@ -13,6 +13,12 @@
 
 #define TLE956X_INIT_FLUSH_POLL_MAX     (200000U)
 
+/**
+ * @brief  Map a numeric CSA gain (10, 20, 40, or 60 V/V) to its TLE956x register code.
+ * @param[in]  gain_vv  Requested CSA gain in V/V.
+ * @param[out] p_out    Receives the corresponding TLE956x_CsaGain_t enum value.
+ * @return     HAL_OK on valid gain, HAL_ERR_PARAM on NULL pointer or unsupported gain.
+ */
 static Hal_Status_t TLE956x_MapGain(uint8_t gain_vv, TLE956x_CsaGain_t *p_out)
 {
     if (p_out == NULL)
@@ -29,6 +35,11 @@ static Hal_Status_t TLE956x_MapGain(uint8_t gain_vv, TLE956x_CsaGain_t *p_out)
     }
 }
 
+/**
+ * @brief  Trigger an immediate SPI state-machine step when the bus is idle so
+ *         freshly queued commands start transmitting without waiting for the next tick.
+ * @param[in,out] p_drv  Pointer to underlying TLE956x_Drv_t instance.
+ */
 static void TLE956x_KickIfIdle(TLE956x_Drv_t *p_drv)
 {
     if (p_drv->spi_state != (uint8_t)TLE956X_SPI_IN_FLIGHT)
@@ -41,6 +52,14 @@ static void TLE956x_KickIfIdle(TLE956x_Drv_t *p_drv)
  * GateDrv_Ops_t vtable callbacks
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Initialize the TLE956x SBC over SPI in 3 bounded synchronous phases:
+ *         (1) POR/CRC recovery and FAM_PROD_STAT variant detection,
+ *         (2) Normal Mode + GENCTRL/CSA/VDS/gate-current batch configuration,
+ *         (3) Safe bridge enable, fault clear, and watchdog long-open-window close.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid config, or HAL_ERR_HW/TIMEOUT.
+ */
 static Hal_Status_t TLE956x_Op_Init(void *p_raw_ctx)
 {
     TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx;
@@ -213,6 +232,13 @@ static Hal_Status_t TLE956x_Op_Init(void *p_raw_ctx)
     return HAL_OK;
 }
 
+/**
+ * @brief  Safely enable or urgently disable the 3-phase bridge power stage.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @param[in]     enable     Non-zero to enable bridge (synchronously flushed at standstill),
+ *                           0 for urgent non-blocking safe-off.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if uninitialized/NULL, or SPI error.
+ */
 static Hal_Status_t TLE956x_Op_SetStageEnable(void *p_raw_ctx, uint8_t enable)
 {
     TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx;
@@ -247,6 +273,11 @@ static Hal_Status_t TLE956x_Op_SetStageEnable(void *p_raw_ctx, uint8_t enable)
     return HAL_OK;
 }
 
+/**
+ * @brief  Advance the non-blocking TLE956x SPI state machine by one step.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @return        HAL_OK, HAL_ERR_BUSY if transfer in flight, HAL_ERR_PARAM, or HAL_ERR_HW.
+ */
 static Hal_Status_t TLE956x_Op_CyclicTask(void *p_raw_ctx)
 {
     TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx;
@@ -257,6 +288,11 @@ static Hal_Status_t TLE956x_Op_CyclicTask(void *p_raw_ctx)
     return TLE956x_CyclicTask(&p_ctx->drv);
 }
 
+/**
+ * @brief  Debounce latched SUP_STAT supply faults using asymmetric maturation
+ *         (50 ms) and dematuration (100 ms) counters at the 10 ms watchdog cadence.
+ * @param[in,out] p_ctx  Pointer to TLE956x_Adapter_t instance.
+ */
 static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
 {
     uint16_t sup_stat = p_ctx->drv.shadow.sup_stat.reg;
@@ -265,6 +301,7 @@ static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
     {
         if (sup_stat != 0U)
         {
+            /* Persistent non-zero SUP_STAT: ramp maturation counter up to 50 ms. */
             p_ctx->sup_demature_cnt = 0U;
             if (p_ctx->sup_mature_cnt < TLE956X_SUP_FAULT_MATURE_TH)
             {
@@ -272,6 +309,7 @@ static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
             }
             if (p_ctx->sup_mature_cnt >= TLE956X_SUP_FAULT_MATURE_TH)
             {
+                /* Fault matured: latch matured state and clear SUP_STAT once to test persistence. */
                 p_ctx->sup_fault_matured = 1U;
                 p_ctx->sup_probe_cnt     = 0U;
                 (void)TLE956x_QueueClearStatus(&p_ctx->drv, TLE956X_REG_SUP_STAT, 0x0000U);
@@ -279,6 +317,7 @@ static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
         }
         else if (p_ctx->sup_mature_cnt > 0U)
         {
+            /* Transient glitch cleared before maturing: decay counter smoothly. */
             p_ctx->sup_mature_cnt--;
         }
     }
@@ -286,6 +325,7 @@ static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
     {
         if (sup_stat == 0U)
         {
+            /* Supply rails look clean: require 100 ms consecutive clean ticks to demature. */
             p_ctx->sup_probe_cnt = 0U;
             if (p_ctx->sup_demature_cnt < TLE956X_SUP_FAULT_DEMATURE_TH)
             {
@@ -301,6 +341,8 @@ static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
         }
         else
         {
+            /* SUP_STAT flags are sticky in silicon: re-clear every 100 ms to probe
+             * whether the physical supply fault has subsided. */
             p_ctx->sup_demature_cnt = 0U;
             p_ctx->sup_probe_cnt++;
             if (p_ctx->sup_probe_cnt >= TLE956X_SUP_FAULT_PROBE_PERIOD)
@@ -312,6 +354,12 @@ static void TLE956x_DebounceSupStat(TLE956x_Adapter_t *p_ctx)
     }
 }
 
+/**
+ * @brief  Enqueue an urgent watchdog trigger, step the SUP_STAT debouncer, and
+ *         kick the SPI state machine if idle.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, or HAL_ERR_BUSY if FIFO full.
+ */
 static Hal_Status_t TLE956x_Op_ServiceWatchdog(void *p_raw_ctx)
 {
     TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx;
@@ -331,6 +379,13 @@ static Hal_Status_t TLE956x_Op_ServiceWatchdog(void *p_raw_ctx)
     return st;
 }
 
+/**
+ * @brief  Pack shadowed SIF, DSOV, and THERM_STAT fault registers into a single
+ *         32-bit diagnostic word: [31:24]=SIF, [23:8]=DSOV, [7:0]=THERM_STAT.
+ * @param[in]  p_raw_ctx    Opaque pointer to TLE956x_Adapter_t instance.
+ * @param[out] p_fault_raw  Receives the packed 32-bit raw fault snapshot.
+ * @return     HAL_OK on success, HAL_ERR_PARAM if either pointer is NULL.
+ */
 static Hal_Status_t TLE956x_Op_ReadFaults(void *p_raw_ctx, uint32_t *p_fault_raw)
 {
     const TLE956x_Adapter_t *p_ctx = (const TLE956x_Adapter_t *)p_raw_ctx;
@@ -345,6 +400,12 @@ static Hal_Status_t TLE956x_Op_ReadFaults(void *p_raw_ctx, uint32_t *p_fault_raw
     return HAL_OK;
 }
 
+/**
+ * @brief  Enqueue status clears for DSOV, SUP_STAT, THERM_STAT, and DEV_STAT
+ *         and kick the SPI state machine if idle.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, or HAL_ERR_BUSY if FIFO full.
+ */
 static Hal_Status_t TLE956x_Op_ClearFaults(void *p_raw_ctx)
 {
     TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx;
@@ -363,6 +424,15 @@ static Hal_Status_t TLE956x_Op_ClearFaults(void *p_raw_ctx)
     return st;
 }
 
+/**
+ * @brief  Update the TLE956x CSA gain and direction in a single batched SPI
+ *         frame and recompute the matching Sense_Cal_t current-sense constants.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @param[in]     gain_vv    Requested CSA gain in V/V (10, 20, 40, or 60).
+ * @param[in]     dir        Unidirectional or bidirectional sensing mode.
+ * @param[in,out] p_cal_out  Calibration structure updated with new Vref and scale.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, or HAL_ERR_BUSY.
+ */
 static Hal_Status_t TLE956x_Op_SetCsaConfig(void *p_raw_ctx,
                                             uint8_t gain_vv,
                                             GateDrv_CsaDir_t dir,
@@ -411,6 +481,12 @@ static Hal_Status_t TLE956x_Op_SetCsaConfig(void *p_raw_ctx,
     return TLE956x_Adapter_ComputeCal(&p_ctx->cfg, gain_vv, dir, p_cal_out);
 }
 
+/**
+ * @brief  Switch the TLE956x PWM input topology (3-PWM vs 6-PWM) via CSA.PWM_NB.
+ * @param[in,out] p_raw_ctx  Opaque pointer to TLE956x_Adapter_t instance.
+ * @param[in]     mode       HAL_PWM_MODE_6PWM or HAL_PWM_MODE_3PWM.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, or HAL_ERR_BUSY if FIFO full.
+ */
 static Hal_Status_t TLE956x_Op_SetPwmMode(void *p_raw_ctx, Hal_PwmMode_t mode)
 {
     TLE956x_Adapter_t *p_ctx = (TLE956x_Adapter_t *)p_raw_ctx;
@@ -446,6 +522,13 @@ static const GateDrv_Ops_t k_TLE956x_Ops =
  * Public factory, calibration, and driver-access helpers
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Bind configuration into a TLE956x adapter handle and return a
+ *         generic GateDrv_If_t vtable handle ready for Mtr_Init().
+ * @param[out] p_ctx  Pointer to caller-allocated TLE956x_Adapter_t instance.
+ * @param[in]  p_cfg  Pointer to static board electrical & gate-driver configuration.
+ * @return     Initialized GateDrv_If_t handle (NULL fields on invalid args).
+ */
 GateDrv_If_t TLE956x_Adapter_Create(TLE956x_Adapter_t *p_ctx,
                                     const TLE956x_AdapterCfg_t *p_cfg)
 {
@@ -471,6 +554,15 @@ GateDrv_If_t TLE956x_Adapter_Create(TLE956x_Adapter_t *p_ctx,
     return iface;
 }
 
+/**
+ * @brief  Compute integer Sense_Cal_t current-sensing constants from the TLE956x
+ *         CSA bias model (VCC1/5 uni or VCC1/2 bi) and shunt resistance.
+ * @param[in]     p_cfg        Board electrical configuration (VCC1, shunt, Vos).
+ * @param[in]     gain_vv      Active CSA gain in V/V (10, 20, 40, or 60).
+ * @param[in]     dir          Unidirectional or bidirectional sensing mode.
+ * @param[in,out] p_cal_inout  Calibration struct whose current-sense fields are populated.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if pointers are NULL or gain/shunt invalid.
+ */
 Hal_Status_t TLE956x_Adapter_ComputeCal(const TLE956x_AdapterCfg_t *p_cfg,
                                         uint8_t gain_vv,
                                         GateDrv_CsaDir_t dir,
@@ -482,7 +574,8 @@ Hal_Status_t TLE956x_Adapter_ComputeCal(const TLE956x_AdapterCfg_t *p_cfg,
         return HAL_ERR_PARAM;
     }
 
-    /* TLE956x CSA bias model: VCC1/5 (unidirectional) or VCC1/2 (bidirectional). */
+    /* TLE956x CSA bias model: VCC1/5 (unidirectional) or VCC1/2 (bidirectional).
+     * Current formula: I_mA = (V_cso_mV - V_ref_mV - V_os_mV) * 1000 / (gain_vv * shunt_mOhm). */
     p_cal_inout->current_vref_mV   = (dir == GATEDRV_CSA_BIDIRECTIONAL)
                                    ? (p_cfg->vcc1_mV / 2)
                                    : (p_cfg->vcc1_mV / 5);
@@ -492,6 +585,11 @@ Hal_Status_t TLE956x_Adapter_ComputeCal(const TLE956x_AdapterCfg_t *p_cfg,
     return HAL_OK;
 }
 
+/**
+ * @brief  Obtain direct pointer to the underlying TLE956x_Drv_t instance.
+ * @param[in]  p_ctx  Pointer to TLE956x_Adapter_t instance.
+ * @return     Pointer to embedded TLE956x_Drv_t, or NULL if p_ctx is NULL.
+ */
 TLE956x_Drv_t *TLE956x_Adapter_GetDriver(TLE956x_Adapter_t *p_ctx)
 {
     return (p_ctx != NULL) ? &p_ctx->drv : NULL;

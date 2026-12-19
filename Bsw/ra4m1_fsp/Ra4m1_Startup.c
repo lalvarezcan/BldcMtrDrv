@@ -56,9 +56,13 @@ const Ra4m1_VecFn_t __Vectors[16] =
 
 /**
  * @brief  Default trap handler for unhandled Cortex-M4F exceptions.
+ *
+ * Issues a software breakpoint so an attached debugger halts immediately
+ * with the faulting exception frame intact on the stack, then loops forever.
  */
 void Default_Handler(void)
 {
+    /* Trigger debugger halt on unhandled exception or fault. */
     __asm volatile ("bkpt #0");
     for (;;)
     {
@@ -67,11 +71,17 @@ void Default_Handler(void)
 }
 
 /**
- * @brief  Hardware reset entry point: initializes clocks/SRAM/ICU then enters main().
+ * @brief  Hardware reset entry point placed at vector table slot 1.
+ *
+ * Executes FSP SystemInit() to configure the 48 MHz HOCO clock tree, copy
+ * initialized .data, zero .bss, and program ICU IELSR interrupt routing,
+ * then transfers control to main().
  */
 void Reset_Handler(void)
 {
+    /* Initialize RA4M1 clocks, SRAM (.data/.bss), FPU, and ICU event links. */
     SystemInit();
+    /* Enter application entry point (hal_entry via main). */
     (void)main();
     for (;;)
     {

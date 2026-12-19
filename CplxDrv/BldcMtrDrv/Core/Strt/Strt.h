@@ -35,7 +35,12 @@ typedef struct
 } Strt_t;
 
 /**
- * @brief  Initialize open-loop startup from a known initial sector (0..5).
+ * @brief         Initialize open-loop startup from a known initial rotor sector (0..5).
+ * @param[out]    p_ctx           Pointer to the startup instance handle.
+ * @param[in,out] p_ctn           Pointer to the commutation module handle.
+ * @param[in]     initial_sector  Known starting rotor sector (0..5) from IPD or Align.
+ * @param[in]     dir             Commanded rotation direction (CTN_DIR_FORWARD or REVERSE).
+ * @return        HAL_OK on success, or HAL_ERR_PARAM if pointers are NULL or direction unknown.
  */
 Hal_Status_t Strt_Init(Strt_t *p_ctx,
                        Ctn_t *p_ctn,
@@ -43,8 +48,10 @@ Hal_Status_t Strt_Init(Strt_t *p_ctx,
                        Ctn_Direction_t dir);
 
 /**
- * @brief  Execute one iteration of the open-loop startup.
- * @return 0 while starting; 1 when valid BEMF ZCs are locked for RUNNING handoff.
+ * @brief         Execute one iteration of the open-loop startup ramp and ZC lock check.
+ * @param[in,out] p_ctx  Pointer to the startup instance handle.
+ * @return        0 while starting (or if invalid handle); 1 when valid BEMF ZCs are locked
+ *                for closed-loop RUNNING handoff.
  */
 uint8_t Strt_Step(Strt_t *p_ctx);
 

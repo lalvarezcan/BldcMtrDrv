@@ -92,6 +92,11 @@ TLE956x_Drv_t *g_tle956x_dbg = NULL;
  * Private Helpers
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Reset all control-register shadows to their datasheet Power-On-Reset
+ *         (POR) values, preserving the HW_CTRL.SH_EN bit which survives soft reset.
+ * @param[in,out] p_sh  Pointer to driver RAM shadow register structure.
+ */
 static void TLE956x_ResetControlShadow(TLE956x_Shadow_t *p_sh)
 {
     uint8_t i;
@@ -133,6 +138,13 @@ static void TLE956x_ResetControlShadow(TLE956x_Shadow_t *p_sh)
     }
 }
 
+/**
+ * @brief  Store a freshly read 16-bit status register into the RAM shadow and
+ *         perform FAM_PROD_STAT (0x70) silicon variant auto-detection when armed.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     addr   7-bit TLE956x status register address that was read.
+ * @param[in]     val    16-bit register value decoded from MISO bytes [2:1].
+ */
 static void TLE956x_UpdateStatusShadow(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t val)
 {
     TLE956x_Shadow_t *p_sh = &p_drv->shadow;
@@ -161,6 +173,7 @@ static void TLE956x_UpdateStatusShadow(TLE956x_Drv_t *p_drv, uint8_t addr, uint1
         case TLE956X_REG_SWK_OSC_CAL:   p_sh->swk_osc_cal     = val; break;
         case TLE956X_REG_FAM_PROD_STAT:
             p_sh->fam_prod_stat.reg = val;
+            /* Auto-detect TLE9563 (CAN) vs TLE9564 (LIN) and 5V vs 3.3V on first read. */
             if (p_drv->variant == TLE956X_VARIANT_AUTO)
             {
                 TLE956x_Variant_t detected = TLE956x_DecodeVariant(val);
@@ -175,6 +188,11 @@ static void TLE956x_UpdateStatusShadow(TLE956x_Drv_t *p_drv, uint8_t addr, uint1
     }
 }
 
+/**
+ * @brief  Async SPI completion callback invoked from DMA/SPI ISR context.
+ * @param[in]     status      HAL_OK if transfer completed cleanly, error otherwise.
+ * @param[in,out] p_user_ctx  Opaque pointer to TLE956x_Drv_t instance.
+ */
 static void TLE956x_SpiDoneCb(Hal_Status_t status, void *p_user_ctx)
 {
     TLE956x_Drv_t *p_drv = (TLE956x_Drv_t *)p_user_ctx;
@@ -187,6 +205,14 @@ static void TLE956x_SpiDoneCb(Hal_Status_t status, void *p_user_ctx)
                      : (uint8_t)TLE956X_SPI_RX_ERROR;
 }
 
+/**
+ * @brief  Push a command into the priority-capable static ring-buffer FIFO under
+ *         an IRQ critical section (urgent pushes to front, normal pushes to back).
+ * @param[in,out] p_drv   Pointer to driver instance context.
+ * @param[in]     p_cmd   Command descriptor (address, op, 16-bit data) to enqueue.
+ * @param[in]     urgent  Non-zero to prepend at q_tail (next out), 0 to append at q_head.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL pointer, HAL_ERR_BUSY if full.
+ */
 static Hal_Status_t TLE956x_QueuePush(TLE956x_Drv_t *p_drv,
                                       const TLE956x_Cmd_t *p_cmd,
                                       uint8_t urgent)
@@ -208,6 +234,8 @@ static Hal_Status_t TLE956x_QueuePush(TLE956x_Drv_t *p_drv,
 
     if (urgent != 0U)
     {
+        /* Urgent push-front: decrement q_tail modulo queue capacity so this
+         * command is popped ahead of all previously queued normal commands. */
         p_drv->q_tail = (p_drv->q_tail == 0U)
                       ? (uint8_t)(TLE956X_CMD_QUEUE_SIZE - 1U)
                       : (uint8_t)(p_drv->q_tail - 1U);
@@ -215,6 +243,7 @@ static Hal_Status_t TLE956x_QueuePush(TLE956x_Drv_t *p_drv,
     }
     else
     {
+        /* Normal push-back: append at q_head and advance modulo queue capacity. */
         p_drv->queue[p_drv->q_head] = *p_cmd;
         p_drv->q_head = (uint8_t)((p_drv->q_head + 1U) % TLE956X_CMD_QUEUE_SIZE);
     }
@@ -223,6 +252,13 @@ static Hal_Status_t TLE956x_QueuePush(TLE956x_Drv_t *p_drv,
     return HAL_OK;
 }
 
+/**
+ * @brief  Atomically copy the oldest/highest-priority command at q_tail without
+ *         removing it from the FIFO (removal occurs only after SPI launch succeeds).
+ * @param[in]  p_drv  Pointer to driver instance context.
+ * @param[out] p_out  Receives a copy of the front command if the queue is non-empty.
+ * @return     1U if an item was copied, 0U if the queue is empty.
+ */
 static uint8_t TLE956x_QueuePeek(const TLE956x_Drv_t *p_drv, TLE956x_Cmd_t *p_out)
 {
     Hal_IrqState_t irq_st;
@@ -238,6 +274,11 @@ static uint8_t TLE956x_QueuePeek(const TLE956x_Drv_t *p_drv, TLE956x_Cmd_t *p_ou
     return has_item;
 }
 
+/**
+ * @brief  Atomically pop/discard the front command at q_tail after it has been
+ *         accepted by the SPI transport.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ */
 static void TLE956x_QueueDropHead(TLE956x_Drv_t *p_drv)
 {
     Hal_IrqState_t irq_st = BldcMtrDrv_Hal_Irq_EnterCritical();
@@ -249,6 +290,14 @@ static void TLE956x_QueueDropHead(TLE956x_Drv_t *p_drv)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_st);
 }
 
+/**
+ * @brief  Select the next status register address to poll, prioritizing latched
+ *         SIF fault bits (DSOV -> THERM -> SUP -> DEV -> BUS -> HS -> WK) before
+ *         falling back to the enabled round-robin poll table.
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[out]    p_addr_out  Receives the selected 7-bit status register address.
+ * @return        1U if a register was selected, 0U if nothing is due to be polled.
+ */
 static uint8_t TLE956x_PickNextPollAddr(TLE956x_Drv_t *p_drv, uint8_t *p_addr_out)
 {
     uint8_t i;
@@ -321,18 +370,29 @@ static uint8_t TLE956x_PickNextPollAddr(TLE956x_Drv_t *p_drv, uint8_t *p_addr_ou
     return 0U;
 }
 
+/**
+ * @brief  Validate CRC8 (or static 0x5A sentinel) on the completed 4-byte MISO
+ *         frame, latch SIF bits into sif_pending, and update status shadow RAM.
+ * @param[in,out] p_drv  Pointer to driver instance context containing rx_buf[4].
+ * @return        HAL_OK if CRC/sentinel matches (or during CRC recovery), HAL_ERR_HW on CRC mismatch.
+ */
 static Hal_Status_t TLE956x_ProcessRxFrame(TLE956x_Drv_t *p_drv)
 {
     uint8_t crc_ok;
 #if (TLE956X_CRC_EN != 0)
+    /* MISO byte 3 holds the CRC8-H2F computed over LSB-first bytes [0..2]. */
     crc_ok = (p_drv->rx_buf[3] == TLE956x_CalcCrc8(p_drv->rx_buf)) ? 1U : 0U;
 #else
+    /* With CRC disabled, silicon returns static 0x5A in MISO byte 3. */
     crc_ok = (p_drv->rx_buf[3] == TLE956X_CRC_STATIC_MISO) ? 1U : 0U;
 #endif
     if ((crc_ok != 0U) || (p_drv->active_cmd.op == (uint8_t)TLE956X_CMD_CRC_RECOVERY))
     {
+        /* Reconstruct 16-bit register data from LSB-first wire bytes [1] (LSB) and [2] (MSB). */
         uint16_t rx_val = (uint16_t)(((uint16_t)p_drv->rx_buf[2] << 8U) |
                                       (uint16_t)p_drv->rx_buf[1]);
+        /* MISO byte 0 is always the Status Information Field (SIF); OR bits [6:0]
+         * into sif_pending so event-driven fault polling reads affected registers next. */
         p_drv->shadow.sif.byte = p_drv->rx_buf[0];
         p_drv->sif_pending = (uint8_t)(p_drv->sif_pending |
                                        (uint8_t)(p_drv->shadow.sif.byte & 0x7FU));
@@ -359,10 +419,17 @@ static Hal_Status_t TLE956x_ProcessRxFrame(TLE956x_Drv_t *p_drv)
     return HAL_ERR_HW;
 }
 
+/**
+ * @brief  Serialize a command into a 32-bit LSB-first TLE956x MOSI wire frame
+ *         in p_drv->tx_buf[4]: [0]=RW|addr, [1]=data LSB, [2]=data MSB, [3]=CRC8/0xA5.
+ * @param[in,out] p_drv  Pointer to driver instance context (tx_buf written).
+ * @param[in]     p_cmd  Command descriptor to pack.
+ */
 static void TLE956x_PackTxFrame(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd)
 {
     if (p_cmd->op == (uint8_t)TLE956X_CMD_CRC_RECOVERY)
     {
+        /* Emit fixed datasheet CRC recovery frame ({0xE6/E7, 0x55, 0x55, 0x70/C3}). */
         p_drv->tx_buf[1] = (uint8_t)(TLE956X_CRC_REC_PAYLOAD & 0xFFU);
         p_drv->tx_buf[2] = (uint8_t)((TLE956X_CRC_REC_PAYLOAD >> 8U) & 0xFFU);
 #if (TLE956X_CRC_EN != 0)
@@ -375,6 +442,7 @@ static void TLE956x_PackTxFrame(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd
     }
     else
     {
+        /* Bit 7 of wire byte 0 is the R/W flag (1 = write/clear, 0 = read). */
         uint8_t rw = ((p_cmd->op == (uint8_t)TLE956X_CMD_WRITE) ||
                       (p_cmd->op == (uint8_t)TLE956X_CMD_CLEAR))
                    ? TLE956X_SPI_OP_WRITE
@@ -391,6 +459,12 @@ static void TLE956x_PackTxFrame(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd
     }
 }
 
+/**
+ * @brief  Pack a command and initiate an asynchronous 4-byte full-duplex SPI transfer.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     p_cmd  Command descriptor to transmit.
+ * @return        HAL_OK if transfer started, HAL_ERR_BUSY if SPI bus busy, or HAL error.
+ */
 static Hal_Status_t TLE956x_LaunchCmd(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t *p_cmd)
 {
     Hal_Status_t st;
@@ -423,8 +497,15 @@ static Hal_Status_t TLE956x_LaunchCmd(TLE956x_Drv_t *p_drv, const TLE956x_Cmd_t 
  * Public Utility & Lifecycle API
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Compute AUTOSAR CRC8-H2F (poly 0x2F, init 0xFF, final XOR 0xFF)
+ *         directly on 3 raw LSB-first SPI wire bytes via reflected LUT (0xF4).
+ * @param[in]  data  3-byte LSB-first SPI payload (bytes 0..2).
+ * @return     8-bit CRC value for wire byte 3.
+ */
 uint8_t TLE956x_CalcCrc8(const uint8_t data[3])
 {
+    /* Reflected algorithm avoids bit-reversing each LSB-first SPI byte on the wire. */
     uint8_t crc = 0xFFU;
     crc = k_Crc8H2fRefLut[(uint8_t)(crc ^ data[0])];
     crc = k_Crc8H2fRefLut[(uint8_t)(crc ^ data[1])];
@@ -432,12 +513,18 @@ uint8_t TLE956x_CalcCrc8(const uint8_t data[3])
     return (uint8_t)(crc ^ 0xFFU);
 }
 
+/**
+ * @brief  Set or clear WD_CTRL bit 15 (CHECKSUM) so total set bits across [15:0] are even.
+ * @param[in]  wd_reg  16-bit WD_CTRL word (bit 15 masked off and recomputed).
+ * @return     16-bit WD_CTRL word with valid even-parity CHECKSUM bit 15.
+ */
 uint16_t TLE956x_ApplyWdParity(uint16_t wd_reg)
 {
     uint16_t v   = (uint16_t)(wd_reg & 0x7FFFU);
     uint16_t par = 0U;
     uint16_t tmp = v;
 
+    /* XOR-reduce bits [14:0]; if popcount is odd, set bit 15 to make total parity even. */
     while (tmp != 0U)
     {
         par ^= (uint16_t)(tmp & 1U);
@@ -446,6 +533,11 @@ uint16_t TLE956x_ApplyWdParity(uint16_t wd_reg)
     return (par != 0U) ? (uint16_t)(v | TLE956X_WDCTRL_CHECKSUM_MSK) : v;
 }
 
+/**
+ * @brief  Decode TLE9563 (CAN) vs TLE9564 (LIN) and 5 V vs 3.3 V from FAM_PROD_STAT (0x70).
+ * @param[in]  fam_prod_stat  Raw 16-bit FAM_PROD_STAT register value.
+ * @return     Matched TLE956x_Variant_t, or TLE956X_VARIANT_AUTO if unrecognized.
+ */
 TLE956x_Variant_t TLE956x_DecodeVariant(uint16_t fam_prod_stat)
 {
     uint8_t fam  = (uint8_t)((fam_prod_stat & TLE956X_FAM_MASK) >> TLE956X_FAM_SHIFT);
@@ -465,12 +557,25 @@ TLE956x_Variant_t TLE956x_DecodeVariant(uint16_t fam_prod_stat)
     }
 }
 
+/**
+ * @brief  Return 1U if variant is a TLE9564 (LIN 2.2) device, 0U otherwise.
+ * @param[in]  variant  Device variant enumeration to test.
+ * @return     1U for TLE9564 5 V/3.3 V, 0U for TLE9563 or AUTO.
+ */
 uint8_t TLE956x_IsLinVariant(TLE956x_Variant_t variant)
 {
     return ((variant == TLE956X_VARIANT_TLE9564_5V) ||
             (variant == TLE956X_VARIANT_TLE9564_3V)) ? 1U : 0U;
 }
 
+/**
+ * @brief  Initialize driver instance context, load POR control-shadow defaults,
+ *         bind g_tle956x_dbg, and initialize the underlying SPI HAL channel.
+ * @param[out] p_drv    Pointer to driver instance context.
+ * @param[in]  spi_dev  HAL SPI device identifier.
+ * @param[in]  variant  Explicit variant or TLE956X_VARIANT_AUTO.
+ * @return     HAL_OK on success, HAL_ERR_PARAM if p_drv is NULL, or SPI HAL error.
+ */
 Hal_Status_t TLE956x_InitContext(TLE956x_Drv_t *p_drv,
                                  Hal_SpiDev_t spi_dev,
                                  TLE956x_Variant_t variant)
@@ -493,6 +598,13 @@ Hal_Status_t TLE956x_InitContext(TLE956x_Drv_t *p_drv,
     return BldcMtrDrv_Hal_Spi_Init(spi_dev);
 }
 
+/**
+ * @brief  Execute one non-blocking step of the TLE956x SPI state machine:
+ *         harvest completed RX frames, dequeue the next FIFO command (or pick
+ *         an SIF-prioritized / rate-limited background poll), and launch async SPI.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @return        HAL_OK, HAL_ERR_BUSY if transfer in flight, HAL_ERR_PARAM, or HAL_ERR_HW.
+ */
 Hal_Status_t TLE956x_CyclicTask(TLE956x_Drv_t *p_drv)
 {
     Hal_Status_t  rx_status = HAL_OK;
@@ -582,6 +694,14 @@ Hal_Status_t TLE956x_CyclicTask(TLE956x_Drv_t *p_drv)
     }
 }
 
+/**
+ * @brief  Shared bounded synchronous drain helper used during startup/init to
+ *         wait for any in-flight async transfer and flush all queued commands.
+ * @param[in,out] p_drv           Pointer to driver instance context.
+ * @param[in]     max_polls       Max loop iterations waiting on an in-flight async transfer.
+ * @param[in]     ignore_crc_err  Non-zero to continue draining despite pre-recovery CRC errors.
+ * @return        HAL_OK on success, HAL_ERR_PARAM, HAL_ERR_TIMEOUT, or HAL_ERR_HW.
+ */
 static Hal_Status_t TLE956x_FlushSyncInternal(TLE956x_Drv_t *p_drv,
                                               uint32_t max_polls,
                                               uint8_t ignore_crc_err)
@@ -647,16 +767,36 @@ static Hal_Status_t TLE956x_FlushSyncInternal(TLE956x_Drv_t *p_drv,
     return HAL_OK;
 }
 
+/**
+ * @brief  Bounded synchronous drain of the command queue with strict CRC checks.
+ * @param[in,out] p_drv      Pointer to driver instance context.
+ * @param[in]     max_polls  Max poll iterations waiting on an in-flight async transfer.
+ * @return        HAL_OK on success, HAL_ERR_PARAM, HAL_ERR_TIMEOUT, or HAL_ERR_HW.
+ */
 Hal_Status_t TLE956x_FlushSync(TLE956x_Drv_t *p_drv, uint32_t max_polls)
 {
     return TLE956x_FlushSyncInternal(p_drv, max_polls, 0U);
 }
 
+/**
+ * @brief  Bounded synchronous drain ignoring pre-recovery CRC mismatches.
+ * @param[in,out] p_drv      Pointer to driver instance context.
+ * @param[in]     max_polls  Max poll iterations waiting on an in-flight async transfer.
+ * @return        HAL_OK on success, HAL_ERR_PARAM, HAL_ERR_TIMEOUT, or SPI error.
+ */
 Hal_Status_t TLE956x_FlushSyncIgnoreCrc(TLE956x_Drv_t *p_drv, uint32_t max_polls)
 {
     return TLE956x_FlushSyncInternal(p_drv, max_polls, 1U);
 }
 
+/**
+ * @brief  Queue and synchronously flush a single 16-bit register readback.
+ * @param[in,out] p_drv      Pointer to driver instance context.
+ * @param[in]     addr       7-bit TLE956x register address.
+ * @param[out]    p_val_out  Receives the 16-bit register value decoded from MISO [2:1].
+ * @param[in]     max_polls  Max poll iterations passed to TLE956x_FlushSync().
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL pointer, or transport error.
+ */
 Hal_Status_t TLE956x_ReadRegSync(TLE956x_Drv_t *p_drv,
                                  uint8_t addr,
                                  uint16_t *p_val_out,
@@ -686,6 +826,13 @@ Hal_Status_t TLE956x_ReadRegSync(TLE956x_Drv_t *p_drv,
     return HAL_OK;
 }
 
+/**
+ * @brief  Enqueue a normal-priority 16-bit register write at the back of the FIFO.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     addr   7-bit register address.
+ * @param[in]     val    16-bit register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_QueueWriteReg(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t val)
 {
     TLE956x_Cmd_t cmd;
@@ -695,6 +842,13 @@ Hal_Status_t TLE956x_QueueWriteReg(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t 
     return TLE956x_QueuePush(p_drv, &cmd, 0U);
 }
 
+/**
+ * @brief  Enqueue an urgent-priority 16-bit register write at the front of the FIFO.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     addr   7-bit register address.
+ * @param[in]     val    16-bit register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_QueueWriteRegUrgent(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t val)
 {
     TLE956x_Cmd_t cmd;
@@ -704,6 +858,12 @@ Hal_Status_t TLE956x_QueueWriteRegUrgent(TLE956x_Drv_t *p_drv, uint8_t addr, uin
     return TLE956x_QueuePush(p_drv, &cmd, 1U);
 }
 
+/**
+ * @brief  Enqueue a normal-priority 16-bit register read at the back of the FIFO.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     addr   7-bit register address.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_QueueReadReg(TLE956x_Drv_t *p_drv, uint8_t addr)
 {
     TLE956x_Cmd_t cmd;
@@ -713,6 +873,13 @@ Hal_Status_t TLE956x_QueueReadReg(TLE956x_Drv_t *p_drv, uint8_t addr)
     return TLE956x_QueuePush(p_drv, &cmd, 0U);
 }
 
+/**
+ * @brief  Enqueue a status-register clear write (0 bits clear latched status flags).
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[in]     addr        7-bit status register address.
+ * @param[in]     clear_mask  16-bit clear mask (0x0000 clears all latched flags).
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_QueueClearStatus(TLE956x_Drv_t *p_drv, uint8_t addr, uint16_t clear_mask)
 {
     TLE956x_Cmd_t cmd;
@@ -722,6 +889,11 @@ Hal_Status_t TLE956x_QueueClearStatus(TLE956x_Drv_t *p_drv, uint8_t addr, uint16
     return TLE956x_QueuePush(p_drv, &cmd, 0U);
 }
 
+/**
+ * @brief  Enqueue the static CRC enable/disable recovery frame.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_QueueCrcRecovery(TLE956x_Drv_t *p_drv)
 {
     TLE956x_Cmd_t cmd;
@@ -735,6 +907,15 @@ Hal_Status_t TLE956x_QueueCrcRecovery(TLE956x_Drv_t *p_drv)
  * Subsystem Configuration & Control APIs
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Configure WD_CTRL (0x03) mode, period, and bus-wake enable with even
+ *         parity in bit 15, and enqueue at urgent priority.
+ * @param[in,out] p_drv            Pointer to driver instance context.
+ * @param[in]     mode             Timeout or window watchdog mode.
+ * @param[in]     period           Watchdog timer period enumeration.
+ * @param[in]     en_after_bus_wk  Non-zero to enable watchdog after CAN/LIN wake.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigWatchdog(TLE956x_Drv_t *p_drv,
                                     TLE956x_WdMode_t mode,
                                     TLE956x_WdPeriod_t period,
@@ -754,6 +935,12 @@ Hal_Status_t TLE956x_ConfigWatchdog(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteRegUrgent(p_drv, TLE956X_REG_WD_CTRL, reg);
 }
 
+/**
+ * @brief  Re-apply even parity to the shadowed WD_CTRL word and enqueue an
+ *         urgent write to service the SBC watchdog.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ServeWatchdog(TLE956x_Drv_t *p_drv)
 {
     if (p_drv == NULL)
@@ -764,6 +951,13 @@ Hal_Status_t TLE956x_ServeWatchdog(TLE956x_Drv_t *p_drv)
     return TLE956x_QueueWriteRegUrgent(p_drv, TLE956X_REG_WD_CTRL, p_drv->shadow.wd_ctrl.reg);
 }
 
+/**
+ * @brief  Transition the SBC operating mode in M_S_CTRL (0x01) and reset
+ *         control-register shadows automatically on TLE956X_MODE_SOFT_RESET.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     mode   Target operating mode.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SetDeviceMode(TLE956x_Drv_t *p_drv, TLE956x_DevMode_t mode)
 {
     uint16_t     reg;
@@ -785,6 +979,12 @@ Hal_Status_t TLE956x_SetDeviceMode(TLE956x_Drv_t *p_drv, TLE956x_DevMode_t mode)
     return st;
 }
 
+/**
+ * @brief  Write the M_S_CTRL (0x01) supply supervision register.
+ * @param[in,out] p_drv        Pointer to driver instance context.
+ * @param[in]     ms_ctrl_val  16-bit M_S_CTRL register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigSupply(TLE956x_Drv_t *p_drv, uint16_t ms_ctrl_val)
 {
     if (p_drv == NULL)
@@ -795,6 +995,12 @@ Hal_Status_t TLE956x_ConfigSupply(TLE956x_Drv_t *p_drv, uint16_t ms_ctrl_val)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_M_S_CTRL, ms_ctrl_val);
 }
 
+/**
+ * @brief  Write the HW_CTRL (0x02) hardware control register.
+ * @param[in,out] p_drv        Pointer to driver instance context.
+ * @param[in]     hw_ctrl_val  16-bit HW_CTRL register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigHwCtrl(TLE956x_Drv_t *p_drv, uint16_t hw_ctrl_val)
 {
     if (p_drv == NULL)
@@ -805,6 +1011,16 @@ Hal_Status_t TLE956x_ConfigHwCtrl(TLE956x_Drv_t *p_drv, uint16_t hw_ctrl_val)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_HW_CTRL, hw_ctrl_val);
 }
 
+/**
+ * @brief  Configure GENCTRL (0x10) charge pump, adaptive gate control, FET
+ *         gate-threshold level, and BDRV internal clock frequency.
+ * @param[in,out] p_drv             Pointer to driver instance context.
+ * @param[in]     cp_en             Non-zero to enable the charge pump.
+ * @param[in]     agc_mode          Adaptive gate control operating mode.
+ * @param[in]     normal_level_fet  Non-zero for normal-level FETs, 0 for logic-level.
+ * @param[in]     freq_37mhz        Non-zero for 37.5 MHz BDRV clock, 0 for 18.75 MHz.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigGenCtrl(TLE956x_Drv_t *p_drv,
                                    uint8_t cp_en,
                                    TLE956x_AdaptGate_t agc_mode,
@@ -831,6 +1047,20 @@ Hal_Status_t TLE956x_ConfigGenCtrl(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_GENCTRL, reg);
 }
 
+/**
+ * @brief  Configure CSA (0x11) gain, direction, load cap, overcurrent trip,
+ *         and 3-PWM/6-PWM input mode in one batched SPI write.
+ * @param[in,out] p_drv        Pointer to driver instance context.
+ * @param[in]     csa_en       Non-zero to enable CSA, 0 to set CSA_OFF.
+ * @param[in]     gain         CSA gain code (10, 20, 40, or 60 V/V).
+ * @param[in]     dir          Unidirectional or bidirectional sensing mode.
+ * @param[in]     cap          CSO output capacitance compensation setting.
+ * @param[in]     oc_th        Hardware overcurrent threshold level.
+ * @param[in]     oc_filt      Hardware overcurrent filter time.
+ * @param[in]     oc_shutdown  Non-zero to enable bridge shutdown on CSA OC.
+ * @param[in]     use_6pwm     Non-zero for 6-PWM mode, 0 for 3-PWM mode.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigCsa(TLE956x_Drv_t *p_drv,
                                uint8_t csa_en,
                                TLE956x_CsaGain_t gain,
@@ -860,6 +1090,12 @@ Hal_Status_t TLE956x_ConfigCsa(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_CSA, reg);
 }
 
+/**
+ * @brief  Update only the PWM_NB (3-PWM vs 6-PWM) bit in CSA (0x11).
+ * @param[in,out] p_drv     Pointer to driver instance context.
+ * @param[in]     use_6pwm  Non-zero for 6-PWM inputs, 0 for 3-PWM inputs.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SetPwmInputMode(TLE956x_Drv_t *p_drv, uint8_t use_6pwm)
 {
     uint16_t reg;
@@ -877,6 +1113,16 @@ Hal_Status_t TLE956x_SetPwmInputMode(TLE956x_Drv_t *p_drv, uint8_t use_6pwm)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_CSA, reg);
 }
 
+/**
+ * @brief  Configure uniform HS and LS VDS overvoltage thresholds, VDS filter
+ *         time, and deep adaptive gate control across all 3 half-bridges.
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[in]     hs_th       High-side VDS threshold applied to HB1..HB3.
+ * @param[in]     ls_th       Low-side VDS threshold applied to HB1..HB3.
+ * @param[in]     filt_time   VDS comparator filter duration (TFVDS).
+ * @param[in]     deep_adapt  Non-zero to enable deep adaptive gate control.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigVds(TLE956x_Drv_t *p_drv,
                                TLE956x_VdsTh_t hs_th,
                                TLE956x_VdsTh_t ls_th,
@@ -912,6 +1158,16 @@ Hal_Status_t TLE956x_ConfigVds(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_HS_VDS, hs_reg);
 }
 
+/**
+ * @brief  Configure active charge/discharge (bank 0..2) and freewheeling
+ *         (bank 4..6) gate currents for one half-bridge via HB_ICHG (0x18).
+ * @param[in,out] p_drv          Pointer to driver instance context.
+ * @param[in]     phase_idx      Half-bridge index (0..2).
+ * @param[in]     act_chg_step   6-bit active charge current step (0..63).
+ * @param[in]     act_dchg_step  6-bit active discharge current step (0..63).
+ * @param[in]     fw_step        6-bit freewheeling current step (0..63).
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigGateCurrents(TLE956x_Drv_t *p_drv,
                                         uint8_t phase_idx,
                                         uint8_t act_chg_step,
@@ -944,6 +1200,16 @@ Hal_Status_t TLE956x_ConfigGateCurrents(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_HB_ICHG, fw_reg);
 }
 
+/**
+ * @brief  Configure cross-current protection (tCCP) and VDS blanking (tBLANK)
+ *         for one half-bridge via banked CCP_BLK (0x14).
+ * @param[in,out] p_drv        Pointer to driver instance context.
+ * @param[in]     phase_idx    Half-bridge index (0..2).
+ * @param[in]     is_fw        Non-zero for freewheeling bank (4..6), 0 for active (0..2).
+ * @param[in]     tblank_step  4-bit blanking time step (0..15).
+ * @param[in]     tccp_step    4-bit cross-current protection step (0..15).
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigCcpBlank(TLE956x_Drv_t *p_drv,
                                     uint8_t phase_idx,
                                     uint8_t is_fw,
@@ -974,6 +1240,15 @@ Hal_Status_t TLE956x_ConfigCcpBlank(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_CCP_BLK, reg);
 }
 
+/**
+ * @brief  Configure turn-on and turn-off switching delays for one half-bridge
+ *         via banked TDON_HB_CTRL (0x1B) and TDOFF_HB_CTRL (0x1C).
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[in]     phase_idx   Half-bridge index (0..2).
+ * @param[in]     tdon_step   6-bit turn-on delay step (0..63).
+ * @param[in]     tdoff_step  6-bit turn-off delay step (0..63).
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigSwitchingDelays(TLE956x_Drv_t *p_drv,
                                            uint8_t phase_idx,
                                            uint8_t tdon_step,
@@ -1002,6 +1277,17 @@ Hal_Status_t TLE956x_ConfigSwitchingDelays(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_TDOFF_HB_CTRL, off_reg);
 }
 
+/**
+ * @brief  Configure initial pre-charge/pre-discharge currents (HB_PCHG_INIT)
+ *         and durations (banked TPRECHG) for one half-bridge.
+ * @param[in,out] p_drv            Pointer to driver instance context.
+ * @param[in]     phase_idx        Half-bridge index (0..2).
+ * @param[in]     init_pchg_step   6-bit initial pre-charge current step (0..63).
+ * @param[in]     init_pdchg_step  6-bit initial pre-discharge current step (0..63).
+ * @param[in]     tpchg_step       3-bit pre-charge duration step (0..7).
+ * @param[in]     tpdchg_step      3-bit pre-discharge duration step (0..7).
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigPreCharge(TLE956x_Drv_t *p_drv,
                                      uint8_t phase_idx,
                                      uint8_t init_pchg_step,
@@ -1036,6 +1322,12 @@ Hal_Status_t TLE956x_ConfigPreCharge(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_TPRECHG, p_drv->shadow.tprechg[1]);
 }
 
+/**
+ * @brief  Atomically update all 3 half-bridge mode nibbles in HBMODE (0x15).
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[in]     hbmode_val  16-bit HBMODE register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SetAllHbMode(TLE956x_Drv_t *p_drv, uint16_t hbmode_val)
 {
     if (p_drv == NULL)
@@ -1046,6 +1338,15 @@ Hal_Status_t TLE956x_SetAllHbMode(TLE956x_Drv_t *p_drv, uint16_t hbmode_val)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_HBMODE, hbmode_val);
 }
 
+/**
+ * @brief  Update the 4-bit control nibble for a single half-bridge in HBMODE (0x15).
+ * @param[in,out] p_drv      Pointer to driver instance context.
+ * @param[in]     phase_idx  Half-bridge index (0..2).
+ * @param[in]     mode       Target half-bridge mode enumeration.
+ * @param[in]     afw_en     Non-zero to enable active freewheeling.
+ * @param[in]     pwm_en     Non-zero to enable external PWM control.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SetHbPhaseMode(TLE956x_Drv_t *p_drv,
                                     uint8_t phase_idx,
                                     TLE956x_HbMode_t mode,
@@ -1071,6 +1372,14 @@ Hal_Status_t TLE956x_SetHbPhaseMode(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_HBMODE, reg);
 }
 
+/**
+ * @brief  Execute the glitch-free two-step HBMODE sequence to safely enable
+ *         (0x0333 -> 0x0BBB + fault clear) or urgently disable (0x0333 -> 0x0222)
+ *         the 3-phase bridge power stage.
+ * @param[in,out] p_drv   Pointer to driver instance context.
+ * @param[in]     enable  Non-zero to enable bridge, 0 for urgent safe-off.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SetStageEnableSafe(TLE956x_Drv_t *p_drv, uint8_t enable)
 {
     Hal_Status_t st;
@@ -1107,6 +1416,15 @@ Hal_Status_t TLE956x_SetStageEnableSafe(TLE956x_Drv_t *p_drv, uint8_t enable)
     }
 }
 
+/**
+ * @brief  Configure slam braking, parking brake, and overvoltage braking in BRAKE (0x1D).
+ * @param[in,out] p_drv        Pointer to driver instance context.
+ * @param[in]     slam_en      Non-zero to enable slam braking.
+ * @param[in]     park_brk_en  Non-zero to enable parking brake mode.
+ * @param[in]     ov_brk_en    Non-zero to enable overvoltage automatic braking.
+ * @param[in]     ov_brk_th    3-bit overvoltage braking threshold code (0..7).
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigBrake(TLE956x_Drv_t *p_drv,
                                  uint8_t slam_en,
                                  uint8_t park_brk_en,
@@ -1132,6 +1450,14 @@ Hal_Status_t TLE956x_ConfigBrake(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_BRAKE, reg);
 }
 
+/**
+ * @brief  Configure the 3 auxiliary high-side switch sources in HS_CTRL (0x08).
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     hs1    Configuration for high-side switch 1.
+ * @param[in]     hs2    Configuration for high-side switch 2.
+ * @param[in]     hs3    Configuration for high-side switch 3.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigHsSwitches(TLE956x_Drv_t *p_drv,
                                       TLE956x_HsCfg_t hs1,
                                       TLE956x_HsCfg_t hs2,
@@ -1149,6 +1475,12 @@ Hal_Status_t TLE956x_ConfigHsSwitches(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_HS_CTRL, reg);
 }
 
+/**
+ * @brief  Write the high-side switch shutdown mask register SW_SD_CTRL (0x07).
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[in]     sw_sd_ctrl  16-bit SW_SD_CTRL register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigHsShutdown(TLE956x_Drv_t *p_drv, uint16_t sw_sd_ctrl)
 {
     if (p_drv == NULL)
@@ -1159,6 +1491,14 @@ Hal_Status_t TLE956x_ConfigHsShutdown(TLE956x_Drv_t *p_drv, uint16_t sw_sd_ctrl)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SW_SD_CTRL, sw_sd_ctrl);
 }
 
+/**
+ * @brief  Configure one of the 4 internal PWM generators via banked PWM_CTRL (0x0A).
+ * @param[in,out] p_drv       Pointer to driver instance context.
+ * @param[in]     pwm_ch_idx  PWM channel index (0..3 for PWM1..PWM4).
+ * @param[in]     freq_200hz  Non-zero for 200 Hz frequency, 0 for 100 Hz.
+ * @param[in]     duty_10bit  10-bit duty cycle count (0..1023).
+ * @return        HAL_OK on success, HAL_ERR_PARAM on invalid args, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigInternalPwm(TLE956x_Drv_t *p_drv,
                                        uint8_t pwm_ch_idx,
                                        uint8_t freq_200hz,
@@ -1176,6 +1516,12 @@ Hal_Status_t TLE956x_ConfigInternalPwm(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_PWM_CTRL, reg);
 }
 
+/**
+ * @brief  Write the internal timer configuration register TIMER_CTRL (0x06).
+ * @param[in,out] p_drv           Pointer to driver instance context.
+ * @param[in]     timer_ctrl_val  16-bit TIMER_CTRL register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigTimers(TLE956x_Drv_t *p_drv, uint16_t timer_ctrl_val)
 {
     if (p_drv == NULL)
@@ -1186,6 +1532,15 @@ Hal_Status_t TLE956x_ConfigTimers(TLE956x_Drv_t *p_drv, uint16_t timer_ctrl_val)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_TIMER_CTRL, timer_ctrl_val);
 }
 
+/**
+ * @brief  Configure wake-up input WK4 (bank 3) or WK5 (bank 4, TLE9563 only) in WK_CTRL (0x05).
+ * @param[in,out] p_drv   Pointer to driver instance context.
+ * @param[in]     is_wk5  Non-zero for WK5 (TLE9563 only), 0 for WK4.
+ * @param[in]     en      Wake enable / cyclic-sense mode.
+ * @param[in]     filt    Wake debounce filter selection.
+ * @param[in]     pupd    Pull-up / pull-down mode (applied to WK4 only).
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or WK5 on TLE9564, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigWakePin(TLE956x_Drv_t *p_drv,
                                    uint8_t is_wk5,
                                    TLE956x_WkEn_t en,
@@ -1219,6 +1574,12 @@ Hal_Status_t TLE956x_ConfigWakePin(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_WK_CTRL, reg);
 }
 
+/**
+ * @brief  Write the interrupt mask register INT_MASK (0x09).
+ * @param[in,out] p_drv         Pointer to driver instance context.
+ * @param[in]     int_mask_val  16-bit INT_MASK register value.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_ConfigIntMask(TLE956x_Drv_t *p_drv, uint16_t int_mask_val)
 {
     if (p_drv == NULL)
@@ -1233,6 +1594,12 @@ Hal_Status_t TLE956x_ConfigIntMask(TLE956x_Drv_t *p_drv, uint16_t int_mask_val)
  * TLE9563-3QX CAN & Selective Wake (SWK) API
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Set the CAN transceiver operating mode in BUS_CTRL (0x04) (TLE9563 only).
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     mode   Target CAN transceiver mode.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or TLE9564 variant, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_CanSetMode(TLE956x_Drv_t *p_drv, TLE956x_CanMode_t mode)
 {
     uint16_t reg;
@@ -1247,6 +1614,16 @@ Hal_Status_t TLE956x_CanSetMode(TLE956x_Drv_t *p_drv, TLE956x_CanMode_t mode)
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_BUS_CTRL, reg);
 }
 
+/**
+ * @brief  Program CAN Selective Wake (SWK) identifier and acceptance mask
+ *         registers (0x32..0x35) (TLE9563 only).
+ * @param[in,out] p_drv      Pointer to driver instance context.
+ * @param[in]     can_id     11-bit standard or 29-bit extended CAN ID.
+ * @param[in]     id_mask    Acceptance mask bits aligned with can_id.
+ * @param[in]     is_ext_id  Non-zero for 29-bit extended ID, 0 for 11-bit standard.
+ * @param[in]     is_rtr     Non-zero to match RTR frames.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or TLE9564, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SwkConfigId(TLE956x_Drv_t *p_drv,
                                  uint32_t can_id,
                                  uint32_t id_mask,
@@ -1287,6 +1664,14 @@ Hal_Status_t TLE956x_SwkConfigId(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_MASK_ID0, m0);
 }
 
+/**
+ * @brief  Program CAN Selective Wake (SWK) wake-up frame payload bytes and DLC
+ *         registers (0x36..0x3A) (TLE9563 only).
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     dlc    4-bit Data Length Code (0..8).
+ * @param[in]     data   8-byte wake-up frame data pattern.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or TLE9564, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SwkConfigData(TLE956x_Drv_t *p_drv,
                                    uint8_t dlc,
                                    const uint8_t data[8])
@@ -1312,6 +1697,15 @@ Hal_Status_t TLE956x_SwkConfigData(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_DLC_CTRL, (uint16_t)(dlc & 0x0FU));
 }
 
+/**
+ * @brief  Configure CAN-FD tolerance and dominant glitch filter in
+ *         SWK_CAN_FD_CTRL (0x3B) (TLE9563 only).
+ * @param[in,out] p_drv        Pointer to driver instance context.
+ * @param[in]     fd_tolerant  Non-zero to enable CAN-FD tolerance.
+ * @param[in]     dom_filt     3-bit dominant glitch filter code (0..7).
+ * @param[in]     err_cnt_en   Non-zero to enable SWK frame error counter.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or TLE9564, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SwkConfigCanFd(TLE956x_Drv_t *p_drv,
                                     uint8_t fd_tolerant,
                                     uint8_t dom_filt,
@@ -1328,6 +1722,12 @@ Hal_Status_t TLE956x_SwkConfigCanFd(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_SWK_CAN_FD_CTRL, reg);
 }
 
+/**
+ * @brief  Set or clear the SWK configuration-valid bit (CFG_VAL) in SWK_CTRL (0x30).
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @param[in]     valid  Non-zero to mark SWK configuration valid, 0 to clear.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or TLE9564, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_SwkSetValid(TLE956x_Drv_t *p_drv, uint8_t valid)
 {
     if ((p_drv == NULL) || (TLE956x_IsLinVariant(p_drv->variant) != 0U))
@@ -1341,6 +1741,16 @@ Hal_Status_t TLE956x_SwkSetValid(TLE956x_Drv_t *p_drv, uint8_t valid)
  * TLE9564-QX LIN 2.2 / SAE J2602 API
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Configure the LIN 2.2 transceiver mode, slope, flash mode, and TXD
+ *         dominant timeout in BUS_CTRL (0x04) (TLE9564 only).
+ * @param[in,out] p_drv           Pointer to driver instance context.
+ * @param[in]     mode            Target LIN operating mode.
+ * @param[in]     slope           Normal 20 kBaud or SAE J2602 10.4 kBaud slope.
+ * @param[in]     flash_mode      Non-zero for 115 kBaud flash programming mode.
+ * @param[in]     txd_timeout_en  Non-zero to enable TXDLIN dominant timeout.
+ * @return        HAL_OK on success, HAL_ERR_PARAM on NULL or non-LIN, HAL_ERR_BUSY if full.
+ */
 Hal_Status_t TLE956x_LinConfig(TLE956x_Drv_t *p_drv,
                                TLE956x_LinMode_t mode,
                                TLE956x_LinSlope_t slope,
@@ -1362,6 +1772,11 @@ Hal_Status_t TLE956x_LinConfig(TLE956x_Drv_t *p_drv,
     return TLE956x_QueueWriteReg(p_drv, TLE956X_REG_BUS_CTRL, reg);
 }
 
+/**
+ * @brief  Extract the 2-bit LIN_FAIL status code from shadowed BUS_STAT (0x43).
+ * @param[in]  p_drv  Pointer to driver instance context.
+ * @return     Decoded TLE956x_LinFail_t value, or TLE956X_LIN_FAIL_NONE if invalid/non-LIN.
+ */
 TLE956x_LinFail_t TLE956x_LinGetFailStatus(const TLE956x_Drv_t *p_drv)
 {
     uint16_t raw;
@@ -1374,6 +1789,11 @@ TLE956x_LinFail_t TLE956x_LinGetFailStatus(const TLE956x_Drv_t *p_drv)
     return (TLE956x_LinFail_t)raw;
 }
 
+/**
+ * @brief  Return whether the LIN bus triggered the last wake-up in WK_STAT (0x44).
+ * @param[in]  p_drv  Pointer to driver instance context.
+ * @return     1U if WK_STAT.LIN_WU is set on a TLE9564, 0U otherwise.
+ */
 uint8_t TLE956x_LinWasWakeSource(const TLE956x_Drv_t *p_drv)
 {
     if ((p_drv == NULL) || (TLE956x_IsLinVariant(p_drv->variant) == 0U))
@@ -1387,6 +1807,11 @@ uint8_t TLE956x_LinWasWakeSource(const TLE956x_Drv_t *p_drv)
  * Diagnostics & Status Polling API
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief  Configure the background round-robin status polling bitmask.
+ * @param[in,out] p_drv      Pointer to driver instance context.
+ * @param[in]     poll_mask  Bitmask of TLE956X_POLL_* bits.
+ */
 void TLE956x_SetStatusPollMask(TLE956x_Drv_t *p_drv, uint32_t poll_mask)
 {
     if (p_drv != NULL)
@@ -1395,6 +1820,13 @@ void TLE956x_SetStatusPollMask(TLE956x_Drv_t *p_drv, uint32_t poll_mask)
     }
 }
 
+/**
+ * @brief  Populate a decoded diagnostic snapshot from the driver's RAM shadow
+ *         and SPI transport/queue telemetry counters.
+ * @param[in]  p_drv  Pointer to driver instance context.
+ * @param[out] p_out  Destination diagnostic snapshot structure.
+ * @return     HAL_OK on success, HAL_ERR_PARAM if either pointer is NULL.
+ */
 Hal_Status_t TLE956x_GetDiagnostics(const TLE956x_Drv_t *p_drv, TLE956x_Diag_t *p_out)
 {
     const TLE956x_Shadow_t *p_sh;
@@ -1427,6 +1859,11 @@ Hal_Status_t TLE956x_GetDiagnostics(const TLE956x_Drv_t *p_drv, TLE956x_Diag_t *
     return HAL_OK;
 }
 
+/**
+ * @brief  Enqueue clear writes (0x0000) for DSOV, SUP_STAT, THERM_STAT, and DEV_STAT.
+ * @param[in,out] p_drv  Pointer to driver instance context.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if FIFO full.
+ */
 Hal_Status_t TLE956x_ClearAllFaults(TLE956x_Drv_t *p_drv)
 {
     Hal_Status_t st;

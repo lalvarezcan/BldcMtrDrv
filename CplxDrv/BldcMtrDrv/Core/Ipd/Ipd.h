@@ -46,20 +46,31 @@ typedef struct
     uint32_t prng_state;     /**< Xorshift32 state for random sector mode */
 } Align_t;
 
-/** Initialize Inductance Sense sequence (applies pulse on vector 0). */
+/**
+ * @brief         Initialize the Inductance Sense (IPD) sequence and launch pulse 0.
+ * @param[out]    p_ctx  Pointer to the IPD instance handle.
+ * @param[in,out] p_ctn  Pointer to the commutation module used to energize test vectors.
+ * @return        HAL_OK on success, or HAL_ERR_PARAM if @p p_ctx or @p p_ctn is NULL.
+ */
 Hal_Status_t Ipd_Init(Ipd_t *p_ctx, Ctn_t *p_ctn);
 
 /**
- * @brief  Step the Inductance Sense sequence.
- * @param  p_sector_out  Receives detected sector (0..5) when IPD_RESULT_OK.
+ * @brief         Advance the 6-vector Inductance Sense pulse/settle sequence.
+ * @param[in,out] p_ctx         Pointer to the IPD instance handle.
+ * @param[out]    p_sector_out  Optional pointer receiving detected sector (0..5) on IPD_RESULT_OK.
+ * @return        IPD_RESULT_BUSY while pulsing/settling, IPD_RESULT_OK on sufficient saliency
+ *                contrast, or IPD_RESULT_FAIL on inconclusive contrast or invalid handle.
  */
 Ipd_Result_t Ipd_Step(Ipd_t *p_ctx, uint8_t *p_sector_out);
 
 /**
- * @brief  Initialize Forced Alignment to either a fixed sector or a
- *         pseudo-random sector (0..5) selected via xorshift32.
- * @param  align_mode    ALIGN_CFG_MODE_FIXED or ALIGN_CFG_MODE_RANDOM.
- * @param  fixed_sector  Known sector (0..5) used in fixed mode.
+ * @brief         Initialize Forced Alignment to either a fixed sector or a
+ *                pseudo-random sector (0..5) selected via xorshift32.
+ * @param[in,out] p_ctx         Pointer to the Align instance handle (preserves PRNG state).
+ * @param[in,out] p_ctn         Pointer to the commutation module used to energize the sector.
+ * @param[in]     align_mode    ALIGN_CFG_MODE_FIXED or ALIGN_CFG_MODE_RANDOM.
+ * @param[in]     fixed_sector  Known sector (0..5) used when @p align_mode is fixed.
+ * @return        HAL_OK on success, or HAL_ERR_PARAM if @p p_ctx or @p p_ctn is NULL.
  */
 Hal_Status_t Align_Init(Align_t *p_ctx,
                         Ctn_t *p_ctn,
@@ -67,9 +78,10 @@ Hal_Status_t Align_Init(Align_t *p_ctx,
                         uint8_t fixed_sector);
 
 /**
- * @brief  Step Forced Alignment hold timer.
- * @param  p_sector_out  Receives aligned sector (0..5) when returning 1.
- * @return 0 while holding; 1 when alignment duration has elapsed.
+ * @brief      Step the Forced Alignment hold timer.
+ * @param[in]  p_ctx         Pointer to the Align instance handle.
+ * @param[out] p_sector_out  Optional pointer receiving aligned sector (0..5) when returning 1.
+ * @return     0 while holding (or if @p p_ctx is NULL); 1 when alignment duration has elapsed.
  */
 uint8_t Align_Step(Align_t *p_ctx, uint8_t *p_sector_out);
 

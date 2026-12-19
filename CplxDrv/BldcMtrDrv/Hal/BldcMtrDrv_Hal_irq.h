@@ -13,12 +13,14 @@
 typedef uint32_t Hal_IrqState_t;
 
 /**
- * @brief  Save current interrupt state and disable maskable interrupts.
+ * @brief  Save current interrupt state and disable maskable interrupts (nestable).
+ * @return Opaque saved interrupt mask state to pass to BldcMtrDrv_Hal_Irq_ExitCritical().
  */
 Hal_IrqState_t BldcMtrDrv_Hal_Irq_EnterCritical(void);
 
 /**
- * @brief  Restore previously saved interrupt state.
+ * @brief     Restore previously saved interrupt mask state.
+ * @param[in] state  Interrupt state previously returned by BldcMtrDrv_Hal_Irq_EnterCritical().
  */
 void BldcMtrDrv_Hal_Irq_ExitCritical(Hal_IrqState_t state);
 

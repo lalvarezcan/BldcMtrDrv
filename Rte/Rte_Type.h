@@ -13,24 +13,26 @@
 /* --------------------------------------------------------------------------
  * AUTOSAR Standard Return & Compiler Abstraction Macros
  * -------------------------------------------------------------------------- */
+/** Standard AUTOSAR return code type (E_OK / E_NOT_OK / RTE_E_*). */
 typedef uint8_t Std_ReturnType;
 
 #ifndef E_OK
-#define E_OK                        ((Std_ReturnType)0x00U)
+#define E_OK                        ((Std_ReturnType)0x00U) /**< Generic success return code      */
 #endif
 
 #ifndef E_NOT_OK
-#define E_NOT_OK                    ((Std_ReturnType)0x01U)
+#define E_NOT_OK                    ((Std_ReturnType)0x01U) /**< Generic failure return code      */
 #endif
 
 #ifndef RTE_E_OK
-#define RTE_E_OK                    ((Std_ReturnType)0x00U)
+#define RTE_E_OK                    ((Std_ReturnType)0x00U) /**< RTE operation succeeded          */
 #endif
 
 #ifndef RTE_E_INVALID
-#define RTE_E_INVALID               ((Std_ReturnType)0x01U)
+#define RTE_E_INVALID               ((Std_ReturnType)0x01U) /**< Invalid argument (e.g. NULL ptr) */
 #endif
 
+/* Compiler memory-class abstraction macros (flat memory model on Cortex-M / Host) */
 #ifndef FUNC
 #define FUNC(rettype, memclass)     rettype
 #endif

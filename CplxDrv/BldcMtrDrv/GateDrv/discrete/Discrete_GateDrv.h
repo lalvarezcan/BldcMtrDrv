@@ -28,6 +28,13 @@ typedef struct
     uint8_t               stage_enabled;
 } Discrete_GateDrv_t;
 
+/**
+ * @brief  Bind board configuration into a discrete gate-driver instance and
+ *         return a generic GateDrv_If_t vtable handle for Mtr_Init().
+ * @param[out] p_ctx  Pointer to caller-allocated Discrete_GateDrv_t instance.
+ * @param[in]  p_cfg  Pointer to static board electrical & fault-pin configuration.
+ * @return     Initialized GateDrv_If_t handle (NULL fields if arguments are NULL).
+ */
 GateDrv_If_t Discrete_GateDrv_Create(Discrete_GateDrv_t *p_ctx,
                                      const Discrete_GateDrvCfg_t *p_cfg);
 

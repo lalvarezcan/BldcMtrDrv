@@ -32,62 +32,81 @@ typedef void (*Os_Hook_t)(void);
 /** Runtime scheduler telemetry counters. */
 typedef struct
 {
-    uint32_t tick_ms;
-    uint32_t run_cnt[OS_TASK_COUNT];
-    uint32_t overrun_cnt[OS_TASK_COUNT];
+    uint32_t tick_ms;                       /**< Monotonic 1 ms tick count since Os_Init() */
+    uint32_t run_cnt[OS_TASK_COUNT];        /**< Completed dispatch count per periodic task */
+    uint32_t overrun_cnt[OS_TASK_COUNT];    /**< Missed-deadline overrun count per task     */
 } Os_Stats_t;
 
 /**
- * @brief  Reset OS tick counters, pending flags, and statistics.
- *         Preserves any hooks registered before Os_Init() if clear_hooks == 0,
- *         or clears all hooks when called fresh at boot.
+ * @brief  Reset OS tick counters, pending flags, statistics, and registered task hooks,
+ *         and restore the default 50 us fast-step hook.
+ * @return None.
  */
 void Os_Init(void);
 
 /**
  * @brief  Start the MCU's 1 ms OS timer resource (SysTick on RA4M1 and
  *         NUCLEO-G431RB, virtual 1 ms tick on Host Sim).
+ * @return HAL_OK on success, or HAL_ERR_HW if the platform tick timer failed to start.
  */
 Hal_Status_t Os_Start(void);
 
-/** Stop the 1 ms OS timer / OSTM resource safely. */
+/**
+ * @brief  Stop the 1 ms OS timer / OSTM resource safely.
+ * @return None.
+ */
 void Os_Stop(void);
 
 /**
  * @brief  Register an optional application/board hook for a periodic task
  *         (1 ms, 2 ms, 5 ms, or 10 ms). Pass NULL to unregister.
+ * @param[in] task_id  Periodic task identifier (OS_TASK_1MS .. OS_TASK_10MS).
+ * @param[in] hook     Hook callback pointer, or NULL to clear.
+ * @return None.
  */
 void Os_RegisterTaskHook(Os_TaskId_t task_id, Os_Hook_t hook);
 
 /**
  * @brief  Register an optional sub-millisecond fast hook called every
  *         period_us microseconds inside Os_Run() (e.g. 50 us FastStep).
+ * @param[in] hook       Fast-loop callback pointer, or NULL to disable.
+ * @param[in] period_us  Execution interval in microseconds (0 disables fast hook).
+ * @return None.
  */
 void Os_RegisterFastHook(Os_Hook_t hook, uint32_t period_us);
 
 /**
  * @brief  1 ms OS tick ISR handler. Invoked automatically by the MCU timer /
- *         OSTM interrupt registered via BldcMtrDrv_Hal_Tmr_StartOsTick1ms().
+ *         OSTM interrupt registered via Os_Port_StartTick1ms().
+ * @return None.
  */
 void Os_TickIsr_1ms(void);
 
 /**
  * @brief  Non-blocking cooperative scheduler step: dispatches any pending
  *         1 ms, 2 ms, 5 ms, and 10 ms tasks in deterministic priority order.
- *         Returns bitmask of tasks executed in this call (bit N == task N).
+ * @return Bitmask of tasks executed in this call (bit N == task N).
  */
 uint8_t Os_RunSchedulerStep(void);
 
 /**
  * @brief  Blocking embedded super-loop: runs optional fast sub-ms hook and
  *         continuously dispatches pending periodic OS tasks. Never returns.
+ * @return Never returns.
  */
 void Os_Run(void);
 
-/** Read monotonic 1 ms OS tick counter. */
+/**
+ * @brief  Read monotonic 1 ms OS tick counter.
+ * @return Elapsed ticks in milliseconds since Os_Init() / Os_Start().
+ */
 uint32_t Os_GetTickMs(void);
 
-/** Snapshot scheduler run and overrun counters safely. */
+/**
+ * @brief  Snapshot scheduler run and overrun counters safely inside a critical section.
+ * @param[out] p_out  Destination pointer to receive scheduler telemetry (ignored if NULL).
+ * @return None.
+ */
 void Os_GetStats(Os_Stats_t *p_out);
 
 #endif /* OS_OS_H */

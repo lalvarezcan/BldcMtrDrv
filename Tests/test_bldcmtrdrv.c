@@ -66,6 +66,12 @@ static int g_tests_run = 0;
 #define RAW_I_5A_UNI     (2482U)
 #define RAW_I_MAX_ADC    (4095U)
 
+/**
+ * @brief   Construct a default Sense_Cal_t calibration profile matching the
+ *          reference 3.3 V 12-bit ADC, 10 mOhm shunt, G=20 unidirectional CSA
+ *          (Vref=1.0 V), and 11:1 DC-bus voltage divider.
+ * @return  Initialized Sense_Cal_t calibration structure.
+ */
 static Sense_Cal_t MakeDefaultCal(void)
 {
     Sense_Cal_t cal;
@@ -80,7 +86,12 @@ static Sense_Cal_t MakeDefaultCal(void)
     return cal;
 }
 
-/* Helper: run Inductance Sense with a specified peak ADC raw array for vectors 0..5 */
+/**
+ * @brief   Drive all 6 Inductive Position Detection (IPD) test vectors through
+ *          their pulse and settle phases using a caller-supplied peak ADC table.
+ * @param[in,out] p_mtr        Motor controller instance currently in MTR_STATE_INDUCTANCE_SENSE.
+ * @param[in]     vector_raws  Array of 6 simulated peak shunt-current raw ADC counts (vectors 0..5).
+ */
 static void DriveIpdSequence(Mtr_t *p_mtr, const uint16_t vector_raws[6])
 {
     uint8_t v;
@@ -99,9 +110,11 @@ static void DriveIpdSequence(Mtr_t *p_mtr, const uint16_t vector_raws[6])
     }
 }
 
-/* --------------------------------------------------------------------------
- * 1. Q15 fixed-point arithmetic & phase-advance countdown math
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 1: verify Q15 fixed-point phase-advance delay fractions,
+ *          Q15*uint32_t tick scaling across 0/10/15/30 deg advance, and the
+ *          Q15 exponential IIR filter steady-state and step response.
+ */
 static void test_q15_math_and_phase_advance(void)
 {
     uint32_t period_ticks = 96000U; /* 2000 us @ 48 MHz */
@@ -120,7 +133,7 @@ static void test_q15_math_and_phase_advance(void)
     ticks = Q15_MulU32(period_ticks, frac);
     ASSERT_TRUE(ticks == 24000U);
 
-    /* 10.0 deg phase advance -> 20.0 deg delay -> 1/3 * 96000 = 32000 ticks */
+    /* 10.0 deg phase advance -> 20.0 deg delay -> 1/3 * 96000 = 32000 ticks (+/-2 LSB rounding) */
     frac  = Q15_CommDelayFracFromAdvDegX10(100U);
     ticks = Q15_MulU32(period_ticks, frac);
     ASSERT_TRUE((ticks >= 31998U) && (ticks <= 32002U));
@@ -130,14 +143,16 @@ static void test_q15_math_and_phase_advance(void)
     ASSERT_TRUE(frac == 0);
     ASSERT_TRUE(Q15_MulU32(period_ticks, frac) == 0U);
 
-    /* Q15 IIR filter sanity check */
+    /* Q15 IIR filter: alpha = 28672/32768 = 7/8 keeps steady state and moves 1/8 on step */
     ASSERT_TRUE(Q15_IirFilterU32(100000U, 100000U, 28672) == 100000U);
     ASSERT_TRUE(Q15_IirFilterU32(100000U, 108000U, 28672) == 101000U);
 }
 
-/* --------------------------------------------------------------------------
- * 2. Generic Sense conversion & TLE9563 SPI endian/CRC/statusSPI
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 2: verify BSP + TLE9563 clean-room batched SPI init frame
+ *          budget (<= 30 frames), synchronized CSA gain/reference update via
+ *          GateDrv_If_t, and fault latching on SPI CRC8-H2F corruption.
+ */
 static void test_sense_and_tle9563_spi(void)
 {
     Mtr_t        mtr;
@@ -155,18 +170,19 @@ static void test_sense_and_tle9563_spi(void)
     /* Drain the 2nd async standstill safe-off frame enqueued by Mtr_Init(). */
     ASSERT_TRUE(Mtr_ServiceGateDriver(&mtr) == HAL_OK);
 
-    /* Synchronized CSA config update via GateDrv_If_t (1 batched frame) */
+    /* Synchronized CSA config update via GateDrv_If_t (1 batched SPI write to reg 0x11) */
     {
         uint32_t tx_before = HostSim_GetSpiTxCount();
         ASSERT_TRUE(Mtr_SetCsaConfig(&mtr, 40U, GATEDRV_CSA_BIDIRECTIONAL) == HAL_OK);
         ASSERT_TRUE((HostSim_GetSpiTxCount() - tx_before) == 1U);
     }
+    /* Verify Sense_Cal_t updated atomically to bidirectional Vref=2.5 V and G=40 (400 mV/A). */
     ASSERT_TRUE(mtr.sense.cal.current_vref_mV == 2500);
     ASSERT_TRUE(mtr.sense.cal.current_scale_den == 400);
     HostSim_GetLastSpiWriteTx(last_wr);
     ASSERT_TRUE(last_wr[0] == (uint8_t)(0x80U | 0x11U));
 
-    /* Bad CRC during init latches FAULT cleanly */
+    /* Bad CRC during init must fail with HAL_ERR_HW and latch MTR_STATE_FAULT cleanly. */
     HostSim_Reset();
     HostSim_SetSpiForceBadCrc(1U);
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
@@ -174,9 +190,11 @@ static void test_sense_and_tle9563_spi(void)
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_FAULT);
 }
 
-/* --------------------------------------------------------------------------
- * 3. State 0 -> State 1 (Inductance Sense OK) -> State 3 (Open-Loop directly)
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 3: verify that a clear IPD magnetic saturation peak on
+ *          vector 3 transitions directly from State 1 (IPD) to State 3
+ *          (OPEN_LOOP) at sector 3, bypassing State 2 (ALIGN).
+ */
 static void test_ipd_success_skips_align(void)
 {
     Mtr_t        mtr;
@@ -204,9 +222,11 @@ static void test_ipd_success_skips_align(void)
     ASSERT_TRUE(mtr.strt.sector == 3U);
 }
 
-/* --------------------------------------------------------------------------
- * 4. State 1 (IPD Fail) -> State 2 (Align Fixed & Random) -> State 3 (Open-Loop)
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 4: verify that an inconclusive (flat-current) IPD result
+ *          falls back to State 2 (ALIGN) in both Fixed-sector and Random-sector
+ *          PRNG modes before advancing to State 3 (OPEN_LOOP).
+ */
 static void test_ipd_fail_fallback_to_align_fixed_and_random(void)
 {
     Mtr_t        mtr;
@@ -257,13 +277,16 @@ static void test_ipd_fail_fallback_to_align_fixed_and_random(void)
         ASSERT_TRUE(mtr.align.target_sector < 6U);
         seen_mask |= (uint8_t)(1U << mtr.align.target_sector);
     }
-    /* Verify PRNG explored more than a single fixed sector */
+    /* Verify PRNG bitmask has at least 2 bits set (not stuck on one fixed sector). */
     ASSERT_TRUE((seen_mask & (uint8_t)(seen_mask - 1U)) != 0U);
 }
 
-/* --------------------------------------------------------------------------
- * 5. Open-Loop (3) -> Running (4) + Q15 (30-phaseAdvance) CPU-Tick Countdown
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 5: verify Open-Loop (State 3) to Closed-Loop Running
+ *          (State 4) handoff with duplicate-polarity glitch rejection, exact
+ *          Q15 (30 deg - phaseAdvance) CPU-tick countdown scheduling for 0, 15,
+ *          and 30 deg advance, and live 0.1% duty propagation.
+ */
 static void test_open_loop_to_running_and_q15_countdown(void)
 {
     Mtr_t              mtr;
@@ -369,10 +392,11 @@ static void test_open_loop_to_running_and_q15_countdown(void)
     ASSERT_TRUE(mtr.ctn.duty == 745U);
 }
 
-/* --------------------------------------------------------------------------
- * 6. Running (4) -> Stall (5) on missing ZCs, and Stall (5) -> Standstill (0)
- *    ONLY when duty < 20 (< 2.0%)
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 6: verify that missing BEMF zero-crossings in State 4
+ *          (RUNNING) trip State 5 (STALL) with MTR_FAULT_STALL, and that
+ *          recovery to State 0 (STANDSTILL) occurs strictly when duty < 20 (< 2.0%).
+ */
 static void test_stall_and_duty_lt_20_recovery(void)
 {
     Mtr_t           mtr;
@@ -416,21 +440,23 @@ static void test_stall_and_duty_lt_20_recovery(void)
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STALL); /* State 5 */
     ASSERT_TRUE((Mtr_GetFaultFlags(&mtr) & MTR_FAULT_STALL) != 0U);
 
-    /* Duty == 20 (2.0%) must NOT leave STALL */
+    /* Duty == 20 (2.0%) must NOT leave STALL (strict < 20 hysteresis threshold) */
     Mtr_SetCommand(&mtr, 20U, CTN_DIR_FORWARD);
     Mtr_Step(&mtr);
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STALL);
 
-    /* Duty == 19 (1.9%, < 20) MUST transition STALL (5) -> STANDSTILL (0) */
+    /* Duty == 19 (1.9%, < 20) MUST transition STALL (5) -> STANDSTILL (0) and clear flag */
     Mtr_SetCommand(&mtr, 19U, CTN_DIR_FORWARD);
     Mtr_Step(&mtr);
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STANDSTILL); /* State 0 */
     ASSERT_TRUE((Mtr_GetFaultFlags(&mtr) & MTR_FAULT_STALL) == 0U);
 }
 
-/* --------------------------------------------------------------------------
- * 7. Protections, Drop-In Discrete GateDrv Swap, Telemetry, & AUTOSAR Adapter
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 7: verify drop-in Discrete_GateDrv substitution (zero SPI),
+ *          fast ISR overcurrent trip and guarded fault clearing, 51-byte
+ *          non-blocking UART telemetry framing, and AUTOSAR SW-C runnables.
+ */
 static void test_protections_discrete_telemetry_autosar(void)
 {
     Mtr_t                 mtr;
@@ -456,7 +482,7 @@ static void test_protections_discrete_telemetry_autosar(void)
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_FAULT);
     ASSERT_TRUE((Mtr_GetFaultFlags(&mtr) & MTR_FAULT_OVERCURRENT) != 0U);
 
-    /* ClearFault requires duty < 20 and safe VBUS */
+    /* ClearFault requires duty < 20 and safe VBUS; duty == 20 must return HAL_ERR_BUSY */
     HostSim_TriggerAdcEoc(RAW_I_0A_UNI, RAW_VBUS_12V);
     Mtr_SetCommand(&mtr, 20U, CTN_DIR_FORWARD);
     ASSERT_TRUE(Mtr_ClearFault(&mtr) == HAL_ERR_BUSY);
@@ -464,13 +490,13 @@ static void test_protections_discrete_telemetry_autosar(void)
     ASSERT_TRUE(Mtr_ClearFault(&mtr) == HAL_OK);
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STANDSTILL);
 
-    /* 7b. Non-blocking Telemetry framing (7 frames including TELEM_FRAME_ID_SECTOR) */
+    /* 7b. Non-blocking Telemetry framing (7 frames totaling 51 bytes on UART TX ring) */
     ASSERT_TRUE(Telemetry_Init(&telem, HAL_UART_PORT_TELEMETRY) == HAL_OK);
     Telemetry_SendAll(&telem, 1500U, -2500, 12000U, 4U, 600U, 0U, 3U);
     n = HostSim_PopUartTx(buf, (uint16_t)sizeof(buf));
     ASSERT_TRUE(n == 51U);
 
-    /* 7c. AUTOSAR SW-C runnables end-to-end */
+    /* 7c. AUTOSAR SW-C runnables end-to-end: 1 ms refreshes watchdog, cyclic sends 51 B */
     HostSim_Reset();
     R_BldcMtrDrv_Init();
     R_BldcMtrDrv_Cyclic_1ms();
@@ -479,9 +505,11 @@ static void test_protections_discrete_telemetry_autosar(void)
     ASSERT_TRUE(HostSim_PopUartTx(buf, (uint16_t)sizeof(buf)) == 51U);
 }
 
-/* --------------------------------------------------------------------------
- * 8. 3-Pin Software XOR Mode (No Physical XOR Gate — Identical Core Behavior)
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit test 8: verify 3-pin software XOR mode (HAL_BEMF_MODE_SW_XOR_3PIN)
+ *          without an external hardware XOR IC produces identical open-loop
+ *          handoff, Q15 countdown scheduling, and +1 sector commutation.
+ */
 static void test_sw_xor_3pin_mode_identical_behavior(void)
 {
     Mtr_t              mtr;
@@ -573,9 +601,12 @@ static void test_sw_xor_3pin_mode_identical_behavior(void)
     ASSERT_TRUE(meas.sector == (uint8_t)((sector_before + 1U) % 6U));
 }
 
-/* --------------------------------------------------------------------------
- * 9. 6-PWM / 3-PWM Switch, Half-Bridge Complementary Dead-Time & Shoot-Through
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit & SIL test 9: verify 6-PWM / 3-PWM mode switching at standstill,
+ *          break-before-make complementary dead-time duty reduction on all 6
+ *          MOSFETs, and shoot-through INTN fault tripping when dead-time falls
+ *          below NVMFWS2D9N04XM turn-off + fall time (23.6 ns).
+ */
 static void test_6pwm_3pwm_and_halfbridge_deadtime(void)
 {
     Mtr_t               mtr;
@@ -629,11 +660,13 @@ static void test_6pwm_3pwm_and_halfbridge_deadtime(void)
     ASSERT_TRUE((Mtr_GetFaultFlags(&mtr) & MTR_FAULT_GATEDRV_HW) != 0U);
 }
 
-/* --------------------------------------------------------------------------
- * 10. Full Closed-Loop SIL: Maxon EC-i 40 (339243) + 6x NVMFWS2D9N04XM
- *     Startup (0->1->3->4) across 13.5V/18V/24V, 15 deg comparator lag,
- *     physical overload stall (4->5), and duty < 20 recovery (5->0).
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Closed-loop SIL test 10: drive the physical Maxon EC-i 40 + 6x
+ *          NVMFWS2D9N04XM plant through autonomous startup (0->1->3->4) with
+ *          15 deg comparator lag, verify VBUS regulation across 13.5 V / 18 V /
+ *          24 V, induce physical overload stall (4->5), and verify duty < 20
+ *          recovery (5->0).
+ */
 static void test_closed_loop_sil_maxon_eci40(void)
 {
     Mtr_t               mtr;
@@ -732,9 +765,12 @@ static void test_closed_loop_sil_maxon_eci40(void)
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STANDSTILL);
 }
 
-/* --------------------------------------------------------------------------
- * Test 11: Closed-loop SIL reverse startup (360 deg sweep) & live FWD<->REV
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Closed-loop SIL test 11: sweep 6 initial rotor angles (0..300 deg)
+ *          for reverse startup, verify live REV<->FWD reversals under no-load
+ *          and 0.04 N*m load at 24 V / 15% duty, and assert strictly monotonic
+ *          -1 mod 6 sector transitions with zero sawtooth glitches.
+ */
 static void test_closed_loop_sil_reverse_and_reversal(void)
 {
     static const double k_angles[6] = { 0.0, 60.0, 120.0, 150.0, 210.0, 300.0 };
@@ -894,12 +930,13 @@ static void test_closed_loop_sil_reverse_and_reversal(void)
     }
 }
 
-/* --------------------------------------------------------------------------
- * 12. Synchronous 16 kHz PWM ISR BEMF digital pin sampling mode
- *     - Verifies switching glitches between 16 kHz PWM ticks are rejected
- *     - Verifies both HW_XOR (1-pin) and SW_XOR_3PIN (3-pin) work identically
- *     - Verifies full closed-loop Maxon EC-i 40 SIL startup & running @ 16 kHz
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Unit & SIL test 12: verify synchronous 16 kHz PWM ISR BEMF pin
+ *          sampling rejects mid-period switching glitches in both SW_XOR_3PIN
+ *          and HW_XOR modes, tracks high-RPM (85% duty) with monotonic +1 mod 6
+ *          steps and accurate speed estimation, and sustains 15% low-duty runs
+ *          and cold starts without false STALL.
+ */
 static void test_pwm_16khz_bemf_sampling_mode(void)
 {
     GateDrv_If_t        gatedrv;
@@ -1081,13 +1118,20 @@ static void test_pwm_16khz_bemf_sampling_mode(void)
     }
 }
 
-/* --------------------------------------------------------------------------
- * 13. RA4M1 board configuration (SW_XOR 3-pin + 16 kHz PWM sampling) with a
- *     terminal-voltage comparator model: driven phases read their applied
- *     level, so every forced commutation changes the code like on the real
- *     shield. Checks the ZC-synchronized startup, the current limiter and the
- *     comparator polarity diagnostic (normal vs. inverted comparators).
- * -------------------------------------------------------------------------- */
+/**
+ * @brief   Helper for test 13: run a closed-loop RA4M1-configured startup
+ *          (SW_XOR_3PIN + 16 kHz PWM sampling + terminal-voltage comparator
+ *          model) with normal or inverted comparator polarity and collect
+ *          peak current, timeout flag, speed, and startup diagnostics.
+ * @param[in]  comp_inverted  Non-zero to invert all 3 BEMF comparators; 0 for normal.
+ * @param[in]  run_ms         Total simulation duration in milliseconds.
+ * @param[out] p_diag         Captured startup diagnostic snapshot (sector histogram & polarity).
+ * @param[out] p_peak_A       Peak absolute DC-link shunt current observed during startup (A).
+ * @param[out] p_saw_timeout  Set to 1 if MTR_FAULT_START_TIMEOUT latched, else 0.
+ * @param[out] p_rpm          Final mechanical rotor speed in RPM.
+ * @return  1 if the motor reached and remained in MTR_STATE_RUNNING, 0 otherwise,
+ *          or 0xFF on initialization error.
+ */
 static uint8_t Test_RunRa4m1Startup(uint8_t comp_inverted,
                                     uint32_t run_ms,
                                     Ctn_StartupDiag_t *p_diag,
@@ -1147,6 +1191,12 @@ static uint8_t Test_RunRa4m1Startup(uint8_t comp_inverted,
                      (Mtr_GetState(&mtr) == MTR_STATE_RUNNING));
 }
 
+/**
+ * @brief   Closed-loop SIL test 13: validate the RA4M1 terminal-voltage
+ *          comparator startup path under both (a) normal polarity (reaches
+ *          RUNNING below OC threshold with ZC steps) and (b) inverted polarity
+ *          (times out cleanly and diagnoses CTN_POLARITY_INVERTED).
+ */
 static void test_ra4m1_zc_sync_startup_and_polarity_diag(void)
 {
     Ctn_StartupDiag_t diag;
@@ -1193,15 +1243,20 @@ static void test_ra4m1_zc_sync_startup_and_polarity_diag(void)
 
 static uint32_t g_test_os_hook_cnt[OS_TASK_COUNT];
 
+/** @brief OS scheduler test hook counting 1 ms periodic task invocations. */
 static void Test_OsHook_1ms(void)  { g_test_os_hook_cnt[OS_TASK_1MS]++; }
+/** @brief OS scheduler test hook counting 2 ms periodic task invocations. */
 static void Test_OsHook_2ms(void)  { g_test_os_hook_cnt[OS_TASK_2MS]++; }
+/** @brief OS scheduler test hook counting 5 ms periodic task invocations. */
 static void Test_OsHook_5ms(void)  { g_test_os_hook_cnt[OS_TASK_5MS]++; }
+/** @brief OS scheduler test hook counting 10 ms periodic task invocations. */
 static void Test_OsHook_10ms(void) { g_test_os_hook_cnt[OS_TASK_10MS]++; }
 
 /**
- * 14. Portable Os/ scheduler (1 ms, 2 ms, 5 ms, 10 ms tasks via Hal_Tmr OS tick)
- *     - 1 ms task drives BLDC motor state machine (R_BldcMtrDrv_Cyclic_1ms)
- *     - 10 ms task drives TLE9563 / GateDrv cyclic task (R_BldcMtrDrv_Cyclic_10ms)
+ * @brief   Integration test 14: verify the portable Os/ cooperative scheduler
+ *          dispatches 1 ms, 2 ms, 5 ms, and 10 ms periodic tasks with exact
+ *          execution counts (20/10/4/2 over 20 ms), zero overruns, and live
+ *          TLE9563 SPI servicing from the 10 ms task.
  */
 static void test_os_periodic_scheduler(void)
 {
@@ -1250,12 +1305,11 @@ static void test_os_periodic_scheduler(void)
 }
 
 /**
- * 15. AUTOSAR App/SpeedController (Q15 PI + Anti-Windup) & Rte/ Integration:
- *     (a) Pure Q15 PI unit verification: RPM clamping at 8000 RPM, duty [0..1000],
- *         zero sub-LSB deadzone (1 RPM error), and conditional-integration anti-windup.
- *     (b) Closed-loop SIL through full AUTOSAR stack:
- *         App/SpeedController (5 ms) <-> Rte/ <-> CplxDrv/BldcMtrDrv (1 ms/10 ms)
- *         <-> Os/ <-> Bsw/host_sim (Maxon EC-i 40 plant).
+ * @brief   Unit & full-stack SIL test 15: verify (a) pure Q15 PI speed
+ *          controller clamping at 8000 RPM, zero sub-LSB deadzone, and
+ *          conditional-integration anti-windup, and (b) closed-loop 3000 ->
+ *          5000 -> 2000 -> 0 RPM regulation across App/SpeedController <->
+ *          Rte/ <-> CplxDrv/BldcMtrDrv <-> Os/ <-> Maxon EC-i 40 plant.
  */
 static void test_speed_controller_q15_pi_and_rte(void)
 {
@@ -1429,14 +1483,12 @@ static void test_speed_controller_q15_pi_and_rte(void)
 }
 
 /**
- * 16. Clean-Room TLE956x Driver Verification:
- *     - Reflected-LUT CRC8-H2F exactness
- *     - Non-blocking async SPI (deferred completion, BUSY, priority FIFO, overflow)
- *     - FAM_PROD_STAT auto-detection (TLE9563-3QX CAN/SWK vs TLE9564-QX LIN 2.2)
- *     - TLE9564 LIN config/fail/wake-up & variant guards
- *     - TLE9563 CAN/SWK/WK5 & variant guards
- *     - SIF-driven prioritized fault polling (<= 2 cycles) + decoded diagnostics
- *     - Watchdog even-parity calculation & Soft-Reset shadow reset
+ * @brief   Unit test 16: verify clean-room TLE956x driver features including
+ *          FAM_PROD_STAT variant decoding, watchdog even-parity calculation,
+ *          deferred non-blocking async SPI with urgent FIFO preemption and
+ *          overflow protection, TLE9564-QX LIN 2.2 config/guards, TLE9563-3QX
+ *          CAN/SWK config/guards, SIF-driven fault polling (<= 2 cycles), and
+ *          Soft-Reset shadow register restoration.
  */
 static void test_tle956x_cleanroom_features_and_lin(void)
 {
@@ -1584,6 +1636,11 @@ static void test_tle956x_cleanroom_features_and_lin(void)
     ASSERT_TRUE(g_tle956x_dbg->shadow.hbmode.bit.hb1_pwm_en == 0U);
 }
 
+/**
+ * @brief   Host test runner entry point: executes all 16 unit, integration,
+ *          and closed-loop SIL test suites sequentially.
+ * @return  0 if all test suites pass (any failed assertion exits with status 1).
+ */
 int main(void)
 {
     printf("Running BldcMtrDrv sensorless Q15 + 6-MOSFET SIL test suite...\n");

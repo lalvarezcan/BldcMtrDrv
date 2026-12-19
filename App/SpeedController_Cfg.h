@@ -30,14 +30,21 @@
  *     - Output u_q15 in [0, 32768] maps linearly to duty [0, 1000] permille
  *   Sample period: Ts = 5 ms (200 Hz, scheduled in Os_Task_5ms via Rte_Task_5ms)
  * -------------------------------------------------------------------------- */
+/** Nominal controller execution period in milliseconds (matches Os_Task_5ms). */
 #define SPEEDCTRL_SAMPLE_PERIOD_MS      (5U)
 
-/** Default Kp in Q15: 2.10 * 32768 = 68813 (preserves phase margin against BEMF IIR lag). */
+/**
+ * @brief  Default proportional gain Kp in Q15 (overrideable via compiler -D flag).
+ *         2.10 * 32768 = 68813 (preserves phase margin against BEMF IIR lag).
+ */
 #ifndef SPEEDCTRL_KP_Q15_DEFAULT
 #define SPEEDCTRL_KP_Q15_DEFAULT        (68813)
 #endif
 
-/** Default Ki * Ts in Q15: (9.6 s^-1 * 0.005 s) * 32768 = 1573 (2x faster dominant pole). */
+/**
+ * @brief  Default discrete integral gain Ki * Ts in Q15 (overrideable via compiler -D flag).
+ *         (9.6 s^-1 * 0.005 s) * 32768 = 1573 (2x faster dominant pole).
+ */
 #ifndef SPEEDCTRL_KI_TS_Q15_DEFAULT
 #define SPEEDCTRL_KI_TS_Q15_DEFAULT     (1573)
 #endif

@@ -134,17 +134,23 @@ const Stm32_VecFn_t g_pfnVectors[16U + 48U] =
 /**
  * @brief  Configure Cortex-M4F FPU and STM32G431RB PLL to 170 MHz from HSI16
  *         via official ST LL APIs (Range 1 Boost Mode, 4 Flash WS, RM0440 §6.1.5).
+ *
+ * Enables CP10/CP11 FPU access, sets SCB->VTOR to flash base 0x08000000,
+ * steps AHB down to /2 during the Range 1 Boost Mode transition, configures
+ * 4 Flash wait states with caches/prefetch, locks the main PLL at
+ * (16 MHz / 4) * 85 / 2 = 170 MHz, switches SYSCLK to PLL, and restores
+ * AHB/APB1/APB2 prescalers to /1.
  */
 void SystemInit(void)
 {
     volatile uint32_t delay;
 
-    /* Enable FPU CP10 and CP11 full access */
+    /* Enable FPU CP10 and CP11 full access (bits [23:20] = 0b1111). */
     SCB->CPACR |= ((3UL << 20U) | (3UL << 22U));
     __DSB();
     __ISB();
 
-    /* Relocate vector table explicitly to flash 0x08000000 */
+    /* Relocate vector table explicitly to flash 0x08000000. */
     SCB->VTOR = FLASH_BASE;
 
     /* RM0440 §6.1.5 sequence for Range 1 Boost Mode (SYSCLK > 150 MHz):
@@ -155,21 +161,26 @@ void SystemInit(void)
      * 5. Switch SYSCLK to PLL, wait >= 1 us, then restore AHB /1. */
     LL_RCC_SetAHBPrescaler(LL_RCC_SYSCLK_DIV_2);
 
+    /* Enable PWR peripheral clock and enter Range 1 Boost Mode (Vcore = 1.28 V). */
     LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_PWR);
     LL_PWR_EnableRange1BoostMode();
 
+    /* Program 4 Flash wait states for 170 MHz and verify latency took effect. */
     LL_FLASH_SetLatency(LL_FLASH_LATENCY_4);
     while (LL_FLASH_GetLatency() != LL_FLASH_LATENCY_4) { /* wait */ }
     LL_FLASH_EnablePrefetch();
     LL_FLASH_EnableInstCache();
     LL_FLASH_EnableDataCache();
 
+    /* Enable internal 16 MHz RC oscillator (HSI16) and wait for HSIRDY. */
     LL_RCC_HSI_Enable();
     while (LL_RCC_HSI_IsReady() == 0U) { /* wait */ }
 
+    /* Ensure PLL is stopped before reconfiguring M/N/R dividers. */
     LL_RCC_PLL_Disable();
     while (LL_RCC_PLL_IsReady() != 0U) { /* wait */ }
 
+    /* Configure VCO = 16 MHz / 4 * 85 = 340 MHz; PLLR = 340 MHz / 2 = 170 MHz. */
     LL_RCC_PLL_ConfigDomain_SYS(LL_RCC_PLLSOURCE_HSI,
                                 LL_RCC_PLLM_DIV_4,
                                 85U,
@@ -178,12 +189,14 @@ void SystemInit(void)
     LL_RCC_PLL_Enable();
     while (LL_RCC_PLL_IsReady() == 0U) { /* wait */ }
 
+    /* Switch SYSCLK mux to PLL and wait for SWS confirmation. */
     LL_RCC_SetSysClkSource(LL_RCC_SYS_CLKSOURCE_PLL);
     while (LL_RCC_GetSysClkSource() != LL_RCC_SYS_CLKSOURCE_STATUS_PLL) { /* wait */ }
 
     /* Wait >= 1 us at intermediate 85 MHz HCLK before restoring /1 */
     for (delay = 0U; delay < 300U; delay++) { __NOP(); }
 
+    /* Restore full 170 MHz on AHB, APB1, and APB2 buses. */
     LL_RCC_SetAHBPrescaler(LL_RCC_SYSCLK_DIV_1);
     LL_RCC_SetAPB1Prescaler(LL_RCC_APB1_DIV_1);
     LL_RCC_SetAPB2Prescaler(LL_RCC_APB2_DIV_1);
@@ -191,13 +204,22 @@ void SystemInit(void)
     SystemCoreClock = 170000000UL;
 }
 
+/**
+ * @brief  Update the CMSIS SystemCoreClock global to the fixed 170 MHz SYSCLK.
+ */
 void SystemCoreClockUpdate(void)
 {
     SystemCoreClock = 170000000UL;
 }
 
+/**
+ * @brief  Default trap handler for unhandled Cortex-M4F exceptions and IRQs.
+ *
+ * Executes a software breakpoint for debugger attachment, then halts forever.
+ */
 void Default_Handler(void)
 {
+    /* Trigger debugger halt on unexpected exception or peripheral IRQ. */
     __BKPT(0);
     for (;;)
     {
@@ -205,22 +227,32 @@ void Default_Handler(void)
     }
 }
 
+/**
+ * @brief  Hardware reset entry point placed at vector table slot 1.
+ *
+ * Copies initialized .data from flash (_sidata) to SRAM (_sdata.._edata),
+ * zero-fills .bss (_sbss.._ebss), configures the 170 MHz clock tree via
+ * SystemInit(), and branches to main().
+ */
 void Reset_Handler(void)
 {
     uint32_t *p_src = &_sidata;
     uint32_t *p_dst = &_sdata;
 
+    /* Copy initialized static/global variables from flash LMA to SRAM VMA. */
     while (p_dst < &_edata)
     {
         *p_dst++ = *p_src++;
     }
 
+    /* Zero-initialize uninitialized (.bss) static/global storage in SRAM. */
     p_dst = &_sbss;
     while (p_dst < &_ebss)
     {
         *p_dst++ = 0UL;
     }
 
+    /* Configure FPU, VTOR, Flash latency, and 170 MHz PLL before C main(). */
     SystemInit();
     (void)main();
 

@@ -36,15 +36,23 @@
 
 /* --------------------------------------------------------------------------
  * SPI 32-bit LSB-first frame constants
+ *
+ * Wire byte order (4 bytes, LSB-first per byte, SPI Mode 1: CPOL=0, CPHA=1):
+ *   MOSI: [0] = (RW << 7) | addr[6:0], [1] = data[7:0], [2] = data[15:8], [3] = CRC8 (or 0xA5)
+ *   MISO: [0] = SIF[7:0],              [1] = data[7:0], [2] = data[15:8], [3] = CRC8 (or 0x5A)
  * -------------------------------------------------------------------------- */
 #define TLE956X_SPI_OP_READ         (0x00U)
 #define TLE956X_SPI_OP_WRITE        (0x80U)
 #define TLE956X_SPI_ADDR_MASK       (0x7FU)
 
+/* Static byte-3 sentinel values used when SPI CRC checking is disabled */
 #define TLE956X_CRC_STATIC_MOSI     (0xA5U)
 #define TLE956X_CRC_STATIC_MISO     (0x5AU)
 
-/* Static CRC enable/disable recovery frames (LSB-first wire bytes) */
+/* Static CRC enable/disable recovery frames (LSB-first wire bytes):
+ *   Enable  CRC: {0xE6, 0x55, 0x55, 0x70}
+ *   Disable CRC: {0xE7, 0x55, 0x55, 0xC3}
+ * Accepted by the TLE956x regardless of its current CRC mode to resynchronize. */
 #define TLE956X_CRC_REC_EN_B0       (0xE6U)
 #define TLE956X_CRC_REC_EN_B3       (0x70U)
 #define TLE956X_CRC_REC_DIS_B0      (0xE7U)
@@ -144,6 +152,8 @@
 
 /* --------------------------------------------------------------------------
  * FAM_PROD_STAT (0x70)
+ * Bits [10:7] encode the SBC family (0x08 = BLDC Motor System IC), and
+ * bits [6:0] distinguish TLE9563 (CAN/SWK) vs TLE9564 (LIN) and 5V vs 3.3V.
  * -------------------------------------------------------------------------- */
 #define TLE956X_FAM_SHIFT           (7U)
 #define TLE956X_FAM_MASK            (0x0780U)
@@ -181,6 +191,8 @@
 
 /* --------------------------------------------------------------------------
  * WD_CTRL (0x03)
+ * Bit 15 (CHECKSUM) must be set so the total number of '1' bits across
+ * bits [15:0] is even; otherwise the TLE956x rejects the watchdog trigger.
  * -------------------------------------------------------------------------- */
 #define TLE956X_WDCTRL_CHECKSUM_MSK     (1U << 15U)
 #define TLE956X_WDCTRL_WD_STM_EN_0_MSK  (1U << 6U)
@@ -306,7 +318,10 @@
 #define TLE956X_HBMODE_AFW_EN_BIT       (1U << 1U)
 #define TLE956X_HBMODE_MODE_POS         (2U)
 
-/* Atomic 3-phase HBMODE presets */
+/* Atomic 3-phase HBMODE presets (identical 4-bit nibble replicated across HB1..HB3):
+ *   0x2 = PASSIVE_OFF + AFW,             0x3 = PASSIVE_OFF + AFW + PWM_EN
+ *   0xE = ACTIVE_OFF  + AFW,             0xB = HS_ON       + AFW + PWM_EN
+ *   0x7 = LS_ON       + AFW + PWM_EN */
 #define TLE956X_HBMODE_ALL_PASSIVE_OFF_AFW        (0x0222U)
 #define TLE956X_HBMODE_ALL_PASSIVE_OFF_AFW_PWM    (0x0333U)
 #define TLE956X_HBMODE_ALL_ACTIVE_OFF_AFW         (0x0EEEU)

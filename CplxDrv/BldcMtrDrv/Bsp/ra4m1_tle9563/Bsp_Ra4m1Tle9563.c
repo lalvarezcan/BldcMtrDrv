@@ -34,6 +34,11 @@ static const Discrete_GateDrvCfg_t k_bsp_discrete_cfg =
 #else
 static TLE956x_Adapter_t g_bsp_tle956x;
 
+/**
+ * @brief  Return a direct pointer to the board's TLE956x_Drv_t instance for
+ *         low-level diagnostics, CAN/LIN control, or shadow inspection.
+ * @return Pointer to the static TLE956x_Drv_t embedded in g_bsp_tle956x.
+ */
 TLE956x_Drv_t *Bsp_Ra4m1_GetTle956xDrv(void)
 {
     return TLE956x_Adapter_GetDriver(&g_bsp_tle956x);
@@ -56,6 +61,14 @@ static const TLE956x_AdapterCfg_t k_bsp_tle956x_cfg =
 };
 #endif
 
+/**
+ * @brief  Initialize RA4M1 HAL peripherals (GPIO, TMR, ADC0, GPT PWM, WDOG),
+ *         configure 3-pin 16 kHz BEMF sampling, and wire the GateDrv_If_t and
+ *         5 V / 5 mOhm / 40 V/V analog calibration into the caller's structs.
+ * @param[out] p_gatedrv_out  Receives the bound TLE956x or discrete GateDrv_If_t.
+ * @param[out] p_cal_out      Receives the RA4M1 5 V ADC, 8.33x VBUS, and CSA cal.
+ * @return     HAL_OK on success, HAL_ERR_PARAM on NULL pointers, or HAL error.
+ */
 Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
 {
     Hal_Status_t st;
@@ -84,6 +97,8 @@ Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
     if ((st = BldcMtrDrv_Hal_Pwm_Init())  != HAL_OK) { return st; }
     if ((st = BldcMtrDrv_Hal_Wdog_Init()) != HAL_OK) { return st; }
 
+    /* Populate 5 V 12-bit ADC0 reference and 8.33x VIN divider ratio before
+     * computing CSA bias/scale (I_mA = (V_cso - VCC1/5) * 1000 / (gain * 5 mOhm)). */
     p_cal_out->vadc_ref_mV    = BSP_ADC_REF_MV;
     p_cal_out->adc_counts_max = BSP_ADC_COUNTS_MAX;
     p_cal_out->vbus_div_num   = BSP_VBUS_DIV_NUM;

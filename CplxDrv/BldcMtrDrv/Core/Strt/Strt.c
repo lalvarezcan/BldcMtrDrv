@@ -9,6 +9,12 @@
 #include "BldcMtrDrv_Hal_tmr.h"
 #include <stddef.h>
 
+/**
+ * @brief     Increment open-loop startup duty cycle by @p steps ramp increments, clamped to START_CFG_DUTY_MAX.
+ * @param[in] duty   Current duty cycle in permille (0..1000).
+ * @param[in] steps  Number of commutation steps elapsed since the previous duty update.
+ * @return    New clamped duty cycle in permille.
+ */
 static uint16_t Strt_RampDuty(uint16_t duty, uint32_t steps)
 {
     uint32_t next = (uint32_t)duty + ((uint32_t)START_CFG_DUTY_STEP * steps);
@@ -16,6 +22,11 @@ static uint16_t Strt_RampDuty(uint16_t duty, uint32_t steps)
 }
 
 #if (CTN_CFG_LEGACY_XOR_LEVEL_MODE == 0U)
+/**
+ * @brief     Decrease the open-loop sector dwell time by one ramp step, floored at START_CFG_DWELL_MIN_US.
+ * @param[in] dwell_us  Current sector dwell period in microseconds.
+ * @return    Updated sector dwell period in microseconds.
+ */
 static uint32_t Strt_RampDwell(uint32_t dwell_us)
 {
     if (dwell_us >= (START_CFG_DWELL_MIN_US + START_CFG_DWELL_STEP_US))
@@ -26,6 +37,14 @@ static uint32_t Strt_RampDwell(uint32_t dwell_us)
 }
 #endif
 
+/**
+ * @brief         Initialize open-loop startup from a known rotor sector and arm ZC tracking.
+ * @param[out]    p_ctx           Pointer to the startup instance handle.
+ * @param[in,out] p_ctn           Pointer to the commutation module handle.
+ * @param[in]     initial_sector  Known starting rotor sector (0..5) from IPD or Align.
+ * @param[in]     dir             Commanded rotation direction (CTN_DIR_FORWARD or REVERSE).
+ * @return        HAL_OK on success, or HAL_ERR_PARAM if pointers are NULL or direction unknown.
+ */
 Hal_Status_t Strt_Init(Strt_t *p_ctx,
                        Ctn_t *p_ctn,
                        uint8_t initial_sector,
@@ -43,6 +62,7 @@ Hal_Status_t Strt_Init(Strt_t *p_ctx,
     p_ctx->duty         = START_CFG_DUTY_START;
     p_ctx->dwell_us     = START_CFG_DWELL_INIT_US;
     p_ctx->last_step_us = BldcMtrDrv_Hal_Tmr_GetUs();
+    /* ZC-synchronized startup requires 3-pin SW_XOR so floating-phase polarity is known. */
     p_ctx->zc_sync      = ((START_CFG_ZC_SYNC_OPEN_LOOP != 0U) &&
                            (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
                         ? 1U : 0U;
@@ -72,7 +92,11 @@ Hal_Status_t Strt_Init(Strt_t *p_ctx,
 }
 
 #if (CTN_CFG_LEGACY_XOR_LEVEL_MODE == 0U)
-/* 3-pin SW_XOR: ZC-synchronized startup with forced-step fallback. */
+/**
+ * @brief         Step ZC-synchronized open-loop startup (3-pin SW_XOR) with forced-step fallback.
+ * @param[in,out] p_ctx  Pointer to the startup instance handle.
+ * @return        1 when consecutive ZC count and RPM meet handoff thresholds, else 0.
+ */
 static uint8_t Strt_StepZcSync(Strt_t *p_ctx)
 {
     Ctn_Measurements_t meas;
@@ -122,7 +146,11 @@ static uint8_t Strt_StepZcSync(Strt_t *p_ctx)
     return 0U;
 }
 
-/* 1-pin HW_XOR: blind dwell ramp, ZCs only counted for the handoff decision. */
+/**
+ * @brief         Step blind open-loop dwell ramp (1-pin HW_XOR); ZCs are counted for handoff only.
+ * @param[in,out] p_ctx  Pointer to the startup instance handle.
+ * @return        1 when consecutive ZC count and RPM meet handoff thresholds, else 0.
+ */
 static uint8_t Strt_StepBlindRamp(Strt_t *p_ctx)
 {
     uint32_t           now_us;
@@ -143,6 +171,7 @@ static uint8_t Strt_StepBlindRamp(Strt_t *p_ctx)
     }
     p_ctx->last_step_us = now_us;
 
+    /* Advance 6-step sector modulo 6 (+5 mod 6 == -1 mod 6 without underflow). */
     if (p_ctx->direction == CTN_DIR_REVERSE)
     {
         p_ctx->ramp_sector = (uint8_t)((p_ctx->ramp_sector + 5U) % 6U);
@@ -160,6 +189,11 @@ static uint8_t Strt_StepBlindRamp(Strt_t *p_ctx)
 }
 #endif /* CTN_CFG_LEGACY_XOR_LEVEL_MODE == 0U */
 
+/**
+ * @brief         Execute one iteration of the open-loop startup ramp and ZC handoff check.
+ * @param[in,out] p_ctx  Pointer to the startup instance handle.
+ * @return        0 while starting (or if invalid handle); 1 when ready for RUNNING handoff.
+ */
 uint8_t Strt_Step(Strt_t *p_ctx)
 {
     if ((p_ctx == NULL) || (p_ctx->p_ctn == NULL))

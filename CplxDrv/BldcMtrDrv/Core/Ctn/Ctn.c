@@ -44,6 +44,12 @@ static const Ctn_SectorEntry_t k_Ctn_SectorTable[6] =
  * Private helpers
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief     Apply the 6-step trapezoidal half-bridge pattern for a given sector and duty.
+ *            Sets floating leg first to avoid momentary shoot-through or short-braking.
+ * @param[in] sector         Commutation sector index (0..5).
+ * @param[in] duty_permille  PWM duty cycle in permille (0..1000, clamped to HAL_PWM_DUTY_MAX).
+ */
 static void Ctn_ApplySector(uint8_t sector, uint16_t duty_permille)
 {
     const Ctn_SectorEntry_t *p_e;
@@ -68,6 +74,11 @@ static void Ctn_ApplySector(uint8_t sector, uint16_t duty_permille)
     BldcMtrDrv_Hal_Pwm_SetHalfBridge(p_e->hs,  HAL_HB_PWM,   duty_permille);
 }
 
+/**
+ * @brief     Convert a 60-degree electrical sector period in CPU ticks to mechanical RPM.
+ * @param[in] sector_ticks  Measured or filtered duration of one 60-deg sector in CPU ticks.
+ * @return    Estimated mechanical speed in RPM (clamped to UINT16_MAX), or 0 if invalid.
+ */
 static uint16_t Ctn_ComputeRpmFromTicks(uint32_t sector_ticks)
 {
     uint32_t tick_hz;
@@ -101,10 +112,16 @@ static uint16_t Ctn_ComputeRpmFromTicks(uint32_t sector_ticks)
     return (uint16_t)rpm64;
 }
 
+/**
+ * @brief         Advance the active 6-step commutation sector by one step in the active
+ *                direction, stamp last_comm_ticks, and energize the new bridge pattern.
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ */
 static void Ctn_AdvanceSectorAndApply(Ctn_t *p_ctx)
 {
     uint8_t next_sector;
 
+    /* Modulo-6 wrap: +5 mod 6 is equivalent to -1 mod 6 without unsigned underflow. */
     if (p_ctx->direction == CTN_DIR_REVERSE)
     {
         next_sector = (uint8_t)((p_ctx->sector + 5U) % 6U);
@@ -120,8 +137,13 @@ static void Ctn_AdvanceSectorAndApply(Ctn_t *p_ctx)
     Ctn_ApplySector(next_sector, p_ctx->duty_out);
 }
 
-/* Duty actually applied: equals the commanded duty when the current limiter is
- * disabled, otherwise never exceeds it (the limiter ramps it back up). */
+/**
+ * @brief         Update commanded duty and synchronize applied duty_out with the current limiter.
+ *                Equals commanded duty when the limiter is disabled; otherwise never exceeds it
+ *                so the 16 kHz integral limiter controls upward ramping.
+ * @param[in,out] p_ctx          Pointer to the commutation instance handle.
+ * @param[in]     duty_permille  Commanded duty cycle in permille (0..1000).
+ */
 static void Ctn_UpdateDutyOut(Ctn_t *p_ctx, uint16_t duty_permille)
 {
     p_ctx->duty = duty_permille;
@@ -135,6 +157,15 @@ static void Ctn_UpdateDutyOut(Ctn_t *p_ctx, uint16_t duty_permille)
  * Public API
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief      Initialize a sensorless commutation instance and reset all runtime state.
+ * @param[out] p_ctx         Pointer to the commutation instance handle.
+ * @param[in]  p_sense       Pointer to the analog sensing conversion instance.
+ * @param[in]  oc_thresh_mA  Sub-cycle overcurrent trip threshold in mA (<= 0 disables trip).
+ * @param[in]  fault_cb      Optional ISR-context fault callback (may be NULL).
+ * @param[in]  p_fault_ctx   Opaque user context pointer forwarded to @p fault_cb.
+ * @return     HAL_OK on success, or HAL_ERR_PARAM if @p p_ctx or @p p_sense is NULL.
+ */
 Hal_Status_t Ctn_Init(Ctn_t *p_ctx,
                       const Sense_t *p_sense,
                       int32_t oc_thresh_mA,
@@ -198,6 +229,11 @@ Hal_Status_t Ctn_Init(Ctn_t *p_ctx,
     return HAL_OK;
 }
 
+/**
+ * @brief      Atomically copy live ISR-shared measurements into an output snapshot.
+ * @param[in]  p_ctx  Pointer to the commutation instance handle.
+ * @param[out] p_out  Pointer to the destination measurement snapshot structure.
+ */
 void Ctn_GetMeasurements(const Ctn_t *p_ctx, Ctn_Measurements_t *p_out)
 {
     Hal_IrqState_t irq_state;
@@ -219,6 +255,11 @@ void Ctn_GetMeasurements(const Ctn_t *p_ctx, Ctn_Measurements_t *p_out)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief         Set the commanded PWM duty cycle and update the active leg if running.
+ * @param[in,out] p_ctx          Pointer to the commutation instance handle.
+ * @param[in]     duty_permille  Commanded duty cycle in permille (0..1000, clamped).
+ */
 void Ctn_SetDuty(Ctn_t *p_ctx, uint16_t duty_permille)
 {
     Hal_IrqState_t irq_state;
@@ -248,6 +289,11 @@ void Ctn_SetDuty(Ctn_t *p_ctx, uint16_t duty_permille)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief         Atomically set the active commutation rotation direction.
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ * @param[in]     dir    Target rotation direction (CTN_DIR_FORWARD or CTN_DIR_REVERSE).
+ */
 void Ctn_SetDirection(Ctn_t *p_ctx, Ctn_Direction_t dir)
 {
     Hal_IrqState_t irq_state;
@@ -262,6 +308,11 @@ void Ctn_SetDirection(Ctn_t *p_ctx, Ctn_Direction_t dir)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief         Configure electrical phase advance and precompute its Q15 delay fraction.
+ * @param[in,out] p_ctx    Pointer to the commutation instance handle.
+ * @param[in]     deg_x10  Electrical phase advance in 0.1 deg units (0..300, clamped).
+ */
 void Ctn_SetPhaseAdvanceDegX10(Ctn_t *p_ctx, uint16_t deg_x10)
 {
     Hal_IrqState_t irq_state;
@@ -276,6 +327,7 @@ void Ctn_SetPhaseAdvanceDegX10(Ctn_t *p_ctx, uint16_t deg_x10)
         deg_x10 = MOTOR_CFG_PHASE_ADV_MAX_DEG_X10;
     }
 
+    /* Precompute (30.0 deg - phaseAdvance) / 60.0 deg in Q15 outside the critical section. */
     frac_q15 = Q15_CommDelayFracFromAdvDegX10(deg_x10);
 
     irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
@@ -284,6 +336,11 @@ void Ctn_SetPhaseAdvanceDegX10(Ctn_t *p_ctx, uint16_t deg_x10)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief     Return the currently configured electrical phase advance.
+ * @param[in] p_ctx  Pointer to the commutation instance handle.
+ * @return    Phase advance in 0.1 electrical degrees (0..300), or 0 if @p p_ctx is NULL.
+ */
 uint16_t Ctn_GetPhaseAdvanceDegX10(const Ctn_t *p_ctx)
 {
     if (p_ctx == NULL)
@@ -293,6 +350,11 @@ uint16_t Ctn_GetPhaseAdvanceDegX10(const Ctn_t *p_ctx)
     return p_ctx->phase_adv_deg_x10;
 }
 
+/**
+ * @brief         Enable or disable BEMF XOR zero-crossing edge monitoring and its HAL IRQ.
+ * @param[in,out] p_ctx    Pointer to the commutation instance handle.
+ * @param[in]     enabled  Non-zero to enable ZC monitoring, 0 to disable.
+ */
 void Ctn_SetZcMonitoring(Ctn_t *p_ctx, uint8_t enabled)
 {
     Hal_IrqState_t irq_state;
@@ -348,6 +410,10 @@ static const uint8_t k_Ctn_NextCodeRev[8] =
     0xFFU, 3U, 6U, 2U, 5U, 1U, 4U, 0xFFU
 };
 
+/**
+ * @brief  Read the 3 individual BEMF comparator GPIO pins and pack them into a 3-bit code.
+ * @return 3-bit comparator code (bit 2 = comp A, bit 1 = comp B, bit 0 = comp C; valid 1..6).
+ */
 static uint8_t Ctn_ReadCompCode3Pin(void)
 {
     uint8_t ca = BldcMtrDrv_Hal_Gpio_Read(HAL_PIN_BEMF_COMP_A) & 0x01U;
@@ -356,6 +422,12 @@ static uint8_t Ctn_ReadCompCode3Pin(void)
     return (uint8_t)((ca << 2U) | (cb << 1U) | cc);
 }
 
+/**
+ * @brief         Enable or disable closed-loop ZC-driven countdown commutation.
+ *                Handles seamless handoff from ZC-synchronized startup without skipping a sector.
+ * @param[in,out] p_ctx    Pointer to the commutation instance handle.
+ * @param[in]     enabled  Non-zero to enter closed-loop mode, 0 to disable and stop timer.
+ */
 void Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)
 {
     Hal_IrqState_t irq_state;
@@ -422,6 +494,11 @@ void Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)
     }
 }
 
+/**
+ * @brief         Reset ZC lock counters and seed the sector period estimator in CPU ticks.
+ * @param[in,out] p_ctx             Pointer to the commutation instance handle.
+ * @param[in]     initial_dwell_us  Initial open-loop sector dwell time in microseconds.
+ */
 void Ctn_ResetZcTracker(Ctn_t *p_ctx, uint32_t initial_dwell_us)
 {
     Hal_IrqState_t irq_state;
@@ -451,6 +528,11 @@ void Ctn_ResetZcTracker(Ctn_t *p_ctx, uint32_t initial_dwell_us)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief         Atomically test and clear the ZC-seen flag for the RUN stall watchdog.
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ * @return        1 if a valid ZC was observed since the previous call, else 0.
+ */
 uint8_t Ctn_ConsumeZcSeen(Ctn_t *p_ctx)
 {
     Hal_IrqState_t irq_state;
@@ -468,6 +550,11 @@ uint8_t Ctn_ConsumeZcSeen(Ctn_t *p_ctx)
     return seen;
 }
 
+/**
+ * @brief     Atomically read the microsecond timestamp of the last valid ZC edge.
+ * @param[in] p_ctx  Pointer to the commutation instance handle.
+ * @return    Timestamp in microseconds, or 0 if @p p_ctx is NULL.
+ */
 uint32_t Ctn_GetLastZcUs(const Ctn_t *p_ctx)
 {
     Hal_IrqState_t irq_state;
@@ -484,6 +571,12 @@ uint32_t Ctn_GetLastZcUs(const Ctn_t *p_ctx)
     return ts;
 }
 
+/**
+ * @brief         Force a specific commutation sector and duty cycle immediately.
+ * @param[in,out] p_ctx          Pointer to the commutation instance handle.
+ * @param[in]     sector         Target commutation sector (0..5).
+ * @param[in]     duty_permille  PWM duty cycle in permille (0..1000, clamped).
+ */
 void Ctn_ForceSector(Ctn_t *p_ctx, uint8_t sector, uint16_t duty_permille)
 {
     Hal_IrqState_t irq_state;
@@ -510,6 +603,14 @@ void Ctn_ForceSector(Ctn_t *p_ctx, uint8_t sector, uint16_t duty_permille)
  * ZC-synchronized open-loop startup & current limiter
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief         Begin ZC-synchronized open-loop startup (3-pin SW_XOR or legacy mode).
+ *                Forces the sector one step ahead of @p aligned_sector for maximum starting
+ *                torque, resets diagnostics, and enables ZC monitoring.
+ * @param[in,out] p_ctx           Pointer to the commutation instance handle.
+ * @param[in]     aligned_sector  Known starting rotor sector (0..5) from IPD or Align.
+ * @param[in]     duty_permille   Initial open-loop PWM duty cycle in permille (0..1000).
+ */
 void Ctn_StartupBegin(Ctn_t *p_ctx, uint8_t aligned_sector, uint16_t duty_permille)
 {
     Hal_IrqState_t irq_state;
@@ -569,6 +670,13 @@ void Ctn_StartupBegin(Ctn_t *p_ctx, uint8_t aligned_sector, uint16_t duty_permil
     Ctn_SetZcMonitoring(p_ctx, 1U);
 }
 
+/**
+ * @brief         Force the next commutation sector if no ZC was accepted within @p timeout_ticks.
+ *                Breaks the consecutive ZC chain (resets valid_zc_count) when forcing a step.
+ * @param[in,out] p_ctx          Pointer to the commutation instance handle.
+ * @param[in]     timeout_ticks  Maximum dwell duration in CPU ticks before forcing a step.
+ * @return        1 if a forced commutation was applied, else 0.
+ */
 uint8_t Ctn_StartupForceStepIfDue(Ctn_t *p_ctx, uint32_t timeout_ticks)
 {
     Hal_IrqState_t irq_state;
@@ -604,11 +712,21 @@ uint8_t Ctn_StartupForceStepIfDue(Ctn_t *p_ctx, uint32_t timeout_ticks)
     return forced;
 }
 
+/**
+ * @brief     Return the total number of applied sector changes (wrapping 16-bit counter).
+ * @param[in] p_ctx  Pointer to the commutation instance handle.
+ * @return    Commutation counter value, or 0 if @p p_ctx is NULL.
+ */
 uint16_t Ctn_GetCommCount(const Ctn_t *p_ctx)
 {
     return (p_ctx != NULL) ? p_ctx->comm_count : 0U;
 }
 
+/**
+ * @brief      Atomically snapshot open-loop startup diagnostics and classify comparator polarity.
+ * @param[in]  p_ctx  Pointer to the commutation instance handle.
+ * @param[out] p_out  Pointer to the destination startup diagnostic structure.
+ */
 void Ctn_GetStartupDiag(const Ctn_t *p_ctx, Ctn_StartupDiag_t *p_out)
 {
     Hal_IrqState_t irq_state;
@@ -658,6 +776,12 @@ void Ctn_GetStartupDiag(const Ctn_t *p_ctx, Ctn_StartupDiag_t *p_out)
     }
 }
 
+/**
+ * @brief         Configure the 16 kHz cycle-by-cycle integral current limit threshold.
+ *                Soft-starts duty_out from 0 when enabling from a disabled state.
+ * @param[in,out] p_ctx     Pointer to the commutation instance handle.
+ * @param[in]     limit_mA  Current limit in milliamps (<= 0 disables the limiter).
+ */
 void Ctn_SetCurrentLimit(Ctn_t *p_ctx, int32_t limit_mA)
 {
     Hal_IrqState_t irq_state;
@@ -684,6 +808,10 @@ void Ctn_SetCurrentLimit(Ctn_t *p_ctx, int32_t limit_mA)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief         Arm peak absolute current capture for Inductance Sense (IPD).
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ */
 void Ctn_IpdStartCapture(Ctn_t *p_ctx)
 {
     Hal_IrqState_t irq_state;
@@ -699,6 +827,11 @@ void Ctn_IpdStartCapture(Ctn_t *p_ctx)
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
+/**
+ * @brief         Disarm IPD peak current capture and return the recorded peak current.
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ * @return        Peak absolute current in milliamps, or 0 if @p p_ctx is NULL.
+ */
 int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx)
 {
     Hal_IrqState_t irq_state;
@@ -717,7 +850,7 @@ int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx)
 }
 
 /**
- * ZC-synchronized open-loop event handler (3-pin SW_XOR, called from ISR).
+ * @brief         ZC-synchronized open-loop event handler (3-pin SW_XOR, ISR context).
  *
  * In open loop the forced commutation itself changes the 3-bit code (the
  * driven phases flip), which looks exactly like a valid ZC to a code-sequence
@@ -733,6 +866,10 @@ int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx)
  * Rejected events are rolled back in the HAL so that, in 16 kHz sampling mode,
  * the level keeps being re-evaluated every PWM period until it is valid.
  * Each accepted ZC schedules the next commutation on the countdown timer.
+ *
+ * @param[in,out] p_ctx            Pointer to the commutation instance handle.
+ * @param[in]     edge             Detected BEMF XOR edge polarity (rising or falling).
+ * @param[in]     timestamp_ticks  Free-running CPU/timer tick timestamp of the edge.
  */
 static void Ctn_OnStartupZcEvent(Ctn_t *p_ctx,
                                  Hal_Gpio_Edge_t edge,
@@ -831,6 +968,7 @@ static void Ctn_OnStartupZcEvent(Ctn_t *p_ctx,
         countdown_ticks = Q15_MulU32(elapsed, START_CFG_FIRST_ZC_DELAY_FRAC_Q15);
     }
 
+    /* Compensate for mean half-period (31.25 us) latency in 16 kHz synchronous sampling. */
     if (BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ)
     {
         uint32_t half_pwm_ticks = tick_hz / 32000U;
@@ -876,6 +1014,14 @@ static void Ctn_OnStartupZcEvent(Ctn_t *p_ctx,
  * Event-Driven ISR Callbacks
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief         Event-driven 16 kHz ADC End-of-Conversion ISR callback (zero busy-wait).
+ *                Converts raw current/VBUS samples, updates IPD peak capture, enforces fast
+ *                sub-cycle overcurrent trip, and steps the integral current limiter.
+ * @param[in]     raw_current  Raw ADC count for the shunt/phase current channel.
+ * @param[in]     raw_vbus     Raw ADC count for the DC bus voltage channel.
+ * @param[in,out] p_user_ctx   Opaque pointer to the Ctn_t instance handle.
+ */
 void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
                           uint16_t raw_vbus,
                           void *p_user_ctx)
@@ -957,6 +1103,16 @@ void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
     }
 }
 
+/**
+ * @brief         BEMF XOR rising/falling edge capture ISR callback.
+ *                Applies demagnetization blanking, validates 3-pin sequence/edge polarity,
+ *                filters the 60-degree sector period in Q15, and arms the (30 deg - advance)
+ *                one-shot commutation countdown timer (with -1/2 PWM latency compensation
+ *                and quantized-poll rollback guard in 16 kHz sampling mode).
+ * @param[in]     edge             Detected BEMF XOR edge polarity (rising or falling).
+ * @param[in]     timestamp_ticks  Free-running CPU/timer tick timestamp of the edge.
+ * @param[in,out] p_user_ctx       Opaque pointer to the Ctn_t instance handle.
+ */
 void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
                      uint32_t timestamp_ticks,
                      void *p_user_ctx)
@@ -1292,6 +1448,12 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
     }
 }
 
+/**
+ * @brief         One-shot commutation countdown timer expiry ISR callback.
+ *                Advances and applies the next 6-step sector in closed-loop or
+ *                ZC-synchronized open-loop startup, ignoring stale expiries after mode changes.
+ * @param[in,out] p_user_ctx  Opaque pointer to the Ctn_t instance handle.
+ */
 void Ctn_OnCommTimerIsr(void *p_user_ctx)
 {
     Ctn_t *p_ctx = (Ctn_t *)p_user_ctx;

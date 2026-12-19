@@ -4,10 +4,10 @@
  *          real BldcMtrDrv firmware (Core/Mtr, Ctn, Ipd, Strt, Sense, TLE9563)
  *          and 6-MOSFET Maxon EC-i 40 physical plant to the 60 FPS web frontend.
  *
- *          Captures 16384 full-resolution 5 us electromechanical plant knots
- *          and exports exact continuous zoom windows [tViewStart, tViewEnd]
- *          so the oscilloscope renders exact nanosecond-accurate NVMFWS2D9N04XM
- *          complementary PWM edges, 250 ns dead-time body-diode plateaus,
+ *          Captures 32768 full-resolution 5 us electromechanical plant knots
+ *          (~163.84 ms rolling history) and exports exact continuous zoom windows
+ *          [tViewStart, tViewEnd] so the oscilloscope renders exact nanosecond-accurate
+ *          NVMFWS2D9N04XM complementary PWM edges, 250 ns dead-time body-diode plateaus,
  *          and damped 97 MHz LC overshoots/undershoots at any zoom (1x..5000x).
  */
 
@@ -152,11 +152,38 @@ static uint64_t g_last_client_us = 0ULL;
 static CRITICAL_SECTION g_eng_lock;
 static LARGE_INTEGER    g_qpc_freq;
 
+/**
+ * @brief Initialize the Win32 critical section and high-resolution QPC frequency.
+ */
 static void SimLockInit(void)   { InitializeCriticalSection(&g_eng_lock); QueryPerformanceFrequency(&g_qpc_freq); }
+
+/**
+ * @brief Destroy the Win32 critical section protecting the simulation engine.
+ */
 static void SimLockDestroy(void){ DeleteCriticalSection(&g_eng_lock); }
+
+/**
+ * @brief Acquire exclusive access to the shared simulation engine state.
+ */
 static void SimLock(void)       { EnterCriticalSection(&g_eng_lock); }
+
+/**
+ * @brief Release exclusive access to the shared simulation engine state.
+ */
 static void SimUnlock(void)     { LeaveCriticalSection(&g_eng_lock); }
+
+/**
+ * @brief Sleep the calling thread for the requested number of milliseconds (Win32).
+ *
+ * @param[in] ms Duration to sleep in milliseconds.
+ */
 static void SimSleepMs(uint32_t ms) { Sleep(ms); }
+
+/**
+ * @brief Read a monotonic timestamp in microseconds using QueryPerformanceCounter.
+ *
+ * @return Current monotonic time in microseconds.
+ */
 static uint64_t NowMonotonicUs(void)
 {
     LARGE_INTEGER c;
@@ -165,11 +192,39 @@ static uint64_t NowMonotonicUs(void)
 }
 #else
 static pthread_mutex_t g_eng_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/**
+ * @brief Initialize the POSIX simulation mutex (no-op; statically initialized).
+ */
 static void SimLockInit(void)   {}
+
+/**
+ * @brief Destroy the POSIX mutex protecting the simulation engine.
+ */
 static void SimLockDestroy(void){ pthread_mutex_destroy(&g_eng_lock); }
+
+/**
+ * @brief Acquire exclusive access to the shared simulation engine state.
+ */
 static void SimLock(void)       { pthread_mutex_lock(&g_eng_lock); }
+
+/**
+ * @brief Release exclusive access to the shared simulation engine state.
+ */
 static void SimUnlock(void)     { pthread_mutex_unlock(&g_eng_lock); }
+
+/**
+ * @brief Sleep the calling thread for the requested number of milliseconds (POSIX).
+ *
+ * @param[in] ms Duration to sleep in milliseconds.
+ */
 static void SimSleepMs(uint32_t ms) { usleep((useconds_t)ms * 1000U); }
+
+/**
+ * @brief Read a monotonic timestamp in microseconds using CLOCK_MONOTONIC.
+ *
+ * @return Current monotonic time in microseconds.
+ */
 static uint64_t NowMonotonicUs(void)
 {
     struct timespec ts;
@@ -178,12 +233,23 @@ static uint64_t NowMonotonicUs(void)
 }
 #endif
 
+/**
+ * @brief Signal handler for SIGINT/SIGTERM that requests graceful server shutdown.
+ *
+ * @param[in] sig POSIX/Win32 signal number received (unused).
+ */
 static void OnSignal(int sig)
 {
     (void)sig;
     g_running = 0;
 }
 
+/**
+ * @brief Convert a motor controller state enum value into a human-readable ASCII name.
+ *
+ * @param[in] st Motor finite-state-machine state.
+ * @return Constant null-terminated string name for @p st.
+ */
 static const char *StateToName(Mtr_State_t st)
 {
     switch (st)
@@ -199,6 +265,12 @@ static const char *StateToName(Mtr_State_t st)
     }
 }
 
+/**
+ * @brief Determine whether the 3-phase inverter power stage is actively energized.
+ *
+ * @param[in] st Current motor finite-state-machine state.
+ * @return 1U if the inverter power stage is enabled; 0U when stopped, stalled, or faulted.
+ */
 static uint8_t IsStageActive(Mtr_State_t st)
 {
     return (st != MTR_STATE_STANDSTILL &&
@@ -206,6 +278,17 @@ static uint8_t IsStageActive(Mtr_State_t st)
             st != MTR_STATE_FAULT) ? 1U : 0U;
 }
 
+/**
+ * @brief Capture one 5 us electromechanical knot into the 32768-sample ring buffer.
+ *
+ * Updates sector-transition body-diode demagnetization tracking, maintains the
+ * circular-IIR rotor trigger reference angle on Sector 0 entry, classifies the
+ * instantaneous PWM schematic state, latches ZC edge pulses, and appends the
+ * snapshot into the circular history buffer (`SIM_RING_CAP` = 32768 samples,
+ * covering ~163.84 ms at 5 us resolution).
+ *
+ * @param[in,out] e Pointer to the simulation engine state.
+ */
 static void RecordSample(SimEngine_t *e)
 {
     SimSample_t s;
@@ -333,6 +416,8 @@ static void RecordSample(SimEngine_t *e)
         e->prev_xor = s.comp_xor;
     }
 
+    /* Append knot to the 32768-sample circular ring buffer, overwriting the oldest
+     * entry once full (32768 * 5 us = 163.84 ms of continuous high-rate history). */
     e->ring[e->ring_head] = s;
     e->ring_head = (e->ring_head + 1U) % SIM_RING_CAP;
     if (e->ring_count < SIM_RING_CAP)
@@ -341,6 +426,16 @@ static void RecordSample(SimEngine_t *e)
     }
 }
 
+/**
+ * @brief Reset the SIL engine, host HAL, firmware controller, and physical motor plant.
+ *
+ * Clears the 32768-sample ring buffer and transient trackers, initializes BSP/Mtr
+ * and the Maxon EC-i 40 plant with default parameters (15 deg comparator lag and
+ * phase advance), aligns the initial PWM ISR boundary at t = 0, and records the
+ * initial sample.
+ *
+ * @param[in,out] e Pointer to the simulation engine instance to reset.
+ */
 static void SimEngine_Reset(SimEngine_t *e)
 {
     memset(e, 0, sizeof(*e));
@@ -372,6 +467,17 @@ static void SimEngine_Reset(SimEngine_t *e)
     RecordSample(e);
 }
 
+/**
+ * @brief Apply user control inputs and optional soft-ramp duty slewing to the plant and firmware.
+ *
+ * Propagates bus voltage, mechanical load torque, comparator phase lag, and
+ * commutation phase advance. When `soft_ramp` is enabled, caps startup duty at
+ * 25% until closed-loop `MTR_STATE_RUNNING` is reached, then slews upward at
+ * 120 %/s and downward at 220 %/s.
+ *
+ * @param[in,out] e    Pointer to the simulation engine state.
+ * @param[in]     dt_s Elapsed control interval in seconds (typically 250 us = 2.5e-4 s).
+ */
 static void SimEngine_ApplyControls(SimEngine_t *e, double dt_s)
 {
     Mtr_State_t st = Mtr_GetState(&e->mtr);
@@ -412,6 +518,17 @@ static void SimEngine_ApplyControls(SimEngine_t *e, double dt_s)
     Mtr_SetCommand(&e->mtr, duty_pm, e->cmd_dir);
 }
 
+/**
+ * @brief Advance the coupled firmware and physical motor plant by @p total_us microseconds.
+ *
+ * Steps the plant in 5 us increments (`SIM_PHYSICS_STEP_US`), invoking the
+ * firmware `Mtr_Step()` loop every 250 us (`SIM_MTR_TICK_US`) and recording one
+ * ring-buffer knot every 5 us. A zero-duration call (`total_us == 0`) performs a
+ * control-only tick so UI parameter changes take effect even at standstill.
+ *
+ * @param[in,out] e        Pointer to the simulation engine state.
+ * @param[in]     total_us Simulation duration to advance in microseconds.
+ */
 static void SimEngine_StepUs(SimEngine_t *e, uint32_t total_us)
 {
     uint32_t elapsed = 0U;
@@ -457,7 +574,19 @@ static void SimEngine_StepUs(SimEngine_t *e, uint32_t total_us)
     e->prev_spi_count = spi_now;
 }
 
-/* Dedicated concurrent real-time physics thread (runs independently of HTTP I/O) */
+/**
+ * @brief Background real-time physics worker thread entry point.
+ *
+ * Runs decoupled from HTTP request I/O so Web Worker polling never stalls
+ * physics integration. Measures monotonic wall-clock delta-t, scales it by
+ * `g_time_scale`, quantizes accumulated time into exact 5 us steps, and steps
+ * the SIL engine under `SimLock()`. Automatically idles with a 16 ms sleep when
+ * paused, when no client has polled within 1.2 s, or when the motor is completely
+ * at rest; otherwise sleeps 2 ms for smooth real-time pacing.
+ *
+ * @param[in] arg Unused thread start argument.
+ * @return 0 (Win32 `DWORD`) or NULL (POSIX `void *`) upon graceful shutdown.
+ */
 #ifdef _WIN32
 static DWORD WINAPI PhysicsThreadProc(LPVOID arg)
 #else
@@ -473,11 +602,13 @@ static void *PhysicsThreadProc(void *arg)
         uint64_t now_us = NowMonotonicUs();
         uint64_t dt_us  = (now_us > prev_us) ? (now_us - prev_us) : 0ULL;
         prev_us = now_us;
+        /* Clamp wall-clock delta to 35 ms to prevent huge catch-up bursts after OS stalls. */
         if (dt_us > 35000ULL) { dt_us = 35000ULL; }
 
         int should_sleep_long = 0;
         SimLock();
         {
+            /* Client watchdog: pause physics if no /api/frame or /api/step arrived in 1.2 s. */
             int client_active = (g_last_client_us != 0ULL) &&
                                 ((now_us - g_last_client_us) < 1200000ULL);
             Mtr_State_t st = Mtr_GetState(&g_eng.mtr);
@@ -499,6 +630,8 @@ static void *PhysicsThreadProc(void *arg)
             }
             else
             {
+                /* Accumulate fractional scaled time and dispatch exact 5 us multiples,
+                 * capped at 25 ms per iteration so the lock is released frequently for HTTP. */
                 rem_us += (double)dt_us * g_time_scale;
                 uint32_t step_us = (uint32_t)(rem_us / 5.0) * 5U;
                 if (step_us > 25000U) { step_us = 25000U; rem_us = 0.0; }
@@ -511,6 +644,7 @@ static void *PhysicsThreadProc(void *arg)
         }
         SimUnlock();
 
+        /* Sleep 16 ms when idle/paused to save CPU, or 2 ms during active simulation. */
         SimSleepMs(should_sleep_long ? 16U : 2U);
     }
 
@@ -524,6 +658,15 @@ static void *PhysicsThreadProc(void *arg)
 /* --------------------------------------------------------------------------
  * Minimal JSON extraction helpers
  * -------------------------------------------------------------------------- */
+
+/**
+ * @brief Extract a numeric floating-point value for a given key from a flat JSON body.
+ *
+ * @param[in]  json Null-terminated JSON text to scan.
+ * @param[in]  key  Unquoted JSON property name to look up.
+ * @param[out] out  Destination receiving the parsed `double` value on success.
+ * @return 1 if the key was found and parsed as a number; 0 otherwise.
+ */
 static int JsonGetDouble(const char *json, const char *key, double *out)
 {
     char pat[64];
@@ -541,6 +684,14 @@ static int JsonGetDouble(const char *json, const char *key, double *out)
     return 1;
 }
 
+/**
+ * @brief Extract a rounded integer value for a given key from a flat JSON body.
+ *
+ * @param[in]  json Null-terminated JSON text to scan.
+ * @param[in]  key  Unquoted JSON property name to look up.
+ * @param[out] out  Destination receiving the rounded `int` value on success.
+ * @return 1 if the key was found and parsed; 0 otherwise.
+ */
 static int JsonGetInt(const char *json, const char *key, int *out)
 {
     double v = 0.0;
@@ -552,13 +703,30 @@ static int JsonGetInt(const char *json, const char *key, int *out)
 /* --------------------------------------------------------------------------
  * Serialize simulation state + exact electromechanical knots for oscilloscope
  * -------------------------------------------------------------------------- */
+
+/**
+ * @brief Retrieve a sample from the 32768-entry ring buffer by oldest-relative index.
+ *
+ * Index 0 returns the oldest retained knot and `e->ring_count - 1` returns the
+ * most recently recorded knot, wrapping cleanly around `SIM_RING_CAP`.
+ *
+ * @param[in] e               Pointer to the simulation engine state.
+ * @param[in] age_from_oldest Zero-based offset from the oldest valid sample.
+ * @return Const pointer to the requested `SimSample_t` entry in `e->ring`.
+ */
 static const SimSample_t *RingGet(const SimEngine_t *e, uint32_t age_from_oldest)
 {
     uint32_t oldest = (e->ring_head + SIM_RING_CAP - e->ring_count) % SIM_RING_CAP;
     return &e->ring[(oldest + age_from_oldest) % SIM_RING_CAP];
 }
 
-/* Signed wrapped electrical angle difference (a - ref) in [-180, +180) deg */
+/**
+ * @brief Compute the signed shortest angular difference `(a - ref)` wrapped to [-180, +180) deg.
+ *
+ * @param[in] a   Measured electrical angle in degrees.
+ * @param[in] ref Reference trigger angle in degrees.
+ * @return Signed wrapped angle difference in degrees within [-180.0, +180.0).
+ */
 static double SignedAngleDiffDeg(double a, double ref)
 {
     double d = fmod(a - ref + 540.0, 360.0);
@@ -566,10 +734,29 @@ static double SignedAngleDiffDeg(double a, double ref)
     return d - 180.0;
 }
 
-/* Locate exact sub-knot-interpolated rotor-phase trigger window [t_base_0, t_base_1].
- * Triggering on continuous rotor electrical angle (anchored to circular-filtered
- * Sector 0 phase) eliminates 62.5 us 16 kHz ZC quantization jitter and prevents
- * false intra-cycle double-triggers. */
+/**
+ * @brief Locate the oscilloscope capture window [t_base_0, t_base_1] in the ring buffer.
+ *
+ * When triggered mode is active and the motor is running above 120 RPM, scans
+ * backward from the newest knot to detect exact crossings of the circular-IIR
+ * rotor trigger angle (anchored to Sector 0 entry), enforcing a 62% electrical
+ * cycle hold-off (`min_sep_knots`) to prevent false intra-cycle double-triggers,
+ * and linearly interpolates the exact sub-knot crossing timestamps (`edge_t_ms`).
+ * Falls back to a trailing free-run time window of @p window_ms milliseconds
+ * when untrigged, stopped, or insufficient cycles are buffered.
+ *
+ * @param[in]  e                 Pointer to the simulation engine state.
+ * @param[in]  st                Current motor controller state.
+ * @param[in]  scope_triggered   Non-zero to enable rotor-angle-locked triggering.
+ * @param[in]  trig_cycles       Requested number of electrical cycles (1..4).
+ * @param[in]  window_ms         Free-run fallback window duration in milliseconds.
+ * @param[out] out_base_start    Oldest-relative ring index of window start.
+ * @param[out] out_base_end      Oldest-relative ring index of window end (exclusive or edge).
+ * @param[out] out_t_base_0      Interpolated start timestamp of the base window (ms).
+ * @param[out] out_t_base_1      Interpolated end timestamp of the base window (ms).
+ * @param[out] out_is_triggered  Set to 1 if rotor-locked trigger succeeded; 0 for free-run.
+ * @param[out] out_actual_cycles Actual number of complete electrical cycles captured.
+ */
 static void FindScopeTriggerWindow(const SimEngine_t *e,
                                    Mtr_State_t st,
                                    int scope_triggered,
@@ -596,10 +783,12 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
         double ref_deg = fwd ? 0.0 : 240.0;
         if (e->trig_valid && e->trig_dir == (fwd ? 1 : -1))
         {
+            /* Reconstruct circular-filtered Sector 0 rotor angle in [0, 360) deg. */
             ref_deg = atan2(e->trig_sin, e->trig_cos) * (180.0 / 3.14159265358979323846);
             if (ref_deg < 0.0) { ref_deg += 360.0; }
         }
 
+        /* Compute minimum knot hold-off (62% of one electrical revolution) to reject noise. */
         double pole_pairs = (e->plant.params.pole_pairs > 0U) ? (double)e->plant.params.pole_pairs : 7.0;
         double expected_cyc_us = 60.0e6 / (abs_rpm * pole_pairs);
         int    min_sep_knots = (int)(expected_cyc_us / (double)SIM_PHYSICS_STEP_US * 0.62);
@@ -609,6 +798,7 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
         double edge_t_ms[6];
         int    edge_cnt = 0;
 
+        /* Scan backward from newest sample to collect (trig_cycles + 1) phase crossings. */
         for (int idx = (int)e->ring_count - 1; idx > 0 && edge_cnt < trig_cycles + 1; idx--)
         {
             if (edge_cnt > 0 && (edge_idx[edge_cnt - 1] - idx) < min_sep_knots)
@@ -622,8 +812,10 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
 
             if (fwd)
             {
+                /* Forward crossing: wrapped angle moves from negative to >= 0 across ref_deg. */
                 if (dp < 0.0 && dp > -90.0 && dc >= 0.0 && dc < 90.0)
                 {
+                    /* Sub-knot linear interpolation yields sub-microsecond trigger stability. */
                     double denom = dc - dp;
                     double frac  = (denom > 1e-9) ? (-dp / denom) : 0.0;
                     edge_idx[edge_cnt]  = idx;
@@ -633,6 +825,7 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
             }
             else
             {
+                /* Reverse crossing: wrapped angle moves from positive to <= 0 across ref_deg. */
                 if (dp > 0.0 && dp < 90.0 && dc <= 0.0 && dc > -90.0)
                 {
                     double denom = dp - dc;
@@ -646,6 +839,7 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
 
         if (edge_cnt >= 2)
         {
+            /* Oldest collected crossing is window start; newest crossing is window end. */
             act_cycles = edge_cnt - 1;
             base_start = (uint32_t)edge_idx[edge_cnt - 1];
             base_end   = (uint32_t)edge_idx[0];
@@ -657,6 +851,7 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
 
     if (!is_trig && e->ring_count > 1U)
     {
+        /* Free-run fallback: capture the trailing window_ms milliseconds of ring history. */
         double t_end = RingGet(e, e->ring_count - 1U)->t_ms;
         double t_min = t_end - window_ms;
         base_start = 0U;
@@ -683,6 +878,24 @@ static void FindScopeTriggerWindow(const SimEngine_t *e,
     *out_actual_cycles = act_cycles;
 }
 
+/**
+ * @brief Serialize the full simulation state and zoomed scope knots into a JSON payload.
+ *
+ * Used by `/api/step`, `/api/reset`, `/api/clear-fault`, and `/api/state`.
+ * Computes the continuous zoom interval `[tView0, tView1]` inside the triggered
+ * or free-run base window and exports up to `SIM_MAX_OUT_SAMPLES` (380) compact
+ * 16-field knot tuples with -48/+16 knot padding for frontend RL pre-settling.
+ *
+ * @param[in]  e               Pointer to the simulation engine state.
+ * @param[out] buf             Destination character buffer for JSON output.
+ * @param[in]  cap             Capacity of @p buf in bytes.
+ * @param[in]  scope_triggered Non-zero to enable rotor-angle-locked scope triggering.
+ * @param[in]  trig_cycles     Requested electrical cycles to display (clamped to 1..4).
+ * @param[in]  window_ms       Free-run time window in milliseconds.
+ * @param[in]  zoom_start      Normalized zoom start fraction in [0.0, 1.0].
+ * @param[in]  zoom_end        Normalized zoom end fraction in [0.0, 1.0].
+ * @return Number of bytes written into @p buf (excluding null terminator).
+ */
 static size_t BuildStateJson(const SimEngine_t *e,
                              char *buf,
                              size_t cap,
@@ -868,6 +1081,18 @@ static size_t BuildStateJson(const SimEngine_t *e,
 /* --------------------------------------------------------------------------
  * HTTP/1.1 Keep-Alive server helpers
  * -------------------------------------------------------------------------- */
+
+/**
+ * @brief Transmit an entire byte buffer over a connected TCP socket.
+ *
+ * Loops over partial `send()` completions until all @p len bytes are written
+ * or an error/disconnect occurs.
+ *
+ * @param[in] fd   Connected client socket descriptor.
+ * @param[in] data Pointer to the source byte buffer.
+ * @param[in] len  Number of bytes to transmit.
+ * @return 0 if all bytes were sent; -1 on socket error or peer disconnect.
+ */
 static int SendAll(sock_t fd, const char *data, size_t len)
 {
     size_t sent = 0;
@@ -880,6 +1105,17 @@ static int SendAll(sock_t fd, const char *data, size_t len)
     return 0;
 }
 
+/**
+ * @brief Format and transmit an HTTP/1.1 response header and optional body.
+ *
+ * @param[in] fd           Connected client socket descriptor.
+ * @param[in] status       Numeric HTTP status code (e.g. 200, 404).
+ * @param[in] status_text  Reason phrase matching @p status (e.g. "OK").
+ * @param[in] content_type MIME type string for the `Content-Type` header.
+ * @param[in] body         Pointer to the response body bytes (may be NULL if @p body_len == 0).
+ * @param[in] body_len     Length of @p body in bytes.
+ * @param[in] keep_alive   Non-zero to send `Connection: keep-alive`; 0 for `close`.
+ */
 static void SendHttpResponse(sock_t fd,
                              int status,
                              const char *status_text,
@@ -904,6 +1140,12 @@ static void SendHttpResponse(sock_t fd,
     }
 }
 
+/**
+ * @brief Map a static asset file extension to its HTTP MIME `Content-Type`.
+ *
+ * @param[in] path File path or filename to inspect.
+ * @return Constant MIME type string (defaults to `application/octet-stream`).
+ */
 static const char *MimeTypeOf(const char *path)
 {
     const char *ext = strrchr(path, '.');
@@ -917,6 +1159,16 @@ static const char *MimeTypeOf(const char *path)
     return "application/octet-stream";
 }
 
+/**
+ * @brief Serve a static frontend file from `g_web_dir` with directory-traversal protection.
+ *
+ * Maps `/` to `index.html`, rejects paths containing `..` or `\` with HTTP 403,
+ * enforces a 4 MiB file size cap, and streams the file with its detected MIME type.
+ *
+ * @param[in] fd         Connected client socket descriptor.
+ * @param[in] url_path   Sanitized URL path (query string already stripped).
+ * @param[in] keep_alive Non-zero to keep the HTTP/1.1 connection alive.
+ */
 static void ServeStaticFile(sock_t fd, const char *url_path, int keep_alive)
 {
     const char *rel = (strcmp(url_path, "/") == 0) ? "index.html" : (url_path + 1);
@@ -967,6 +1219,30 @@ static char g_resp_buf[SIM_RESP_BUF_SIZE];
 
 /* Zero-snprintf binary Float64Array frame builder (56 header doubles + out_n*16 knot doubles) */
 #define SIM_BIN_HDR_DOUBLES (56U)
+
+/**
+ * @brief Pack the simulation telemetry and zoomed scope knots into a binary Float64Array frame.
+ *
+ * Used by `POST /api/frame` for zero-`snprintf` 60 FPS streaming to the Web Worker.
+ * Binary layout (IEEE-754 little-endian `double`, native host byte order):
+ * - `out[0..55]`  (`SIM_BIN_HDR_DOUBLES`): magic version `20261205.0`, live motor/plant
+ *   telemetry, half-bridge modes, comparator/XOR states, MOSFET/shunt parameters,
+ *   trigger/zoom bounds (`tBase0..tView1`), exported knot count `out_n`, and `bemfSample`.
+ * - `out[56 .. 56 + out_n*16 - 1]`: `out_n` downsampled 16-double electromechanical knots
+ *   (up to `SIM_BIN_MAX_OUT_SAMPLES` = 1600) with demagnetization-mask aggregation across
+ *   decimated spans so brief inductive flyback pulses are preserved.
+ * Clears one-shot event pulses (`zc_event_pulse`, `spi_active`) after latching them.
+ *
+ * @param[in,out] e               Pointer to the simulation engine state.
+ * @param[out]    out             Destination `double` array buffer.
+ * @param[in]     max_doubles     Capacity of @p out in `double` elements.
+ * @param[in]     scope_triggered Non-zero to enable rotor-angle-locked scope triggering.
+ * @param[in]     trig_cycles     Requested electrical cycles to display (clamped to 1..4).
+ * @param[in]     window_ms       Free-run fallback window duration in milliseconds.
+ * @param[in]     zoom_start      Normalized zoom start fraction in [0.0, 1.0].
+ * @param[in]     zoom_end        Normalized zoom end fraction in [0.0, 1.0].
+ * @return Total payload size in bytes (`(56 + out_n * 16) * sizeof(double)`), or 0 if buffer is too small.
+ */
 static size_t BuildStateBinary(SimEngine_t *e,
                                double *out,
                                size_t max_doubles,
@@ -1029,11 +1305,13 @@ static size_t BuildStateBinary(SimEngine_t *e,
     double deg_start = zoom_start * (double)actual_cycles * 360.0;
     double deg_end   = zoom_end   * (double)actual_cycles * 360.0;
 
+    /* Latch and clear one-shot activity flags so each edge is reported once to the UI. */
     uint8_t zc_pulse   = e->zc_event_pulse;
     uint8_t spi_active = e->spi_active;
     e->zc_event_pulse  = 0U;
     e->spi_active      = 0U;
 
+    /* Pack 56-double fixed binary header (magic schema tag 20261205.0 at index 0). */
     out[0]  = 20261205.0;
     out[1]  = (double)e->sim_time_us * 0.001;
     out[2]  = (double)st;
@@ -1091,6 +1369,8 @@ static size_t BuildStateBinary(SimEngine_t *e,
     out[54] = (double)out_n;
     out[55] = (double)BldcMtrDrv_Hal_Gpio_GetBemfSampleMode();
 
+    /* Pack downsampled 16-double electromechanical knots; scan skipped knots in each
+     * decimation bucket so brief body-diode demagnetization pulses are never dropped. */
     for (uint32_t i = 0U; i < out_n; i++)
     {
         uint32_t src = (uint32_t)k0;
@@ -1140,6 +1420,21 @@ static size_t BuildStateBinary(SimEngine_t *e,
     return (SIM_BIN_HDR_DOUBLES + (size_t)out_n * 16U) * sizeof(double);
 }
 
+/**
+ * @brief Parse control and scope-window parameters from a JSON POST request body.
+ *
+ * Updates the global simulation engine (`g_eng`), pacing flags (`g_paused`,
+ * `g_time_scale`), and BEMF sampling mode in place, clamping every numeric
+ * input to safe physical bounds. Scope viewport parameters are returned via
+ * caller-provided output pointers.
+ *
+ * @param[in]     body        Null-terminated JSON request body string.
+ * @param[in,out] triggered   Scope trigger enable flag (0 = free-run, 1 = triggered).
+ * @param[in,out] trig_cycles Number of electrical cycles to capture (clamped 1..4).
+ * @param[in,out] window_ms   Free-run window duration in ms (clamped 0.5..75.0).
+ * @param[in,out] zoom_start  Normalized zoom start fraction.
+ * @param[in,out] zoom_end    Normalized zoom end fraction.
+ */
 static void ParseControlBody(const char *body,
                              int *triggered,
                              int *trig_cycles,
@@ -1235,6 +1530,25 @@ static void ParseControlBody(const char *body,
     }
 }
 
+/**
+ * @brief Dispatch a parsed HTTP/1.1 request to the SIL API endpoints or static file server.
+ *
+ * Supported routes:
+ * - `POST /api/frame`: enables concurrent background physics (`g_auto_run = 1`),
+ *   updates controls, and returns the binary `Float64Array` snapshot (`application/octet-stream`).
+ * - `POST /api/step`: switches to deterministic single-step mode (`g_auto_run = 0`),
+ *   advances by `stepUs`, and returns JSON.
+ * - `POST /api/reset`: resets firmware, HAL, and plant to initial standstill.
+ * - `POST /api/clear-fault`: clears inverter/firmware fault latches and returns JSON.
+ * - `GET  /api/state`: returns current state snapshot as JSON without stepping.
+ * - `GET  /<asset>`: serves static web frontend assets from `g_web_dir`.
+ *
+ * @param[in] fd         Connected client socket descriptor.
+ * @param[in] method     HTTP method token (e.g. "GET", "POST").
+ * @param[in] path       HTTP request target path (may include query string for GET).
+ * @param[in] body       Null-terminated request body string.
+ * @param[in] keep_alive Non-zero if the client requested HTTP/1.1 Keep-Alive.
+ */
 static void HandleHttpRequest(sock_t fd,
                               const char *method,
                               const char *path,
@@ -1361,6 +1675,16 @@ typedef struct
     size_t len;
 } ClientConn_t;
 
+/**
+ * @brief Parse and dispatch all complete HTTP/1.1 requests buffered for a client connection.
+ *
+ * Handles pipelined and keep-alive requests by locating `\r\n\r\n`, reading
+ * `Content-Length`, waiting for partial bodies, invoking `HandleHttpRequest()`,
+ * and shifting any remaining bytes to the front of `c->buf`.
+ *
+ * @param[in,out] c Pointer to the client connection state and receive buffer.
+ * @return 0 to keep the connection open (awaiting more data); -1 to close the socket.
+ */
 static int ProcessClientBuffer(ClientConn_t *c)
 {
     for (;;)
@@ -1413,6 +1737,12 @@ static int ProcessClientBuffer(ClientConn_t *c)
     }
 }
 
+/**
+ * @brief Auto-detect the web frontend directory relative to the current working directory.
+ *
+ * Probes standard relative paths for `index.html` and updates `g_web_dir` on
+ * the first match (can be overridden via `--web-dir`).
+ */
 static void AutoDetectWebDir(void)
 {
     static const char *k_candidates[] = {
@@ -1436,6 +1766,19 @@ static void AutoDetectWebDir(void)
     }
 }
 
+/**
+ * @brief Entry point for the BldcMtrDrv SIL Studio native HTTP/1.1 simulation server.
+ *
+ * Parses `--port` and `--web-dir`, initializes Winsock (on Windows) and the SIL
+ * engine, spawns the concurrent `PhysicsThreadProc` worker, binds a loopback
+ * TCP listener on `127.0.0.1:<port>`, and runs a single-threaded `select()`
+ * multiplexing loop with `TCP_NODELAY` for up to `SIM_MAX_CLIENTS` keep-alive
+ * clients until SIGINT/SIGTERM triggers graceful shutdown.
+ *
+ * @param[in] argc Command-line argument count.
+ * @param[in] argv Command-line argument vector.
+ * @return 0 on clean shutdown; 1 on socket or Winsock initialization failure.
+ */
 int main(int argc, char **argv)
 {
     int port = SIM_DEFAULT_PORT;

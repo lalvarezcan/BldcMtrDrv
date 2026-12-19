@@ -57,53 +57,137 @@ typedef struct
     volatile uint16_t isr_fault_pending;
 } Mtr_t;
 
-/** Initialize motor controller, sub-modules, callbacks, and pluggable gate driver. */
+/**
+ * @brief      Initialize the motor controller, sub-modules, HAL callbacks, and gate driver.
+ * @param[out] p_ctx          Pointer to the motor controller instance handle.
+ * @param[in]  p_gatedrv      Pointer to the pluggable gate-driver interface handle.
+ * @param[in]  p_initial_cal  Pointer to the initial analog sensor calibration parameters.
+ * @return     HAL_OK on success, HAL_ERR_PARAM on NULL pointer, or sub-module/driver error.
+ */
 Hal_Status_t Mtr_Init(Mtr_t *p_ctx,
                       const GateDrv_If_t *p_gatedrv,
                       const Sense_Cal_t *p_initial_cal);
 
-/** Execute one state-machine iteration (call from main loop or 1 ms task). */
+/**
+ * @brief         Execute one iteration of the sensorless BLDC state machine.
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ */
 void Mtr_Step(Mtr_t *p_ctx);
 
-/** Set commanded duty cycle (0..1000, 0.1% resolution) and direction. */
+/**
+ * @brief         Set the commanded PWM duty cycle and rotation direction.
+ * @param[in,out] p_ctx          Pointer to the motor controller instance handle.
+ * @param[in]     duty_permille  Commanded duty cycle in permille (0..1000, 0.1% resolution).
+ * @param[in]     dir            Commanded rotation direction (CTN_DIR_FORWARD or REVERSE).
+ */
 void Mtr_SetCommand(Mtr_t *p_ctx, uint16_t duty_permille, Ctn_Direction_t dir);
 
-/** Configure alignment strategy (ALIGN_CFG_MODE_FIXED or ALIGN_CFG_MODE_RANDOM). */
+/**
+ * @brief         Configure the forced alignment strategy used in MTR_STATE_ALIGN.
+ * @param[in,out] p_ctx         Pointer to the motor controller instance handle.
+ * @param[in]     align_mode    ALIGN_CFG_MODE_FIXED or ALIGN_CFG_MODE_RANDOM.
+ * @param[in]     fixed_sector  Target sector (0..5) when @p align_mode is fixed.
+ */
 void Mtr_SetAlignConfig(Mtr_t *p_ctx, uint8_t align_mode, uint8_t fixed_sector);
 
-/** Configure comparator phase-shift / phase advance (0..300 = 0.0..30.0 deg). */
+/**
+ * @brief         Configure comparator phase-shift compensation / electrical phase advance.
+ * @param[in,out] p_ctx    Pointer to the motor controller instance handle.
+ * @param[in]     deg_x10  Electrical phase advance in 0.1 deg units (0..300).
+ */
 void Mtr_SetPhaseAdvanceDegX10(Mtr_t *p_ctx, uint16_t deg_x10);
 
 /**
- * @brief  Switch PWM modulation mode (HAL_PWM_MODE_6PWM trapezoidal default
- *         or HAL_PWM_MODE_3PWM for future FOC) in both MCU HAL and GateDrv.
- *         Allowed only while in MTR_STATE_STANDSTILL.
+ * @brief         Switch PWM modulation mode (HAL_PWM_MODE_6PWM trapezoidal default
+ *                or HAL_PWM_MODE_3PWM for future FOC) in both MCU HAL and GateDrv.
+ *                Allowed only while in MTR_STATE_STANDSTILL.
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ * @param[in]     mode   Target PWM modulation mode.
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if not stopped,
+ *                or HAL/driver error code.
  */
 Hal_Status_t Mtr_SetPwmMode(Mtr_t *p_ctx, Hal_PwmMode_t mode);
 
-/** Read current state, faults, commanded duty, and atomic measurements. */
+/**
+ * @brief     Return the current motor controller FSM state.
+ * @param[in] p_ctx  Pointer to the motor controller instance handle.
+ * @return    Current Mtr_State_t value, or MTR_STATE_FAULT if @p p_ctx is NULL.
+ */
 Mtr_State_t Mtr_GetState(const Mtr_t *p_ctx);
+
+/**
+ * @brief     Return the latched fault bitmask (MTR_FAULT_* flags).
+ * @param[in] p_ctx  Pointer to the motor controller instance handle.
+ * @return    Bitmask of active/latched faults, or 0 if @p p_ctx is NULL.
+ */
 uint16_t    Mtr_GetFaultFlags(const Mtr_t *p_ctx);
+
+/**
+ * @brief     Atomically read the last commanded duty cycle.
+ * @param[in] p_ctx  Pointer to the motor controller instance handle.
+ * @return    Commanded duty cycle in permille (0..1000), or 0 if @p p_ctx is NULL.
+ */
 uint16_t    Mtr_GetCommandDuty(const Mtr_t *p_ctx);
+
+/**
+ * @brief      Atomically copy live motor measurements from the commutation engine.
+ * @param[in]  p_ctx  Pointer to the motor controller instance handle.
+ * @param[out] p_out  Pointer to the destination measurement snapshot structure.
+ */
 void        Mtr_GetMeasurements(const Mtr_t *p_ctx, Ctn_Measurements_t *p_out);
 
-/** Open-loop startup diagnostics of the last start (comparator polarity check). */
+/**
+ * @brief      Copy open-loop startup diagnostics and polarity verdict of the last start.
+ * @param[in]  p_ctx  Pointer to the motor controller instance handle.
+ * @param[out] p_out  Pointer to the destination startup diagnostic structure.
+ */
 void        Mtr_GetStartupDiag(const Mtr_t *p_ctx, Ctn_StartupDiag_t *p_out);
 
-/** Request immediate transition to FAULT state with given generic fault mask. */
+/**
+ * @brief         Force an immediate transition to MTR_STATE_FAULT with the given fault mask.
+ * @param[in,out] p_ctx        Pointer to the motor controller instance handle.
+ * @param[in]     fault_flags  Bitmask of MTR_FAULT_* flags to latch.
+ */
 void Mtr_RequestFault(Mtr_t *p_ctx, uint16_t fault_flags);
 
-/** ISR-safe notification for external gate-driver hardware fault (INTN). */
+/**
+ * @brief         ISR-safe handler for an external gate-driver hardware fault (INTN).
+ *                Immediately disables PWM outputs and flags the fault for Mtr_Step().
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ */
 void Mtr_NotifyExternalFault(Mtr_t *p_ctx);
 
-/** Explicit recovery from MTR_STATE_FAULT -> MTR_STATE_STANDSTILL (requires duty < 20). */
+/**
+ * @brief         Explicitly clear latched faults and transition from MTR_STATE_FAULT
+ *                to MTR_STATE_STANDSTILL once duty < MOTOR_CFG_STALL_RESET_DUTY and
+ *                DC bus voltage is within safe bounds.
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ * @return        HAL_OK on recovery, HAL_ERR_PARAM if NULL, HAL_ERR_BUSY if duty is high,
+ *                HAL_ERR_HW if VBUS is out of range, or gate-driver clear_faults error.
+ */
 Hal_Status_t Mtr_ClearFault(Mtr_t *p_ctx);
 
-/** Atomically update gate-driver CSA gain/direction and Sense calibration. */
+/**
+ * @brief         Atomically update gate-driver CSA gain/direction and Sense calibration.
+ * @param[in,out] p_ctx    Pointer to the motor controller instance handle.
+ * @param[in]     gain_vv  Target current-sense amplifier gain in V/V.
+ * @param[in]     dir      Target CSA direction mode (unidirectional or bidirectional).
+ * @return        HAL_OK on success, HAL_ERR_UNSUPPORTED if driver lacks CSA config, or error.
+ */
 Hal_Status_t Mtr_SetCsaConfig(Mtr_t *p_ctx, uint8_t gain_vv, GateDrv_CsaDir_t dir);
 
-/** Delegate periodic gate-driver cyclic task & watchdog service. */
+/**
+ * @brief         Delegate periodic gate-driver status polling / SPI cyclic task.
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ * @return        HAL_OK on success or no-op, HAL_ERR_PARAM if NULL, or driver error.
+ */
 Hal_Status_t Mtr_ServiceGateDriver(Mtr_t *p_ctx);
+
+/**
+ * @brief         Delegate external gate-driver / SBC watchdog servicing.
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ * @return        HAL_OK on success or no-op, HAL_ERR_PARAM if NULL, or driver error.
+ */
 Hal_Status_t Mtr_ServiceWatchdog(Mtr_t *p_ctx);
 
 #endif /* CORE_MTR_H */

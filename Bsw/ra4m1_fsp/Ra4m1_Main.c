@@ -40,12 +40,23 @@ volatile uint16_t g_dbg_hw_hbmode       = 0U;
 volatile uint16_t g_dbg_hw_msctrl       = 0U;
 
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
+/**
+ * @brief  Perform a direct synchronous SPI read of a TLE956x hardware register.
+ *
+ * Used during bring-up after initialization to capture true silicon register
+ * contents into debug globals rather than relying on RAM shadows.
+ *
+ * @param[in]  addr  7-bit TLE956x SPI register address to read.
+ * @return     16-bit register value read from the gate driver, or 0 if the
+ *             driver instance is unavailable or the transfer fails.
+ */
 static uint16_t Ra4m1_ReadTleRegDirect(uint8_t addr)
 {
     uint16_t       val   = 0U;
     TLE956x_Drv_t *p_drv = Bsp_Ra4m1_GetTle956xDrv();
     if (p_drv != NULL)
     {
+        /* Blocking 200 ms timeout SPI readback directly from TLE956x silicon. */
         (void)TLE956x_ReadRegSync(p_drv, addr, &val, 200000U);
     }
     return val;
@@ -54,6 +65,13 @@ static uint16_t Ra4m1_ReadTleRegDirect(uint8_t addr)
 
 void R_BSP_WarmStart(bsp_warm_start_event_t event);
 
+/**
+ * @brief  1 ms OS task hook for live diagnostic latching and heartbeat LED.
+ *
+ * Snapshots TLE956x shadow registers and GPT1 Phase-A compare/duty registers
+ * while the motor FSM is in ALIGN (2) or OPEN_LOOP (3), and toggles the
+ * Arduino UNO R4 Minima TX LED (P012) at 2 Hz as a visual liveness indicator.
+ */
 static void Ra4m1_Task1msHook(void)
 {
     uint32_t tick = Os_GetTickMs();
@@ -68,12 +86,14 @@ static void Ra4m1_Task1msHook(void)
             {
                 g_dbg_run_hbmode       = p_drv->shadow.hbmode.reg;
                 g_dbg_run_csa          = p_drv->shadow.csa.reg;
+                /* Accumulate any fault/status bits asserted in GEN_STAT. */
                 g_dbg_run_gen_stat_or |= p_drv->shadow.gen_stat.reg;
             }
         }
 #endif
         if (g_mon_state == 2U)
         {
+            /* Snapshot GPT1 GTIOC1B compare value and duty-forcing register. */
             g_dbg_run_gpt1_ccrb = R_GPT1->GTCCR[1];
             g_dbg_run_gpt1_ud   = R_GPT1->GTUDDTYC;
         }
@@ -89,6 +109,14 @@ static void Ra4m1_Task1msHook(void)
     }
 }
 
+/**
+ * @brief  Renesas FSP warm-start callback invoked by SystemInit().
+ *
+ * Configures all board IOPORT pin multiplexers once the C runtime (.data/.bss)
+ * is ready while preserving SWDIO (P108) and SWCLK (P300) for E2 Lite debug.
+ *
+ * @param[in]  event  FSP warm-start phase identifier (PRE_C or POST_C).
+ */
 void R_BSP_WarmStart(bsp_warm_start_event_t event)
 {
     if (BSP_WARM_START_POST_C == event)
@@ -99,6 +127,14 @@ void R_BSP_WarmStart(bsp_warm_start_event_t event)
     }
 }
 
+/**
+ * @brief  Renesas FSP application entry point.
+ *
+ * Initializes either the AUTOSAR RTE or standalone BldcMtrDrv complex driver,
+ * performs diagnostic SPI readbacks from TLE956x silicon, registers the 1 ms
+ * board hook, starts the portable 1 ms SysTick OS scheduler, and enters the
+ * never-returning cooperative super-loop.
+ */
 void hal_entry(void)
 {
 #ifdef BLDCMTRDRV_AUTOSAR_RTE
@@ -126,6 +162,11 @@ void hal_entry(void)
     Os_Run();
 }
 
+/**
+ * @brief  Standard C entry point delegating to FSP hal_entry().
+ *
+ * @return 0 (not expected to return under normal execution).
+ */
 int main(void)
 {
     hal_entry();
@@ -140,12 +181,26 @@ int _lseek(int file, int ptr, int dir);
 int _read(int file, char *ptr, int len);
 int _write(int file, char *ptr, int len);
 
+/**
+ * @brief  Bare-metal newlib-nano _close() syscall stub.
+ *
+ * @param[in]  file  File descriptor (unused).
+ * @return     Always -1 (closing descriptors is unsupported).
+ */
 int _close(int file)
 {
     (void)file;
     return -1;
 }
 
+/**
+ * @brief  Bare-metal newlib-nano _lseek() syscall stub.
+ *
+ * @param[in]  file  File descriptor (unused).
+ * @param[in]  ptr   Byte offset (unused).
+ * @param[in]  dir   Seek origin (unused).
+ * @return     Always 0.
+ */
 int _lseek(int file, int ptr, int dir)
 {
     (void)file;
@@ -154,6 +209,14 @@ int _lseek(int file, int ptr, int dir)
     return 0;
 }
 
+/**
+ * @brief  Bare-metal newlib-nano _read() syscall stub.
+ *
+ * @param[in]  file  File descriptor (unused).
+ * @param[out] ptr   Destination buffer (unused).
+ * @param[in]  len   Maximum byte count (unused).
+ * @return     Always 0 (EOF).
+ */
 int _read(int file, char *ptr, int len)
 {
     (void)file;
@@ -162,6 +225,14 @@ int _read(int file, char *ptr, int len)
     return 0;
 }
 
+/**
+ * @brief  Bare-metal newlib-nano _write() syscall stub.
+ *
+ * @param[in]  file  File descriptor (unused).
+ * @param[in]  ptr   Source buffer (unused).
+ * @param[in]  len   Number of bytes to discard.
+ * @return     Echoes @p len to report nominal write completion.
+ */
 int _write(int file, char *ptr, int len)
 {
     (void)file;

@@ -39,7 +39,11 @@
 #define BSP_PWM_TIMER_CLOCK_HZ      (48000000U)
 #define BSP_TMR_TICK_FREQ_HZ        (48000000U)
 
-/* Analog front-end & TLE9563-3QX BLDC Shield parameters (UNO R4 Minima 5 V) */
+/* Analog front-end & TLE9563-3QX BLDC Shield parameters (UNO R4 Minima 5 V):
+ *   CSA calibration: I_mA = (V_cso_mV - VCC1/5 - Vos) * 1000 / (40 * 5 mOhm)
+ *                         = (V_cso_mV - 1000) * 5 mA/mV (unidirectional, 200 mV/A).
+ *   VBUS fallback:   V_bus_mV = (raw * 5000 / 4095) * (833 / 100)
+ *                    => raw = 1770 yields ~18003 mV (18.0 V nominal). */
 #define BSP_ADC_REF_MV              (5000)    /**< UNO R4 Minima AVCC0 = 5.0 V  */
 #define BSP_ADC_COUNTS_MAX          (4095U)   /**< 12-bit ADC0 full-scale       */
 #define BSP_ADC_CH_CSA              (22U)     /**< A5 = P100 = ADC0 AN022 (CSO) */

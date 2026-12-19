@@ -10,66 +10,109 @@
 
 #include "BldcMtrDrv_Hal_types.h"
 
-/** External fault interrupt callback signature (ISR context). */
+/**
+ * @brief         External fault interrupt callback signature (ISR context).
+ * @param[in,out] p_user_ctx  Opaque user pointer supplied at registration.
+ */
 typedef void (*Hal_Gpio_FaultCb_t)(void *p_user_ctx);
 
 /**
- * @brief  BEMF XOR zero-crossing edge-capture callback signature (ISR context).
- * @param  edge             Detected edge (HAL_GPIO_EDGE_RISING or FALLING).
- * @param  timestamp_ticks  Free-running CPU/timer tick capture at edge instant.
- * @param  p_user_ctx       Opaque user pointer supplied at registration.
+ * @brief         BEMF XOR zero-crossing edge-capture callback signature (ISR context).
+ * @param[in]     edge             Detected edge (HAL_GPIO_EDGE_RISING or FALLING).
+ * @param[in]     timestamp_ticks  Free-running CPU/timer tick capture at edge instant.
+ * @param[in,out] p_user_ctx       Opaque user pointer supplied at registration.
  */
 typedef void (*Hal_Gpio_ZcCb_t)(Hal_Gpio_Edge_t edge,
                                 uint32_t timestamp_ticks,
                                 void *p_user_ctx);
 
-/** Initialize motor-control GPIO pins (inputs/outputs in safe state). */
+/**
+ * @brief  Initialize motor-control GPIO pins (inputs/outputs in safe default state).
+ * @return HAL_OK on success, or HAL_ERR_HW on pin configuration failure.
+ */
 Hal_Status_t BldcMtrDrv_Hal_Gpio_Init(void);
 
-/** Read a logical GPIO input pin (ISR-safe, deterministic latency). */
+/**
+ * @brief     Read a logical GPIO input pin (ISR-safe, deterministic latency).
+ * @param[in] pin  Logical GPIO pin identifier.
+ * @return    0U for logic low, 1U for logic high.
+ */
 uint8_t BldcMtrDrv_Hal_Gpio_Read(Hal_PinId_t pin);
 
-/** Write a logical GPIO output pin (0 = low, non-zero = high). */
+/**
+ * @brief     Write a logical GPIO output pin.
+ * @param[in] pin    Logical GPIO pin identifier.
+ * @param[in] level  Output logic level (0 = low, non-zero = high).
+ */
 void BldcMtrDrv_Hal_Gpio_Write(Hal_PinId_t pin, uint8_t level);
 
-/** Register an external fault interrupt callback for a logical pin. */
+/**
+ * @brief     Register an external fault interrupt callback for a logical pin.
+ * @param[in] pin         Logical fault input pin identifier.
+ * @param[in] cb          Fault ISR callback function pointer (may be NULL to unregister).
+ * @param[in] p_user_ctx  Opaque context pointer forwarded to @p cb.
+ */
 void BldcMtrDrv_Hal_Gpio_RegisterFaultCb(Hal_PinId_t pin,
                               Hal_Gpio_FaultCb_t cb,
                               void *p_user_ctx);
 
-/** Enable the external fault interrupt after system initialization. */
+/**
+ * @brief     Enable the external fault interrupt after system initialization.
+ * @param[in] pin  Logical fault input pin identifier.
+ */
 void BldcMtrDrv_Hal_Gpio_EnableFaultIrq(Hal_PinId_t pin);
 
 /**
- * @brief  Select BEMF sensing topology inside HAL:
- *         - HAL_BEMF_MODE_HW_XOR:      1-pin external physical XOR gate.
- *         - HAL_BEMF_MODE_SW_XOR_3PIN: 3 comparator pins (COMP_A/B/C) combined
- *           via software XOR (A ^ B ^ C) in HAL so Core receives identical
- *           alternating rising/falling ZC callbacks on HAL_PIN_BEMF_XOR.
+ * @brief     Select BEMF sensing topology inside HAL:
+ *            - HAL_BEMF_MODE_HW_XOR:      1-pin external physical XOR gate.
+ *            - HAL_BEMF_MODE_SW_XOR_3PIN: 3 comparator pins (COMP_A/B/C) combined
+ *              via software XOR (A ^ B ^ C) in HAL so Core receives identical
+ *              alternating rising/falling ZC callbacks on HAL_PIN_BEMF_XOR.
+ * @param[in] mode  Target BEMF sensing topology.
  */
 void BldcMtrDrv_Hal_Gpio_SetBemfMode(Hal_BemfMode_t mode);
 
-/** Return currently active HAL BEMF sensing mode. */
+/**
+ * @brief  Return the currently active HAL BEMF sensing topology mode.
+ * @return Active Hal_BemfMode_t setting.
+ */
 Hal_BemfMode_t BldcMtrDrv_Hal_Gpio_GetBemfMode(void);
 
 /**
- * @brief  Select BEMF digital pin sampling trigger inside HAL:
- *         - HAL_BEMF_SAMPLE_EXT_IRQ (default): external pin rising/falling IRQ.
- *         - HAL_BEMF_SAMPLE_PWM_16KHZ: synchronous pin read inside the 16 kHz
- *           master PWM period ISR (external pin IRQs remain masked).
+ * @brief     Select BEMF digital pin sampling trigger inside HAL:
+ *            - HAL_BEMF_SAMPLE_EXT_IRQ (default): external pin rising/falling IRQ.
+ *            - HAL_BEMF_SAMPLE_PWM_16KHZ: synchronous pin read inside the 16 kHz
+ *              master PWM period ISR (external pin IRQs remain masked).
+ * @param[in] sample_mode  Target BEMF sampling trigger mode.
  */
 void BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(Hal_BemfSampleMode_t sample_mode);
 
-/** Return currently active HAL BEMF sampling trigger mode. */
+/**
+ * @brief  Return the currently active HAL BEMF sampling trigger mode.
+ * @return Active Hal_BemfSampleMode_t setting.
+ */
 Hal_BemfSampleMode_t BldcMtrDrv_Hal_Gpio_GetBemfSampleMode(void);
 
-/** Register the BEMF XOR rising/falling edge capture callback. */
+/**
+ * @brief     Register the BEMF XOR rising/falling edge capture callback.
+ * @param[in] pin         Logical BEMF XOR pin identifier (HAL_PIN_BEMF_XOR).
+ * @param[in] cb          Zero-crossing ISR callback function pointer.
+ * @param[in] p_user_ctx  Opaque context pointer forwarded to @p cb.
+ */
 void BldcMtrDrv_Hal_Gpio_RegisterZcCb(Hal_PinId_t pin,
                            Hal_Gpio_ZcCb_t cb,
                            void *p_user_ctx);
 
-/** Enable/disable edge capture interrupts on the BEMF XOR input pin. */
+/**
+ * @brief     Enable edge capture interrupts (or synchronous ZC dispatch) on the BEMF XOR pin.
+ * @param[in] pin  Logical BEMF XOR pin identifier.
+ */
 void BldcMtrDrv_Hal_Gpio_EnableZcIrq(Hal_PinId_t pin);
+
+/**
+ * @brief     Disable edge capture interrupts (or synchronous ZC dispatch) on the BEMF XOR pin.
+ * @param[in] pin  Logical BEMF XOR pin identifier.
+ */
 void BldcMtrDrv_Hal_Gpio_DisableZcIrq(Hal_PinId_t pin);
 
 /**

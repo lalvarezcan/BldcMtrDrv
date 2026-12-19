@@ -23,21 +23,42 @@
 #include <stdlib.h>
 #include <string.h>
 
+/**
+ * @brief Check whether a regular file exists at the given Windows path.
+ *
+ * @param[in] path Null-terminated ANSI filesystem path to inspect.
+ * @return Non-zero (1) if the path exists and is not a directory; 0 otherwise.
+ */
 static int FileExistsA(const char *path)
 {
     DWORD attr = GetFileAttributesA(path);
     return (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY));
 }
 
+/**
+ * @brief Check whether a directory exists at the given Windows path.
+ *
+ * @param[in] path Null-terminated ANSI filesystem path to inspect.
+ * @return Non-zero (1) if the path exists and is a directory; 0 otherwise.
+ */
 static int DirExistsA(const char *path)
 {
     DWORD attr = GetFileAttributesA(path);
     return (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY));
 }
 
-/* Pick preferred_port if available on 127.0.0.1, otherwise ask OS for a free ephemeral port. */
+/**
+ * @brief Select an available TCP port on the loopback interface (127.0.0.1).
+ *
+ * Attempts to bind @p preferred_port first; if that port is already in use,
+ * binds port 0 so the OS assigns a free ephemeral port and returns it.
+ *
+ * @param[in] preferred_port Desired TCP port number (e.g. 8080).
+ * @return Available TCP port number on 127.0.0.1, or @p preferred_port if both probes fail.
+ */
 static int FindAvailablePort(int preferred_port)
 {
+    /* Probe preferred port first, then port 0 (OS-assigned ephemeral port) as fallback. */
     int candidates[2] = { preferred_port, 0 };
     for (int i = 0; i < 2; i++)
     {
@@ -53,6 +74,7 @@ static int FindAvailablePort(int preferred_port)
         if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) == 0)
         {
             int len = (int)sizeof(addr);
+            /* Query the kernel-assigned port (essential when candidates[i] == 0). */
             if (getsockname(s, (struct sockaddr *)&addr, &len) == 0)
             {
                 int port = (int)ntohs(addr.sin_port);
@@ -65,7 +87,13 @@ static int FindAvailablePort(int preferred_port)
     return preferred_port;
 }
 
-/* Wait until 127.0.0.1:<port> accepts a TCP connection (up to timeout_ms). */
+/**
+ * @brief Poll 127.0.0.1 until the SIL HTTP server begins accepting TCP connections.
+ *
+ * @param[in] port       Loopback TCP port the SIL server is expected to bind.
+ * @param[in] timeout_ms Maximum wait duration in milliseconds before giving up.
+ * @return 1 if a TCP connection succeeded within @p timeout_ms; 0 on timeout.
+ */
 static int WaitForServerReady(int port, int timeout_ms)
 {
     int elapsed = 0;
@@ -81,24 +109,37 @@ static int WaitForServerReady(int port, int timeout_ms)
             addr.sin_port = htons((u_short)port);
             if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) == 0)
             {
+                /* Server socket is listening and accepting connections. */
                 closesocket(s);
                 return 1;
             }
             closesocket(s);
         }
+        /* Retry every 25 ms to keep startup latency low without busy-spinning. */
         Sleep(25);
         elapsed += 25;
     }
     return 0;
 }
 
-/* Query Windows App Paths registry for a browser executable. */
+/**
+ * @brief Resolve a browser executable path from the Windows App Paths registry key.
+ *
+ * Checks both HKEY_LOCAL_MACHINE and HKEY_CURRENT_USER hives and verifies that
+ * the resolved file exists on disk.
+ *
+ * @param[in]  exe_name Executable filename to look up (e.g. "msedge.exe").
+ * @param[out] out      Destination buffer receiving the resolved full path.
+ * @param[in]  cap      Capacity of @p out in bytes.
+ * @return 1 if a valid existing executable path was found; 0 otherwise.
+ */
 static int QueryRegAppPath(const char *exe_name, char *out, size_t cap)
 {
     char key_path[256];
     snprintf(key_path, sizeof(key_path),
              "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\%s", exe_name);
 
+    /* Prefer machine-wide registration before per-user registration. */
     HKEY roots[2] = { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER };
     for (int r = 0; r < 2; r++)
     {
@@ -107,6 +148,7 @@ static int QueryRegAppPath(const char *exe_name, char *out, size_t cap)
         {
             DWORD type = 0;
             DWORD size = (DWORD)cap;
+            /* Query the unnamed default value (NULL) which holds the full executable path. */
             LONG res = RegQueryValueExA(hk, NULL, NULL, &type, (LPBYTE)out, &size);
             RegCloseKey(hk);
             if (res == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && FileExistsA(out))
@@ -118,9 +160,19 @@ static int QueryRegAppPath(const char *exe_name, char *out, size_t cap)
     return 0;
 }
 
-/* Locate a Chromium-based app-window runtime (Edge preferred on Windows, then Chrome / Brave). */
+/**
+ * @brief Locate a Chromium-based runtime supporting chromeless `--app` windows.
+ *
+ * Searches in priority order: Windows App Paths registry (Edge, Chrome, Brave),
+ * standard Program Files install locations, and per-user `%LOCALAPPDATA%` Chrome.
+ *
+ * @param[out] out Destination buffer receiving the executable path.
+ * @param[in]  cap Capacity of @p out in bytes.
+ * @return 1 if a supported browser runtime was found; 0 otherwise.
+ */
 static int FindAppWindowRuntime(char *out, size_t cap)
 {
+    /* 1. Try Windows App Paths registry (Edge preferred on Windows, then Chrome/Brave). */
     static const char *k_reg_names[] = { "msedge.exe", "chrome.exe", "brave.exe" };
     for (size_t i = 0; i < sizeof(k_reg_names) / sizeof(k_reg_names[0]); i++)
     {
@@ -130,6 +182,7 @@ static int FindAppWindowRuntime(char *out, size_t cap)
         }
     }
 
+    /* 2. Fall back to well-known system-wide installation directories. */
     static const char *k_paths[] = {
         "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
         "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -146,6 +199,7 @@ static int FindAppWindowRuntime(char *out, size_t cap)
         }
     }
 
+    /* 3. Finally check per-user Chrome installation under LOCALAPPDATA. */
     const char *local_app = getenv("LOCALAPPDATA");
     if (local_app && local_app[0] != '\0')
     {
@@ -155,12 +209,26 @@ static int FindAppWindowRuntime(char *out, size_t cap)
     return 0;
 }
 
-/* Locate companion bldcmtrdrv_sim_server.exe and Tools/SimServer/web relative to this executable. */
+/**
+ * @brief Locate the companion SIL server executable and web frontend directory.
+ *
+ * Resolves `bldcmtrdrv_sim_server.exe` next to the launcher (or in `build/`)
+ * and finds `index.html` either in @p web_override or standard relative paths.
+ *
+ * @param[in]  exe_dir      Directory containing this launcher executable.
+ * @param[in]  web_override Optional CLI `--web-dir` override (may be empty/NULL).
+ * @param[out] server_exe   Destination buffer for the SIL server executable path.
+ * @param[in]  server_cap   Capacity of @p server_exe in bytes.
+ * @param[out] web_dir      Destination buffer for the canonical web frontend directory.
+ * @param[in]  web_cap      Capacity of @p web_dir in bytes.
+ * @return 1 if both the server binary and frontend directory were found; 0 otherwise.
+ */
 static int LocateAssets(const char *exe_dir,
                         const char *web_override,
                         char *server_exe, size_t server_cap,
                         char *web_dir, size_t web_cap)
 {
+    /* Look for the SIL backend adjacent to the launcher, then under build/. */
     snprintf(server_exe, server_cap, "%s\\bldcmtrdrv_sim_server.exe", exe_dir);
     if (!FileExistsA(server_exe))
     {
@@ -168,12 +236,14 @@ static int LocateAssets(const char *exe_dir,
         if (!FileExistsA(server_exe)) { return 0; }
     }
 
+    /* Honor an explicit --web-dir override if it points to an existing directory. */
     if (web_override && web_override[0] != '\0' && DirExistsA(web_override))
     {
         snprintf(web_dir, web_cap, "%s", web_override);
         return 1;
     }
 
+    /* Probe standard relative layouts (repo root, build/, build/Release/, packaged). */
     char cand[MAX_PATH * 2];
     const char *rel_paths[] = {
         "Tools\\SimServer\\web",
@@ -195,6 +265,21 @@ static int LocateAssets(const char *exe_dir,
     return 0;
 }
 
+/**
+ * @brief Win32 GUI entry point for the BldcMtrDrv SIL Studio desktop launcher.
+ *
+ * Parses optional CLI flags (`--browser`, `--port`, `--web-dir`), spawns the
+ * C99 SIL server invisibly inside a kill-on-close Win32 Job Object, waits for
+ * loopback readiness, and launches either a dedicated chromeless Edge/Chromium
+ * `--app` window or the default system browser. Blocks until the UI closes and
+ * tears down the backend process cleanly.
+ *
+ * @param[in] hInstance     Handle to the current application instance (unused).
+ * @param[in] hPrevInstance Handle to the previous instance (always NULL, unused).
+ * @param[in] lpCmdLine     ANSI command-line string (unused; parsed via wide API).
+ * @param[in] nCmdShow      Initial window show state (unused).
+ * @return 0 on normal exit; 1 if initialization, asset discovery, or server startup fails.
+ */
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
     (void)hInstance;
@@ -261,7 +346,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     int port = FindAvailablePort(preferred_port);
 
-    /* Create a Win32 Job Object so closing the desktop app always stops the SIL server cleanly */
+    /* Create a Win32 Job Object with KILL_ON_JOB_CLOSE so even an unexpected
+     * launcher crash or Task Manager termination automatically reaps the SIL server. */
     HANDLE hJob = CreateJobObjectA(NULL, NULL);
     if (hJob)
     {
@@ -271,7 +357,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
     }
 
-    /* Spawn the C99 SIL backend invisibly (CREATE_NO_WINDOW) */
+    /* Spawn the C99 SIL backend invisibly (CREATE_NO_WINDOW) and suspended
+     * (CREATE_SUSPENDED) so it can be bound to the Job Object before its first
+     * instruction executes, avoiding any orphan-process race window. */
     char srv_cmd[MAX_PATH * 4];
     snprintf(srv_cmd, sizeof(srv_cmd), "\"%s\" --port %d --web-dir \"%s\"", server_exe, port, web_dir);
 
@@ -291,6 +379,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         return 1;
     }
 
+    /* Bind backend to Job Object, then resume its main thread and release thread handle. */
     if (hJob)
     {
         AssignProcessToJobObject(hJob, srv_pi.hProcess);
@@ -298,6 +387,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     ResumeThread(srv_pi.hThread);
     CloseHandle(srv_pi.hThread);
 
+    /* Wait up to 5 s for the HTTP listener to come up before opening the UI. */
     if (!WaitForServerReady(port, 5000))
     {
         TerminateProcess(srv_pi.hProcess, 1);
@@ -330,6 +420,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         }
         CreateDirectoryA(base_dir, NULL);
 
+        /* Named session mutex arbitrates ownership of the shared persistent profile:
+         * if a second instance starts concurrently, it receives a PID-scoped profile
+         * so Chromium spawns an independent process instead of delegating to the first
+         * instance and exiting immediately (which would prematurely terminate our server). */
         HANDLE hMutex = CreateMutexA(NULL, FALSE, "Local\\BldcMtrDrvSILStudio_PrimaryProfile");
         int is_primary = (hMutex != NULL && GetLastError() != ERROR_ALREADY_EXISTS);
 
@@ -344,6 +438,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                      base_dir, (unsigned long)GetCurrentProcessId());
         }
 
+        /* Launch Edge/Chromium in chromeless --app mode with hardware-accelerated
+         * 2D canvas rendering for 60 FPS oscilloscope traces and Edge chrome disabled. */
         char app_cmd[MAX_PATH * 6];
         snprintf(app_cmd, sizeof(app_cmd),
                  "\"%s\" --app=%s --window-size=1480,920 "
@@ -365,7 +461,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         {
             launched_desktop = 1;
             CloseHandle(app_pi.hThread);
-            /* Block silently until the user closes the standalone desktop window */
+            /* Block silently until the user closes the standalone desktop window;
+             * once it exits, execution falls through to stop the background SIL server. */
             WaitForSingleObject(app_pi.hProcess, INFINITE);
             CloseHandle(app_pi.hProcess);
         }

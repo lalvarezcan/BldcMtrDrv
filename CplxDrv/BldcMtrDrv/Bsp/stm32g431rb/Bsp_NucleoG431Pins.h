@@ -45,7 +45,11 @@
 #define BSP_PWM_PERIOD_COUNTS       (5312U)    /**< 170 MHz / (2 * 5312) = 16001.5 Hz */
 #define BSP_TMR_TICK_FREQ_HZ        (170000000U)
 
-/* Analog front-end & Gate Driver / TLE9563 parameters (NUCLEO-G431RB 3.3 V ADC) */
+/* Analog front-end & Gate Driver / TLE9563 parameters (NUCLEO-G431RB 3.3 V ADC):
+ *   CSA calibration: I_mA = (V_cso_mV - VCC1/5 - Vos) * 1000 / (40 * 5 mOhm)
+ *                         = (V_cso_mV - 1000) * 5 mA/mV (unidirectional, 200 mV/A).
+ *   VBUS scaling:    V_bus_mV = (raw * 3300 / 4095) * (11 / 1)
+ *                    => raw = 2034 yields ~18029 mV (~18.0 V nominal). */
 #define BSP_ADC_REF_MV              (3300)     /**< NUCLEO-G431RB VDDA/VREF+ = 3.3 V  */
 #define BSP_ADC_COUNTS_MAX          (4095U)    /**< 12-bit ADC1 full-scale            */
 #define BSP_ADC_CH_CSA              (6U)       /**< PC0 (A5) = ADC1_IN6 (CSO)         */

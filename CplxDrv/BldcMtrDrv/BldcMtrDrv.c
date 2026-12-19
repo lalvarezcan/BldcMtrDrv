@@ -46,6 +46,9 @@ volatile uint8_t  g_mon_diag_polarity         = 0U;   /**< Ctn_PolarityVerdict_t
 
 /**
  * @brief  AUTOSAR Init Runnable: initializes BSP, GateDrv, Motor FSM, and Telemetry.
+ *         Updates g_mon_init_status with progress breadcrumbs (0x10 -> 0x20 -> 0x30 -> 1)
+ *         or error codes (0xE1 = BSP failure, 0xE2 = Mtr/SPI init failure) for SWD triage.
+ * @return None.
  */
 FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Init(void)
 {
@@ -65,6 +68,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Init(void)
     g_mon_init_status = 0x30U; /* Calling Mtr_Init (TLE9563 SPI init) */
     if (Mtr_Init(&g_motor, &gatedrv, &initial_cal) != HAL_OK)
     {
+        /* Snapshot fault state immediately so live-watch shows the root cause */
         g_mon_init_status = 0xE2U;
         g_mon_state       = (uint8_t)Mtr_GetState(&g_motor);
         g_mon_fault_flags = Mtr_GetFaultFlags(&g_motor);
@@ -74,8 +78,10 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Init(void)
 }
 
 /**
- * @brief  Fast sub-millisecond runnable (e.g. 50 us): steps IPD (150 us pulse)
- *         and Open-Loop commutation ramp with microsecond timing accuracy.
+ * @brief  Fast sub-millisecond runnable (e.g. 50 us): drains queued gate-driver SPI
+ *         commands, steps IPD (150 us pulse) and Open-Loop commutation ramp with
+ *         microsecond timing accuracy, and tracks peak current and pre-fault state.
+ * @return None.
  */
 FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_FastStep(void)
 {
@@ -87,6 +93,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_FastStep(void)
 
     Mtr_Step(&g_motor);
     {
+        /* Record the last active non-STANDSTILL / non-FAULT state for post-mortem triage */
         uint8_t st = (uint8_t)Mtr_GetState(&g_motor);
         if ((st != (uint8_t)MTR_STATE_FAULT) && (st != (uint8_t)MTR_STATE_STANDSTILL))
         {
@@ -94,6 +101,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_FastStep(void)
         }
     }
 
+    /* Latch peak absolute shunt current observed during fast IPD / startup transients */
     Mtr_GetMeasurements(&g_motor, &meas);
     abs_i = (meas.current_mA >= 0) ? meas.current_mA : -meas.current_mA;
     if (abs_i > g_mon_peak_curr_mA)
@@ -103,9 +111,11 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_FastStep(void)
 }
 
 /**
- * @brief  AUTOSAR 1 ms Cyclic Runnable: steps BLDC motor state machine,
- *         updates measurements, enqueues non-blocking telemetry, and refreshes MCU WDT.
- *         Scheduled by Os/ in the 1 ms task.
+ * @brief  AUTOSAR 1 ms Cyclic Runnable: consumes motor commands (RTE or live-watch),
+ *         handles fault clearing and auto-recovery, steps the BLDC motor FSM, mirrors
+ *         measurements and startup diagnostics to live-watch and RTE, enqueues UART
+ *         telemetry, and refreshes the MCU hardware watchdog.
+ * @return None.
  */
 FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
 {
@@ -119,17 +129,21 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     g_mon_heartbeat_1ms++;
 
 #ifdef BLDCMTRDRV_AUTOSAR_RTE
+    /* Pull commanded duty, direction, and one-shot fault-clear from RTE Required Ports */
     (void)Rte_Read_RP_MotorCmd_DutyPermille(&cmd_duty);
     (void)Rte_Read_RP_MotorCmd_Direction(&cmd_dir_raw);
     (void)Rte_Read_RP_MotorCmd_ClearFault(&cmd_clear_fault);
+    /* Mirror RTE commands into live-watch globals for debugger visibility */
     g_cmd_duty_permille = cmd_duty;
     g_cmd_direction     = cmd_dir_raw;
+    /* Allow direct SWD live-watch fault clear to OR with RTE fault-clear request */
     if (g_cmd_clear_fault != 0U)
     {
         cmd_clear_fault   = 1U;
         g_cmd_clear_fault = 0U;
     }
 #else
+    /* Standalone (non-RTE) mode: consume one-shot debugger fault-clear write */
     if (g_cmd_clear_fault != 0U)
     {
         g_cmd_clear_fault = 0U;
@@ -138,6 +152,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
 
     cmd_dir = (cmd_dir_raw != 0U) ? CTN_DIR_REVERSE : CTN_DIR_FORWARD;
 
+    /* Clamp duty command to valid PWM permille range before passing to Mtr FSM */
     if (cmd_duty > HAL_PWM_DUTY_MAX)
     {
         cmd_duty            = HAL_PWM_DUTY_MAX;
@@ -167,6 +182,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
         }
     }
 
+    /* Update live-watch telemetry globals from latest motor measurements */
     Mtr_GetMeasurements(&g_motor, &meas);
     abs_i = (meas.current_mA >= 0) ? meas.current_mA : -meas.current_mA;
     if (abs_i > g_mon_peak_curr_mA)
@@ -181,6 +197,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     g_mon_sector      = meas.sector;
     g_mon_zc_count    = meas.valid_zc_count;
     {
+        /* Copy open-loop startup ZC / polarity diagnostics into live-watch globals */
         Ctn_StartupDiag_t diag;
         uint8_t           k;
         Mtr_GetStartupDiag(&g_motor, &diag);
@@ -195,6 +212,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     }
 
 #ifdef BLDCMTRDRV_AUTOSAR_RTE
+    /* Publish feedback signals to App/SpeedController via RTE Provided Ports */
     (void)Rte_Write_PP_MotorFeedback_SpeedRpm(meas.speed_rpm);
     (void)Rte_Write_PP_MotorFeedback_CurrentMa(meas.current_mA);
     (void)Rte_Write_PP_MotorFeedback_VbusMv(meas.vbus_mV);
@@ -211,6 +229,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
                       g_mon_fault_flags,
                       meas.sector);
 
+    /* Refresh MCU hardware watchdog (external SBC watchdog is serviced at 10 ms) */
 #ifdef BLDCMTRDRV_AUTOSAR_RTE
     (void)Rte_Call_CS_BswWdog_Refresh();
 #else
@@ -222,6 +241,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
  * @brief  AUTOSAR 10 ms Cyclic Runnable: executes the Gate Driver / TLE9563
  *         driver cyclic task (SPI register service + diagnostics) and refreshes
  *         the external SBC watchdog. Scheduled by Os/ in the 10 ms task.
+ * @return None.
  */
 FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_10ms(void)
 {
@@ -230,7 +250,8 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_10ms(void)
 }
 
 /**
- * @brief  Legacy alias for 10 ms Gate Driver / SBC cyclic task.
+ * @brief  Legacy alias for the 10 ms Gate Driver / SBC cyclic runnable.
+ * @return None.
  */
 FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic(void)
 {

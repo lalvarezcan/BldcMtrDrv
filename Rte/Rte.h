@@ -19,51 +19,109 @@
  * RTE Lifecycle API (called from Bsw/ startup or test harness)
  * -------------------------------------------------------------------------- */
 
-/** Reset all RTE Sender-Receiver buffers to safe defaults without starting SW-Cs. */
+/**
+ * @brief  Reset all RTE Sender-Receiver buffers to safe defaults without starting SW-Cs.
+ * @return None.
+ */
 void Rte_InitBuffers(void);
 
-/** Initialize RTE buffers and invoke all SW-C / CDD Init runnables. */
+/**
+ * @brief  Initialize RTE buffers and invoke all SW-C and CDD Init runnables.
+ * @return RTE_E_OK on success.
+ */
 Std_ReturnType Rte_Start(void);
 
-/** Stop RTE cleanly and reset command signals to safe zero state. */
+/**
+ * @brief  Stop RTE cleanly and reset command signals to safe zero state.
+ * @return RTE_E_OK on success.
+ */
 Std_ReturnType Rte_Stop(void);
 
-/** Return 1 if Rte_Start() has completed, 0 otherwise. */
+/**
+ * @brief  Check whether the RTE has been started.
+ * @return 1U if Rte_Start() has completed, 0U otherwise.
+ */
 uint8_t Rte_IsStarted(void);
 
 /* --------------------------------------------------------------------------
  * OS-to-RTE Task Bodies (invoked by Os/ periodic scheduler)
  * -------------------------------------------------------------------------- */
 
-/** Sub-millisecond fast step hook (50 us): dispatches R_BldcMtrDrv_FastStep. */
+/**
+ * @brief  Sub-millisecond fast step hook (50 us): dispatches R_BldcMtrDrv_FastStep.
+ * @return None.
+ */
 void Rte_FastStep(void);
 
-/** 1 ms OS task body: dispatches R_BldcMtrDrv_Cyclic_1ms. */
+/**
+ * @brief  1 ms OS task body: dispatches R_BldcMtrDrv_Cyclic_1ms.
+ * @return None.
+ */
 void Rte_Task_1ms(void);
 
-/** 2 ms OS task body: reserved slot for future SW-C runnables. */
+/**
+ * @brief  2 ms OS task body: reserved slot for future SW-C runnables.
+ * @return None.
+ */
 void Rte_Task_2ms(void);
 
-/** 5 ms OS task body: dispatches R_SpeedController_Cyclic_5ms. */
+/**
+ * @brief  5 ms OS task body: dispatches R_SpeedController_Cyclic_5ms.
+ * @return None.
+ */
 void Rte_Task_5ms(void);
 
-/** 10 ms OS task body: dispatches R_BldcMtrDrv_Cyclic_10ms. */
+/**
+ * @brief  10 ms OS task body: dispatches R_BldcMtrDrv_Cyclic_10ms.
+ * @return None.
+ */
 void Rte_Task_10ms(void);
 
 /* --------------------------------------------------------------------------
  * Top-Level System / Debugger / Test Stimulus Helpers
  * -------------------------------------------------------------------------- */
 
-/** Set target mechanical speed [0..8000 RPM] (0 = stop) and direction. */
+/**
+ * @brief  Set target mechanical speed [0..8000 RPM] (0 = stop) and rotation direction.
+ * @param[in] target_rpm  Commanded target mechanical speed in RPM.
+ * @param[in] direction   Requested rotation direction (RTE_MOTOR_DIR_FORWARD / REVERSE).
+ * @return None.
+ */
 void Rte_SetSpeedTarget(uint16_t target_rpm, Rte_MotorDir_t direction);
 
-/** Request fault clear through the RTE motor command port. */
+/**
+ * @brief  Request fault clear through the RTE motor command port.
+ * @param[in] clear_fault  Non-zero to latch a one-shot fault-clear request, 0U to clear.
+ * @return None.
+ */
 void Rte_RequestClearFault(uint8_t clear_fault);
 
-/** Snapshot current speed target, motor command, feedback, and PI diagnostics. */
+/**
+ * @brief  Take an atomic snapshot of the current speed target and direction.
+ * @param[out] p_out  Destination buffer to receive the speed target snapshot (ignored if NULL).
+ * @return None.
+ */
 void Rte_GetSpeedTarget(Rte_SpeedTarget_t *p_out);
+
+/**
+ * @brief  Take an atomic snapshot of the current motor command buffer.
+ * @param[out] p_out  Destination buffer to receive the motor command snapshot (ignored if NULL).
+ * @return None.
+ */
 void Rte_GetMotorCmd(Rte_MotorCmd_t *p_out);
+
+/**
+ * @brief  Take an atomic snapshot of the current motor feedback buffer.
+ * @param[out] p_out  Destination buffer to receive the motor feedback snapshot (ignored if NULL).
+ * @return None.
+ */
 void Rte_GetMotorFeedback(Rte_MotorFeedback_t *p_out);
+
+/**
+ * @brief  Take an atomic snapshot of the current speed controller PI diagnostics.
+ * @param[out] p_out  Destination buffer to receive the diagnostic snapshot (ignored if NULL).
+ * @return None.
+ */
 void Rte_GetSpeedCtrlDiag(Rte_SpeedCtrlDiag_t *p_out);
 
 #endif /* RTE_RTE_H */
