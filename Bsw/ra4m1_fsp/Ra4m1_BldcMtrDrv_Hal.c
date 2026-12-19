@@ -135,6 +135,11 @@ volatile uint16_t           g_dbg_adc_last_raw_i = 0U; /**< Latest raw AN022 (CS
 volatile uint32_t           g_dbg_pwm_isr_cnt    = 0U; /**< 16 kHz PWM crest ISR counter           */
 static volatile uint8_t     g_spi_done           = 0U;
 static volatile uint8_t     g_spi_err            = 0U;
+static volatile uint8_t     g_spi_async_busy     = 0U;
+static volatile uint32_t    g_spi_csn_high_tick  = 0U;
+static uint8_t              g_spi_csn_stamp_ok   = 0U;
+static Hal_Spi_DoneCb_t     g_spi_async_cb       = NULL;
+static void                *g_spi_async_ctx      = NULL;
 static Hal_PwmMode_t        g_pwm_mode           = HAL_PWM_MODE_6PWM;
 static uint32_t             g_dead_time_ns       = BSP_PWM_DEAD_TIME_NS;
 
@@ -421,16 +426,37 @@ void intn_fault_callback(external_irq_callback_args_t *p_args)
 
 void spi_callback(spi_callback_args_t *p_args)
 {
+    Hal_Status_t st = HAL_OK;
+
     if (p_args != NULL)
     {
         if (p_args->event == SPI_EVENT_TRANSFER_COMPLETE)
         {
             g_spi_done = 1U;
+            st         = HAL_OK;
         }
         else
         {
             g_spi_err  = 1U;
             g_spi_done = 1U;
+            st         = HAL_ERR_HW;
+        }
+    }
+
+    if (g_spi_async_busy != 0U)
+    {
+        Hal_Spi_DoneCb_t cb  = g_spi_async_cb;
+        void            *ctx = g_spi_async_ctx;
+
+        (void)R_IOPORT_PinWrite(&g_ioport_ctrl, Ra4m1_FspPin(HAL_PIN_SPI_CS), BSP_IO_LEVEL_HIGH);
+        g_spi_csn_high_tick = R_GPT0->GTCNT;
+        g_spi_csn_stamp_ok  = 1U;
+        g_spi_async_busy    = 0U;
+        g_spi_async_cb      = NULL;
+        g_spi_async_ctx     = NULL;
+        if (cb != NULL)
+        {
+            cb(st, ctx);
         }
     }
 }
@@ -792,10 +818,68 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_Init(Hal_SpiDev_t dev)
     {
         return HAL_ERR_HW;
     }
-    g_spi_done = 0U;
-    g_spi_err  = 0U;
+    g_spi_done         = 0U;
+    g_spi_err          = 0U;
+    g_spi_async_busy   = 0U;
+    g_spi_csn_stamp_ok = 0U;
+    g_spi_async_cb     = NULL;
+    g_spi_async_ctx    = NULL;
     (void)R_IOPORT_PinWrite(&g_ioport_ctrl, Ra4m1_FspPin(HAL_PIN_SPI_CS), BSP_IO_LEVEL_HIGH);
     return HAL_OK;
+}
+
+Hal_Status_t BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev,
+                                              const uint8_t *p_tx,
+                                              uint8_t *p_rx,
+                                              uint16_t len,
+                                              Hal_Spi_DoneCb_t cb,
+                                              void *p_user_ctx)
+{
+    fsp_err_t err;
+    (void)dev;
+
+    if ((p_tx == NULL) || (len == 0U))
+    {
+        return HAL_ERR_PARAM;
+    }
+    if (g_spi_async_busy != 0U)
+    {
+        return HAL_ERR_BUSY;
+    }
+    /* Enforce TLE956x t_CSN(high) >= 3.5 us (168 ticks @ 48 MHz) non-blockingly. */
+    if ((g_spi_csn_stamp_ok != 0U) && (R_GPT0->GTCR_b.CST != 0U))
+    {
+        if ((uint32_t)(R_GPT0->GTCNT - g_spi_csn_high_tick) < 168U)
+        {
+            return HAL_ERR_BUSY;
+        }
+    }
+
+    g_spi_done       = 0U;
+    g_spi_err        = 0U;
+    g_spi_async_cb   = cb;
+    g_spi_async_ctx  = p_user_ctx;
+    g_spi_async_busy = 1U;
+
+    (void)R_IOPORT_PinWrite(&g_ioport_ctrl, Ra4m1_FspPin(HAL_PIN_SPI_CS), BSP_IO_LEVEL_LOW);
+    err = R_SPI_WriteRead(&g_spi1_ctrl, (void *)p_tx, (void *)p_rx, (uint32_t)len, SPI_BIT_WIDTH_8_BITS);
+    if (err != FSP_SUCCESS)
+    {
+        (void)R_IOPORT_PinWrite(&g_ioport_ctrl, Ra4m1_FspPin(HAL_PIN_SPI_CS), BSP_IO_LEVEL_HIGH);
+        g_spi_csn_high_tick = R_GPT0->GTCNT;
+        g_spi_csn_stamp_ok  = 1U;
+        g_spi_async_busy    = 0U;
+        g_spi_async_cb      = NULL;
+        g_spi_async_ctx     = NULL;
+        return HAL_ERR_HW;
+    }
+    return HAL_OK;
+}
+
+uint8_t BldcMtrDrv_Hal_Spi_IsBusy(Hal_SpiDev_t dev)
+{
+    (void)dev;
+    return g_spi_async_busy;
 }
 
 Hal_Status_t BldcMtrDrv_Hal_Spi_Transfer(Hal_SpiDev_t dev,

@@ -17,7 +17,8 @@
 #include "Rte.h"
 #endif
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
-#include "TLE9563_FuncLayer.h"
+#include "TLE956x.h"
+extern TLE956x_Drv_t *Bsp_Ra4m1_GetTle956xDrv(void);
 #endif
 
 #ifndef BLDCMTRDRV_AUTOSAR_RTE
@@ -41,11 +42,13 @@ volatile uint16_t g_dbg_hw_msctrl       = 0U;
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
 static uint16_t Ra4m1_ReadTleRegDirect(uint8_t addr)
 {
-    TLE9563_getReg(addr);
-    TLE9563_getSpiData();
-    TLE9563_clearRXStatus();
-    return (uint16_t)(((uint16_t)s_deviceDriver.u8_SpiRx[2] << 8U) |
-                       (uint16_t)s_deviceDriver.u8_SpiRx[1]);
+    uint16_t       val   = 0U;
+    TLE956x_Drv_t *p_drv = Bsp_Ra4m1_GetTle956xDrv();
+    if (p_drv != NULL)
+    {
+        (void)TLE956x_ReadRegSync(p_drv, addr, &val, 200000U);
+    }
+    return val;
 }
 #endif
 
@@ -59,9 +62,15 @@ static void Ra4m1_Task1msHook(void)
     if ((g_mon_state == 2U) || (g_mon_state == 3U))
     {
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
-        g_dbg_run_hbmode       = TLE9563->HBMODE.reg;
-        g_dbg_run_csa          = TLE9563->CSA.reg;
-        g_dbg_run_gen_stat_or |= TLE9563->GEN_STAT.reg;
+        {
+            TLE956x_Drv_t *p_drv = Bsp_Ra4m1_GetTle956xDrv();
+            if (p_drv != NULL)
+            {
+                g_dbg_run_hbmode       = p_drv->shadow.hbmode.reg;
+                g_dbg_run_csa          = p_drv->shadow.csa.reg;
+                g_dbg_run_gen_stat_or |= p_drv->shadow.gen_stat.reg;
+            }
+        }
 #endif
         if (g_mon_state == 2U)
         {
@@ -101,12 +110,11 @@ void hal_entry(void)
 #endif
 
 #ifndef BLDCMTRDRV_USE_DISCRETE_GATEDRV
-    /* Direct SPI readback from TLE9563 silicon to verify actual register contents. */
-    g_dbg_hw_genctrl = Ra4m1_ReadTleRegDirect(TLE9563_GENCTRL_ADDR);
-    g_dbg_hw_csa     = Ra4m1_ReadTleRegDirect(TLE9563_CSA_ADDR);
-    g_dbg_hw_hbmode  = Ra4m1_ReadTleRegDirect(TLE9563_HBMODE_ADDR);
-    g_dbg_hw_msctrl  = Ra4m1_ReadTleRegDirect(TLE9563_MSCTRL_ADDR);
-    s_deviceDriver.u8_deviceDriverStatus = TLE9563_DEVICEDRIVER_STATUS_INIT;
+    /* Direct SPI readback from TLE956x silicon to verify actual register contents. */
+    g_dbg_hw_genctrl = Ra4m1_ReadTleRegDirect(TLE956X_REG_GENCTRL);
+    g_dbg_hw_csa     = Ra4m1_ReadTleRegDirect(TLE956X_REG_CSA);
+    g_dbg_hw_hbmode  = Ra4m1_ReadTleRegDirect(TLE956X_REG_HBMODE);
+    g_dbg_hw_msctrl  = Ra4m1_ReadTleRegDirect(TLE956X_REG_M_S_CTRL);
 #endif
 
     /* Initialize and start portable Os/ scheduler (1 ms SysTick -> 1/2/5/10 ms tasks). */

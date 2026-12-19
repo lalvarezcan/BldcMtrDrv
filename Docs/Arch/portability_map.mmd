@@ -58,8 +58,8 @@ flowchart TB
 
         subgraph Z_RED ["TIER 4 (RED) — MCU Basic Software (Bsw/) & PCB Wiring (DO NOT COPY · Write New)"]
             direction TB
-            R_PORTS["<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>• Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c (RH850 iodefine)<br/>→ Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_BldcMtrDrv_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, Os_Port 1ms, SPI, UART)"]
-            R_BSP["<b>CplxDrv/BldcMtrDrv/Bsp/&lt;board&gt;/</b> (PCB Pinout &amp; Cal)<br/>• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br/>• Bsp/rh850_f1k/ (Bsp_Rh850Tle9563.c)<br/>→ Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br/>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC"]
+            R_PORTS["<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>• Bsw/stm32g431rb/ (Stm32g431_Startup.c, Main.c,<br/>  Stm32g431_BldcMtrDrv_Hal.c, cmsis/, ll/, .ld)<br/>→ Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_BldcMtrDrv_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, Os_Port 1ms, SPI, UART)"]
+            R_BSP["<b>CplxDrv/BldcMtrDrv/Bsp/&lt;board&gt;/</b> (PCB Pinout &amp; Cal)<br/>• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br/>• Bsp/stm32g431rb/ (Bsp_NucleoG431Pins.h, .c)<br/>→ Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br/>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC"]
         end
     end
 

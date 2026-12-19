@@ -1,6 +1,6 @@
 # BldcMtrDrv — Sensorless 6-Step BLDC Motor Driver & Real-Time SIL Studio
 
-**BldcMtrDrv** is a modular, hardware- and SBC-agnostic ISO C99 **sensorless 6-step trapezoidal BLDC motor driver** featuring fixed-point Q15 commutation timing, Inductance-Sense (IPD) startup, dual BEMF zero-crossing sensing topologies (`HW_XOR` 1-pin / `SW_XOR` 3-pin) and sampling modes (`EXT_IRQ` / synchronous `16 kHz PWM ISR`), pluggable gate-driver adapters (**Infineon TLE9563-3QX** & discrete MOSFET bridge), standalone bare-metal **Renesas RA4M1** firmware, a **Renesas RH850/F1K** port, and a **60 FPS GPU-accelerated Software-in-the-Loop (SIL) Studio**.
+**BldcMtrDrv** is a modular, hardware- and SBC-agnostic ISO C99 **sensorless 6-step trapezoidal BLDC motor driver** featuring fixed-point Q15 commutation timing, Inductance-Sense (IPD) startup, dual BEMF zero-crossing sensing topologies (`HW_XOR` 1-pin / `SW_XOR` 3-pin) and sampling modes (`EXT_IRQ` / synchronous `16 kHz PWM ISR`), pluggable gate-driver adapters (**Infineon TLE9563-3QX** & discrete MOSFET bridge), standalone bare-metal **Renesas RA4M1** and **STMicroelectronics NUCLEO-G431RB** firmware, and a **60 FPS GPU-accelerated Software-in-the-Loop (SIL) Studio**.
 
 ---
 
@@ -11,7 +11,7 @@
   - Compile-time isolated from `CplxDrv/` and `Bsw/` (`App/` includes ONLY `App/` and `Rte/`); communicates exclusively through AUTOSAR Sender-Receiver / Client-Server ports (`Rte_SpeedController.h`, `Rte_BldcMtrDrv.h`).
 - **100% Portable Complex Driver (`CplxDrv/BldcMtrDrv/`)**: Self-contained ISO C99 package (`BldcMtrDrv.c`, `Core/`, `Hal/`, `Cfg/`) with flat `#include`s, zero MCU registers, zero vendor SDK headers, and zero floating-point math in real-time control paths (`-Wall -Wextra -Werror -Wpedantic`).
 - **Portable Periodic OS Scheduler (`Os/Os.h`, `Os/Os.c`)**:
-  - Cooperative `1 ms`, `2 ms`, `5 ms`, and `10 ms` periodic tasks backed by each MCU's dedicated 1 ms OS timer via `Os_Port_StartTick1ms()` (**RA4M1 SysTick**, **RH850/F1K OSTM2**, **Host Sim virtual 1 ms tick**).
+  - Cooperative `1 ms`, `2 ms`, `5 ms`, and `10 ms` periodic tasks backed by each MCU's dedicated 1 ms OS timer via `Os_Port_StartTick1ms()` (**RA4M1 SysTick**, **NUCLEO-G431RB SysTick**, **Host Sim virtual 1 ms tick**).
   - **1 ms task** drives the BLDC motor state machine (`R_BldcMtrDrv_Cyclic_1ms`), **10 ms task** runs the `TLE9563` / GateDrv cyclic task and SBC watchdog (`R_BldcMtrDrv_Cyclic_10ms`), while `2 ms` / `5 ms` provide extensible hook slots.
 - **Fixed-Point Q15 Commutation & Phase Advance (`Core/Ctn/`, `Core/Math/Q15.h`)**:
   - CPU-tick high-resolution period measurement with Q15 IIR filtering.
@@ -25,7 +25,7 @@
   - **Infineon TLE9563-3QX** (SPI Mode 1, LSB-first, CRC8-H2F, watchdog servicing, CSA gain/direction config, bridge diagnostics).
   - **Discrete 6-MOSFET Bridge** reference adapter (no SPI SBC required).
 - **Driver Interaction Layer (`CplxDrv/BldcMtrDrv/BldcMtrDrv.c`)**: Below-RTE adapter exposing `R_BldcMtrDrv_Init()`, `R_BldcMtrDrv_FastStep()`, `R_BldcMtrDrv_Cyclic_1ms()`, and `R_BldcMtrDrv_Cyclic_10ms()` wired exclusively to `CplxDrv/BldcMtrDrv/Bsp/`, `Core/`, and `Hal/`.
-- **Minimal Target & SBC Exporter (`Tools/Export/`)**: One-command interactive/CLI packager that copies only the exact folders needed for `ra4m1`, `rh850`, or `host_sim` with either `tle9563` (exported under `CplxDrv/BldcMtrDrv/Sbc/`) or `discrete` (under `CplxDrv/BldcMtrDrv/GateDrv/`).
+- **Minimal Target & SBC Exporter (`Tools/Export/`)**: One-command interactive/CLI packager that copies only the exact folders needed for `ra4m1`, `stm32g431`, or `host_sim` with either `tle9563` (exported under `CplxDrv/BldcMtrDrv/Sbc/`) or `discrete` (under `CplxDrv/BldcMtrDrv/GateDrv/`).
 - **Real-Time 60 FPS SIL Studio (`Tools/SimServer/`)**:
   - Native C99 physics engine modeling a 6-MOSFET inverter (`NVMFWS2D9N04XM`) + **Maxon EC-i 40** (7 pole pairs, 18 V, 70 W) at `5 µs` resolution.
   - Concurrent 3-thread architecture (native C physics thread, Web Worker RL/PWM ODE synthesis, WebGL2 anti-aliased multi-channel oscilloscope) with a native Windows desktop launcher (`bldcmtrdrv_studio.exe`).
@@ -74,7 +74,7 @@ BldcMtrDrv/
 │       ├── Bsp_Board.h            # Common BSP contract
 │       ├── host_sim/              # Host SIL BSP (TLE9563 or Discrete)
 │       ├── ra4m1_tle9563/         # Arduino UNO R4 Minima (RA4M1) + TLE9563-3QX or Discrete
-│       └── rh850_f1k/             # Renesas RH850/F1K + TLE9563-3QX or Discrete
+│       └── stm32g431rb/           # STMicroelectronics NUCLEO-G431RB + TLE9563-3QX or Discrete
 ├── Os/                            # Portable cooperative OS scheduler (1 ms, 2 ms, 5 ms, 10 ms tasks)
 │   ├── Os.h                       # Task IDs, hook registration, stats & overrun counters
 │   ├── Os_Port.h                  # MCU 1 ms OS tick timer contract (Os_Port_StartTick1ms / StopTick1ms)
@@ -82,13 +82,13 @@ BldcMtrDrv/
 ├── Bsw/                           # Target MCU / SIL Basic Software implementations of Hal/BldcMtrDrv_Hal_*.h
 │   ├── host_sim/                  # Host SIL HAL + physical 6-MOSFET & Maxon EC-i 40 plant model
 │   ├── ra4m1_fsp/                 # Standalone bare-metal RA4M1 BSW (FSP, SysTick 1 ms, ra_gen, linker, Ra4m1_Main.c)
-│   └── rh850_f1k/                 # Renesas RH850/F1K BSW (TAUD0, ADCA0, OSTM0/1/2, CSIH0, RLIN30)
+│   └── stm32g431rb/               # Standalone bare-metal NUCLEO-G431RB BSW (TIM1, ADC1, TIM2, SysTick, SPI1, USART2, linker, Stm32g431_Main.c)
 ├── Tests/
 │   └── test_bldcmtrdrv.c          # 15 unit, OS scheduler, AUTOSAR Q15 PI & closed-loop SIL test suites
 ├── Tools/
 │   ├── ArchRender/                # Offline Mermaid renderer + pure-Python obstacle-avoiding curve router
-│   ├── Build/                     # Cross-compile toolchain & scripts (build_ra4m1.ps1, flash_e2lite.ps1)
-│   ├── Export/                    # Minimal target & SBC project exporter (ra4m1 | rh850 | host_sim × tle9563 | discrete)
+│   ├── Build/                     # Cross-compile toolchains & scripts (build_ra4m1.ps1, build_stm32g431.ps1, flash_e2lite.ps1)
+│   ├── Export/                    # Minimal target & SBC project exporter (ra4m1 | stm32g431 | host_sim × tle9563 | discrete)
 │   └── SimServer/                 # Real-time C99 SIL server, Win32 Studio launcher & WebGL2 frontend
 ├── Docs/                          # Architecture diagrams, RA4M1 guide & reference datasheets/manuals
 ├── BldcMtrDrv_Studio.cmd          # One-click Windows launcher for BldcMtrDrv SIL Studio
@@ -113,7 +113,7 @@ BldcMtrDrv/
 
 | Option | Values | Default | Description |
 |---|---|---|---|
-| `BLDCMTRDRV_PORT` | `host_sim`, `ra4m1_fsp`, `rh850_f1k` | `host_sim` | Target MCU / simulator HAL & BSP port |
+| `BLDCMTRDRV_PORT` | `host_sim`, `ra4m1_fsp`, `stm32g431rb` | `host_sim` | Target MCU / simulator HAL & BSP port |
 | `BLDCMTRDRV_GATEDRV` | `tle9563`, `discrete` | `tle9563` | Gate-driver / SBC implementation |
 | `BLDCMTRDRV_BEMF_MODE` | `hw_xor`, `sw_xor` | `hw_xor` | 1-pin external XOR gate vs 3-pin software XOR (`COMP_A/B/C`) |
 | `BLDCMTRDRV_BEMF_SAMPLE` | `ext_irq`, `pwm_16khz` | `ext_irq` | Asynchronous GPIO edge IRQ vs synchronous 16 kHz PWM ISR polling |
@@ -242,15 +242,20 @@ Flashing at `0x00000000` replaces the Arduino DFU bootloader. Restore it anytime
 
 ---
 
-## Renesas RH850/F1K BSW (`Bsw/rh850_f1k/`)
+## STMicroelectronics NUCLEO-G431RB BSW (`Bsw/stm32g431rb/`)
 
-The `rh850_f1k` port maps `Hal/BldcMtrDrv_Hal_*.h` onto RH850/F1K automotive peripherals (`TAUD0` 16 kHz PWM + master ISR, `ADCA0` EOC, `OSTM0` 80 MHz free-running ticks, `OSTM1` commutation countdown, `OSTM2` 1 ms periodic OS tick, `CSIH0` SPI, `RLIN30` non-blocking UART, `PPR2` BEMF comparators). Configure with `-DBLDCMTRDRV_PORT=rh850_f1k` using your Renesas CC-RH / GHS / GCC RH850 CMake toolchain file.
+The `stm32g431rb` port provides standalone bare-metal firmware for the **NUCLEO-G431RB** (`STM32G431RBT6`, Arm Cortex-M4F @ `170 MHz`, `128 KB` Flash @ `0x08000000`, `32 KB` SRAM). It maps `Hal/BldcMtrDrv_Hal_*.h` onto STM32G431 peripherals (`TIM1` 16 kHz center-aligned 6-PWM with hardware dead-time + update ISR, `ADC1` EOC on `PC0`, `TIM2` 32-bit 170 MHz free-running ticks + `CCR1` commutation countdown, `SysTick` 1 ms OS tick, `EXTI4/5/7/10` BEMF comparators & `INTN` fault, `SPI1` Mode 1 LSB-first, `USART2` ST-LINK VCP telemetry, `IWDG` watchdog).
+
+```powershell
+# Build standalone NUCLEO-G431RB firmware (.elf, .bin, .hex, .srec)
+.\Tools\Build\build_stm32g431.ps1 -Clean
+```
 
 ---
 
 ## Minimal Target & SBC Export (`Tools/Export/`)
 
-Export a clean, standalone copy containing **only** the folders required for a chosen target (`ra4m1`, `rh850`, `host_sim`) and SBC (`tle9563`, `discrete`):
+Export a clean, standalone copy containing **only** the folders required for a chosen target (`ra4m1`, `stm32g431`, `host_sim`) and SBC (`tle9563`, `discrete`):
 
 ```powershell
 # Interactive selection menu
@@ -264,4 +269,4 @@ Tools\Export\export_target.cmd --target ra4m1 --sbc tle9563 --out D:\Export\Bldc
 
 ## License & Documentation
 
-All source code, comments, architecture diagrams, and guides are maintained in English. Reference datasheets and hardware manuals for the TLE9563-3QX, RA4M1, RH850/F1K, and sensorless BLDC application notes are stored in [`Docs/`](Docs/).
+All source code, comments, architecture diagrams, and guides are maintained in English. Reference datasheets and hardware manuals for the TLE9563-3QX, RA4M1, and sensorless BLDC application notes are stored in [`Docs/`](Docs/).

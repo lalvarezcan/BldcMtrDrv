@@ -14,7 +14,7 @@
 #include "Mtr.h"
 #include "Telemetry.h"
 #include "Discrete_GateDrv.h"
-#include "TLE9563_Adapter.h"
+#include "TLE956x_Adapter.h"
 #include "BldcMtrDrv_Hal_gpio.h"
 #include "BldcMtrDrv_Hal_pwm.h"
 #include "HostSim_BldcMtrDrv_Hal.h"
@@ -149,10 +149,18 @@ static void test_sense_and_tle9563_spi(void)
     ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
     ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
     ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STANDSTILL);
-    ASSERT_TRUE(HostSim_GetSpiTxCount() > 60U);
+    /* REQ-NF-004: Batched clean-room init uses <= 30 SPI frames (down from ~110). */
+    ASSERT_TRUE((HostSim_GetSpiTxCount() >= 15U) && (HostSim_GetSpiTxCount() <= 30U));
 
-    /* Synchronized CSA config update via GateDrv_If_t */
-    ASSERT_TRUE(Mtr_SetCsaConfig(&mtr, 40U, GATEDRV_CSA_BIDIRECTIONAL) == HAL_OK);
+    /* Drain the 2nd async standstill safe-off frame enqueued by Mtr_Init(). */
+    ASSERT_TRUE(Mtr_ServiceGateDriver(&mtr) == HAL_OK);
+
+    /* Synchronized CSA config update via GateDrv_If_t (1 batched frame) */
+    {
+        uint32_t tx_before = HostSim_GetSpiTxCount();
+        ASSERT_TRUE(Mtr_SetCsaConfig(&mtr, 40U, GATEDRV_CSA_BIDIRECTIONAL) == HAL_OK);
+        ASSERT_TRUE((HostSim_GetSpiTxCount() - tx_before) == 1U);
+    }
     ASSERT_TRUE(mtr.sense.cal.current_vref_mV == 2500);
     ASSERT_TRUE(mtr.sense.cal.current_scale_den == 400);
     HostSim_GetLastSpiWriteTx(last_wr);
@@ -1420,6 +1428,162 @@ static void test_speed_controller_q15_pi_and_rte(void)
     }
 }
 
+/**
+ * 16. Clean-Room TLE956x Driver Verification:
+ *     - Reflected-LUT CRC8-H2F exactness
+ *     - Non-blocking async SPI (deferred completion, BUSY, priority FIFO, overflow)
+ *     - FAM_PROD_STAT auto-detection (TLE9563-3QX CAN/SWK vs TLE9564-QX LIN 2.2)
+ *     - TLE9564 LIN config/fail/wake-up & variant guards
+ *     - TLE9563 CAN/SWK/WK5 & variant guards
+ *     - SIF-driven prioritized fault polling (<= 2 cycles) + decoded diagnostics
+ *     - Watchdog even-parity calculation & Soft-Reset shadow reset
+ */
+static void test_tle956x_cleanroom_features_and_lin(void)
+{
+    TLE956x_Drv_t  drv;
+    TLE956x_Diag_t diag;
+    uint8_t        i;
+    uint8_t        last_tx[4];
+    uint8_t        swk_data[8] = { 0x11U, 0x22U, 0x33U, 0x44U, 0x55U, 0x66U, 0x77U, 0x88U };
+
+    /* 1. FAM_PROD_STAT variant decoding */
+    ASSERT_TRUE(TLE956x_DecodeVariant(0x0402U) == TLE956X_VARIANT_TLE9563_5V);
+    ASSERT_TRUE(TLE956x_DecodeVariant(0x0412U) == TLE956X_VARIANT_TLE9563_3V);
+    ASSERT_TRUE(TLE956x_DecodeVariant(0x0403U) == TLE956X_VARIANT_TLE9564_5V);
+    ASSERT_TRUE(TLE956x_DecodeVariant(0x0413U) == TLE956X_VARIANT_TLE9564_3V);
+    ASSERT_TRUE(TLE956x_DecodeVariant(0x0000U) == TLE956X_VARIANT_AUTO);
+
+    /* 2. Watchdog even-parity checksum across all 8 periods x 2 modes */
+    for (i = 0U; i < 8U; i++)
+    {
+        uint16_t w = TLE956x_ApplyWdParity((uint16_t)(0x0010U | i));
+        uint16_t bits = 0U;
+        uint16_t t = w;
+        while (t != 0U) { bits ^= (uint16_t)(t & 1U); t >>= 1U; }
+        ASSERT_TRUE(bits == 0U);
+    }
+
+    /* 3. Non-blocking async SPI + priority FIFO + overflow protection */
+    HostSim_Reset();
+    HostSim_SetSpiAsyncDefer(1U);
+    ASSERT_TRUE(TLE956x_InitContext(&drv, HAL_SPI_DEV_GATEDRV, TLE956X_VARIANT_TLE9563_5V) == HAL_OK);
+    ASSERT_TRUE(TLE956x_QueueWriteReg(&drv, TLE956X_REG_SYS_STAT_CTRL, 0x00AAU) == HAL_OK);
+    ASSERT_TRUE(TLE956x_QueueWriteReg(&drv, TLE956X_REG_HS_CTRL, 0x0111U) == HAL_OK);
+    /* Launch first frame asynchronously -> returns HAL_OK, SPI now IN_FLIGHT */
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_OK);
+    ASSERT_TRUE(drv.spi_state == (uint8_t)TLE956X_SPI_IN_FLIGHT);
+    /* Calling CyclicTask while transfer in flight returns HAL_ERR_BUSY (0 busy-wait) */
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_ERR_BUSY);
+    /* Enqueue urgent Watchdog command -> must jump ahead of HS_CTRL */
+    ASSERT_TRUE(TLE956x_ServeWatchdog(&drv) == HAL_OK);
+    HostSim_CompleteSpiAsync();
+    /* Next CyclicTask consumes RX of SYS_STAT_CTRL and launches urgent WD_CTRL */
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_OK);
+    HostSim_CompleteSpiAsync();
+    HostSim_GetLastSpiTx(last_tx);
+    ASSERT_TRUE((last_tx[0] & 0x7FU) == TLE956X_REG_WD_CTRL);
+    /* Drain HS_CTRL */
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_OK);
+    HostSim_CompleteSpiAsync();
+    HostSim_GetLastSpiTx(last_tx);
+    ASSERT_TRUE((last_tx[0] & 0x7FU) == TLE956X_REG_HS_CTRL);
+
+    /* Fill FIFO to capacity and verify overflow returns HAL_ERR_BUSY */
+    HostSim_SetSpiAsyncDefer(0U);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 64U) == HAL_OK);
+    for (i = 0U; i < TLE956X_CMD_QUEUE_SIZE; i++)
+    {
+        ASSERT_TRUE(TLE956x_QueueWriteReg(&drv, TLE956X_REG_SYS_STAT_CTRL, (uint16_t)i) == HAL_OK);
+    }
+    ASSERT_TRUE(TLE956x_QueueWriteReg(&drv, TLE956X_REG_SYS_STAT_CTRL, 0xFFFFU) == HAL_ERR_BUSY);
+    ASSERT_TRUE(drv.queue_overflow_cnt == 1U);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 128U) == HAL_OK);
+
+    /* 4. TLE9564-QX Auto-Detection + LIN 2.2 transceiver & variant guards */
+    HostSim_Reset();
+    HostSim_SetSpiDeviceId(0x0403U); /* TLE9564-QX 5V */
+    ASSERT_TRUE(TLE956x_InitContext(&drv, HAL_SPI_DEV_GATEDRV, TLE956X_VARIANT_AUTO) == HAL_OK);
+    ASSERT_TRUE(TLE956x_QueueReadReg(&drv, TLE956X_REG_FAM_PROD_STAT) == HAL_OK);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 32U) == HAL_OK);
+    ASSERT_TRUE(drv.variant == TLE956X_VARIANT_TLE9564_5V);
+    ASSERT_TRUE(TLE956x_IsLinVariant(drv.variant) == 1U);
+
+    /* Configure LIN Normal mode + Low-Slope 10.4k + Flash off + TXD timeout on */
+    ASSERT_TRUE(TLE956x_LinConfig(&drv,
+                                  TLE956X_LIN_NORMAL,
+                                  TLE956X_LIN_SLOPE_LOW_10K4,
+                                  0U,
+                                  1U) == HAL_OK);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 32U) == HAL_OK);
+    ASSERT_TRUE(HostSim_GetSpiRegValue(TLE956X_REG_BUS_CTRL) ==
+                (uint16_t)(TLE956X_BUSCTRL_LIN_LSM_MSK |
+                           TLE956X_BUSCTRL_LIN_TXD_TO_MSK |
+                           (3U << TLE956X_BUSCTRL_LIN_POS)));
+
+    /* CAN / SWK / WK5 must be rejected on TLE9564 */
+    ASSERT_TRUE(TLE956x_CanSetMode(&drv, TLE956X_CAN_NORMAL) == HAL_ERR_PARAM);
+    ASSERT_TRUE(TLE956x_SwkSetValid(&drv, 1U) == HAL_ERR_PARAM);
+    ASSERT_TRUE(TLE956x_ConfigWakePin(&drv, 1U, TLE956X_WK_EN,
+                                      TLE956X_WK_FILT_16US, TLE956X_WK_PUPD_NONE) == HAL_ERR_PARAM);
+    /* WK4 is valid on TLE9564 */
+    ASSERT_TRUE(TLE956x_ConfigWakePin(&drv, 0U, TLE956X_WK_EN,
+                                      TLE956X_WK_FILT_64US, TLE956X_WK_PUPD_PU) == HAL_OK);
+
+    /* Simulate LIN_FAIL (TXD dominant timeout = 2) and LIN_WU (bit 10) */
+    HostSim_SetSpiRegValue(TLE956X_REG_BUS_STAT, (uint16_t)(2U << TLE956X_BUSSTAT_LIN_FAIL_POS));
+    HostSim_SetSpiRegValue(TLE956X_REG_WK_STAT, TLE956X_WKSTAT_LIN_WU);
+    ASSERT_TRUE(TLE956x_QueueReadReg(&drv, TLE956X_REG_BUS_STAT) == HAL_OK);
+    ASSERT_TRUE(TLE956x_QueueReadReg(&drv, TLE956X_REG_WK_STAT) == HAL_OK);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 32U) == HAL_OK);
+    ASSERT_TRUE(TLE956x_LinGetFailStatus(&drv) == TLE956X_LIN_FAIL_TXD_DOM_TO);
+    ASSERT_TRUE(TLE956x_LinWasWakeSource(&drv) == 1U);
+
+    /* 5. TLE9563-3QX CAN / SWK & SIF-driven prioritized fault polling */
+    HostSim_Reset();
+    HostSim_SetSpiDeviceId(0x0402U); /* TLE9563-3QX 5V */
+    ASSERT_TRUE(TLE956x_InitContext(&drv, HAL_SPI_DEV_GATEDRV, TLE956X_VARIANT_AUTO) == HAL_OK);
+    ASSERT_TRUE(TLE956x_QueueReadReg(&drv, TLE956X_REG_FAM_PROD_STAT) == HAL_OK);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 32U) == HAL_OK);
+    ASSERT_TRUE(drv.variant == TLE956X_VARIANT_TLE9563_5V);
+    ASSERT_TRUE(TLE956x_LinConfig(&drv, TLE956X_LIN_NORMAL, TLE956X_LIN_SLOPE_NORMAL_20K, 0U, 0U) == HAL_ERR_PARAM);
+    ASSERT_TRUE(TLE956x_CanSetMode(&drv, TLE956X_CAN_NORMAL_SWK) == HAL_OK);
+    ASSERT_TRUE(TLE956x_SwkConfigId(&drv, 0x123U, 0x7FFU, 0U, 0U) == HAL_OK);
+    ASSERT_TRUE(TLE956x_SwkConfigData(&drv, 8U, swk_data) == HAL_OK);
+    ASSERT_TRUE(TLE956x_SwkConfigCanFd(&drv, 1U, 2U, 1U) == HAL_OK);
+    ASSERT_TRUE(TLE956x_FlushSync(&drv, 64U) == HAL_OK);
+    ASSERT_TRUE(HostSim_GetSpiRegValue(TLE956X_REG_BUS_CTRL) == (uint16_t)TLE956X_CAN_NORMAL_SWK);
+
+    /* Inject SIF.BD_STAT + DSOV(HS1 + OC_CSA) and verify <= 2 cycles latency */
+    HostSim_SetSpiResponderSif(TLE956X_SIF_BD_STAT);
+    HostSim_SetSpiRegValue(TLE956X_REG_DSOV, (uint16_t)(TLE956X_DSOV_HS1 | TLE956X_DSOV_OC_CSA));
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_OK); /* Reads some reg, receives SIF.BD_STAT */
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_OK); /* Processes SIF -> launches DSOV read */
+    ASSERT_TRUE(TLE956x_CyclicTask(&drv) == HAL_OK); /* Processes DSOV RX -> shadow updated */
+    ASSERT_TRUE(TLE956x_GetDiagnostics(&drv, &diag) == HAL_OK);
+    ASSERT_TRUE(diag.vds_fault == 1U);
+    ASSERT_TRUE(diag.csa_oc == 1U);
+    ASSERT_TRUE(diag.dsov == (uint16_t)(TLE956X_DSOV_HS1 | TLE956X_DSOV_OC_CSA));
+
+    /* 6. Soft Reset resets shadow RAM back to POR defaults + live g_tle956x_dbg bitfield unions */
+    ASSERT_TRUE(g_tle956x_dbg == &drv);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.sif.bit.bd_stat == 1U);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.dsov.bit.hs1_dsov == 1U);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.dsov.bit.oc_csa == 1U);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.fam_prod_stat.bit.fam == TLE956X_FAM_BLDC_SBC);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.fam_prod_stat.bit.prod == TLE956X_PROD_TLE9563_5V);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.bus_ctrl.can.can_mode == (unsigned int)TLE956X_CAN_NORMAL_SWK);
+
+    ASSERT_TRUE(TLE956x_SetAllHbMode(&drv, TLE956X_HBMODE_ALL_HS_ON_AFW_PWM) == HAL_OK);
+    ASSERT_TRUE(drv.shadow.hbmode.reg == TLE956X_HBMODE_ALL_HS_ON_AFW_PWM);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.hbmode.bit.hb1_mode == (unsigned int)TLE956X_HB_HS_ON);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.hbmode.bit.hb1_afw == 1U);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.hbmode.bit.hb1_pwm_en == 1U);
+    ASSERT_TRUE(TLE956x_SetDeviceMode(&drv, TLE956X_MODE_SOFT_RESET) == HAL_OK);
+    ASSERT_TRUE(drv.shadow.hbmode.reg == 0x0222U);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.hbmode.bit.hb1_mode == (unsigned int)TLE956X_HB_PASSIVE_OFF);
+    ASSERT_TRUE(g_tle956x_dbg->shadow.hbmode.bit.hb1_pwm_en == 0U);
+}
+
 int main(void)
 {
     printf("Running BldcMtrDrv sensorless Q15 + 6-MOSFET SIL test suite...\n");
@@ -1438,6 +1602,7 @@ int main(void)
     RUN_TEST(test_ra4m1_zc_sync_startup_and_polarity_diag);
     RUN_TEST(test_os_periodic_scheduler);
     RUN_TEST(test_speed_controller_q15_pi_and_rte);
+    RUN_TEST(test_tle956x_cleanroom_features_and_lin);
     printf("ALL %d SENSORLESS & SIL TEST SUITES PASSED!\n", g_tests_run);
     return 0;
 }

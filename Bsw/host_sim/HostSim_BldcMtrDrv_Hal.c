@@ -65,6 +65,15 @@ typedef struct
 
     uint8_t            spi_force_bad_crc;
     uint8_t            spi_force_err;
+    uint8_t            spi_async_defer;
+    uint8_t            spi_async_busy;
+    uint8_t            spi_responder_sif;
+    uint16_t           spi_regs[128];
+    uint8_t            spi_async_tx[4];
+    uint8_t           *spi_async_rx_ptr;
+    uint16_t           spi_async_len;
+    Hal_Spi_DoneCb_t   spi_async_cb;
+    void              *spi_async_ctx;
     uint32_t           spi_tx_cnt;
     uint8_t            spi_last_tx[4];
     uint8_t            spi_last_write_tx[4];
@@ -126,6 +135,7 @@ void HostSim_Reset(void)
     g_sim.pin_in[HAL_PIN_GATEDRV_FAULT] = 1U;
     g_sim.pwm_mode                      = HAL_PWM_MODE_6PWM;
     g_sim.dead_time_ns                  = 250U;
+    g_sim.spi_regs[0x70U]               = 0x0402U; /* Default: TLE9563-3QX 5V */
 }
 
 void HostSim_AdvanceTicks(uint32_t delta_ticks)
@@ -703,10 +713,66 @@ void BldcMtrDrv_Hal_Gpio_RejectZcEdge(void)
     }
 }
 
+static void Sim_ProcessSpiFrame(const uint8_t *p_tx, uint8_t *p_rx, uint16_t len)
+{
+    uint8_t  addr;
+    uint8_t  is_write;
+    uint16_t tx_val;
+    uint16_t resp_val;
+
+    g_sim.spi_tx_cnt++;
+    if (len >= 4U)
+    {
+        memcpy(g_sim.spi_last_tx, p_tx, 4U);
+        addr     = (uint8_t)(p_tx[0] & 0x7FU);
+        is_write = (uint8_t)((p_tx[0] & 0x80U) != 0U ? 1U : 0U);
+        tx_val   = (uint16_t)(((uint16_t)p_tx[2] << 8U) | (uint16_t)p_tx[1]);
+
+        if (is_write != 0U)
+        {
+            memcpy(g_sim.spi_last_write_tx, p_tx, 4U);
+            if ((addr >= 0x40U) && (addr <= 0x60U))
+            {
+                /* Status register clear: writing 1 clears bits (or full clear on 0x0000). */
+                if (tx_val == 0x0000U)
+                {
+                    g_sim.spi_regs[addr] = 0U;
+                }
+                else
+                {
+                    g_sim.spi_regs[addr] = (uint16_t)(g_sim.spi_regs[addr] & (uint16_t)(~tx_val));
+                }
+            }
+            else if (addr < 128U)
+            {
+                g_sim.spi_regs[addr] = tx_val;
+            }
+            resp_val = tx_val;
+        }
+        else
+        {
+            resp_val = (addr < 128U) ? g_sim.spi_regs[addr] : 0U;
+        }
+
+        if ((p_rx != NULL) && (len == 4U))
+        {
+            p_rx[0] = g_sim.spi_responder_sif;
+            p_rx[1] = (uint8_t)(resp_val & 0xFFU);
+            p_rx[2] = (uint8_t)((resp_val >> 8U) & 0xFFU);
+            p_rx[3] = Sim_CalcTleCrc8(p_rx);
+            if (g_sim.spi_force_bad_crc != 0U)
+            {
+                p_rx[3] ^= 0xFFU;
+            }
+        }
+    }
+}
+
 Hal_Status_t BldcMtrDrv_Hal_Spi_Init(Hal_SpiDev_t dev)
 {
     (void)dev;
     g_sim.pin_out[HAL_PIN_SPI_CS] = 1U;
+    g_sim.spi_async_busy          = 0U;
     return HAL_OK;
 }
 
@@ -725,29 +791,101 @@ Hal_Status_t BldcMtrDrv_Hal_Spi_Transfer(Hal_SpiDev_t dev,
         return HAL_ERR_HW;
     }
 
-    g_sim.spi_tx_cnt++;
-    if (len >= 4U)
-    {
-        memcpy(g_sim.spi_last_tx, p_tx, 4U);
-        if ((p_tx[0] & 0x80U) != 0U)
-        {
-            memcpy(g_sim.spi_last_write_tx, p_tx, 4U);
-        }
-    }
-
-    if ((p_rx != NULL) && (len == 4U))
-    {
-        p_rx[0] = 0x00U;
-        p_rx[1] = p_tx[1];
-        p_rx[2] = p_tx[2];
-        p_rx[3] = Sim_CalcTleCrc8(p_rx);
-        if (g_sim.spi_force_bad_crc != 0U)
-        {
-            p_rx[3] ^= 0xFFU;
-        }
-    }
-
+    Sim_ProcessSpiFrame(p_tx, p_rx, len);
     return HAL_OK;
+}
+
+Hal_Status_t BldcMtrDrv_Hal_Spi_TransferAsync(Hal_SpiDev_t dev,
+                                              const uint8_t *p_tx,
+                                              uint8_t *p_rx,
+                                              uint16_t len,
+                                              Hal_Spi_DoneCb_t cb,
+                                              void *p_user_ctx)
+{
+    (void)dev;
+    if ((p_tx == NULL) || (len == 0U) || (len > 4U))
+    {
+        return HAL_ERR_PARAM;
+    }
+    if (g_sim.spi_async_busy != 0U)
+    {
+        return HAL_ERR_BUSY;
+    }
+    if (g_sim.spi_force_err != 0U)
+    {
+        return HAL_ERR_HW;
+    }
+
+    if (g_sim.spi_async_defer != 0U)
+    {
+        memcpy(g_sim.spi_async_tx, p_tx, len);
+        g_sim.spi_async_rx_ptr = p_rx;
+        g_sim.spi_async_len    = len;
+        g_sim.spi_async_cb     = cb;
+        g_sim.spi_async_ctx    = p_user_ctx;
+        g_sim.spi_async_busy   = 1U;
+        return HAL_OK;
+    }
+
+    Sim_ProcessSpiFrame(p_tx, p_rx, len);
+    if (cb != NULL)
+    {
+        cb(HAL_OK, p_user_ctx);
+    }
+    return HAL_OK;
+}
+
+uint8_t BldcMtrDrv_Hal_Spi_IsBusy(Hal_SpiDev_t dev)
+{
+    (void)dev;
+    return g_sim.spi_async_busy;
+}
+
+void HostSim_SetSpiAsyncDefer(uint8_t defer)
+{
+    g_sim.spi_async_defer = (defer != 0U) ? 1U : 0U;
+}
+
+void HostSim_CompleteSpiAsync(void)
+{
+    if (g_sim.spi_async_busy != 0U)
+    {
+        Hal_Spi_DoneCb_t cb  = g_sim.spi_async_cb;
+        void            *ctx = g_sim.spi_async_ctx;
+
+        Sim_ProcessSpiFrame(g_sim.spi_async_tx, g_sim.spi_async_rx_ptr, g_sim.spi_async_len);
+        g_sim.spi_async_busy   = 0U;
+        g_sim.spi_async_cb     = NULL;
+        g_sim.spi_async_ctx    = NULL;
+        g_sim.spi_async_rx_ptr = NULL;
+        if (cb != NULL)
+        {
+            cb(HAL_OK, ctx);
+        }
+    }
+}
+
+void HostSim_SetSpiResponderSif(uint8_t sif)
+{
+    g_sim.spi_responder_sif = sif;
+}
+
+void HostSim_SetSpiRegValue(uint8_t addr, uint16_t val)
+{
+    if (addr < 128U)
+    {
+        g_sim.spi_regs[addr] = val;
+    }
+}
+
+uint16_t HostSim_GetSpiRegValue(uint8_t addr)
+{
+    return (addr < 128U) ? g_sim.spi_regs[addr] : 0U;
+}
+
+void HostSim_SetSpiDeviceId(uint16_t fam_prod)
+{
+    g_sim.spi_regs[0x70U] = fam_prod;
 }
 
 Hal_Status_t BldcMtrDrv_Hal_Tmr_Init(void)

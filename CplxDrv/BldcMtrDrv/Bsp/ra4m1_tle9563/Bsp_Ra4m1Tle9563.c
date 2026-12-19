@@ -15,7 +15,7 @@
 #ifdef BLDCMTRDRV_USE_DISCRETE_GATEDRV
 #include "Discrete_GateDrv.h"
 #else
-#include "TLE9563_Adapter.h"
+#include "TLE956x_Adapter.h"
 #endif
 #include <stddef.h>
 
@@ -32,16 +32,27 @@ static const Discrete_GateDrvCfg_t k_bsp_discrete_cfg =
     1U                    /* Active-low fault pin */
 };
 #else
-static TLE9563_Adapter_t g_bsp_tle9563;
+static TLE956x_Adapter_t g_bsp_tle956x;
 
-static const TLE9563_AdapterCfg_t k_bsp_tle9563_cfg =
+TLE956x_Drv_t *Bsp_Ra4m1_GetTle956xDrv(void)
+{
+    return TLE956x_Adapter_GetDriver(&g_bsp_tle956x);
+}
+
+static const TLE956x_AdapterCfg_t k_bsp_tle956x_cfg =
 {
     BSP_TLE9563_VCC1_MV,
     BSP_SHUNT_MOHM,
     BSP_CSA_VOS_MV,
     BSP_CSA_INIT_GAIN_VV,
     GATEDRV_CSA_UNIDIRECTIONAL,
-    1U /* 6-PWM inputs */
+    1U, /* 6-PWM inputs */
+    TLE956X_VARIANT_AUTO,
+    0U, 0U, 0U,
+    TLE956X_VDS_TH_400MV, TLE956X_VDS_TH_400MV, TLE956X_VDS_FILT_6US,
+    TLE956X_CSA_CAP_2NF, TLE956X_CSA_OC_TH4,
+    TLE956X_WD_TIMEOUT, TLE956X_WD_500MS,
+    0U
 };
 #endif
 
@@ -85,10 +96,10 @@ Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
                                                 GATEDRV_CSA_UNIDIRECTIONAL,
                                                 p_cal_out);
 #else
-    *p_gatedrv_out = TLE9563_Adapter_Create(&g_bsp_tle9563, &k_bsp_tle9563_cfg);
-    return TLE9563_Adapter_ComputeCal(&k_bsp_tle9563_cfg,
-                                      k_bsp_tle9563_cfg.init_gain_vv,
-                                      k_bsp_tle9563_cfg.init_csa_dir,
+    *p_gatedrv_out = TLE956x_Adapter_Create(&g_bsp_tle956x, &k_bsp_tle956x_cfg);
+    return TLE956x_Adapter_ComputeCal(&k_bsp_tle956x_cfg,
+                                      k_bsp_tle956x_cfg.init_gain_vv,
+                                      k_bsp_tle956x_cfg.init_csa_dir,
                                       p_cal_out);
 #endif
 }

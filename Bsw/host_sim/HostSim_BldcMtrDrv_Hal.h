@@ -86,9 +86,15 @@ void HostSim_SetPlantCompTerminalModel(uint8_t enabled);
 uint32_t HostSim_GetLastCountdownTicks(void);
 uint8_t  HostSim_IsCountdownArmed(void);
 
-/** Configure & inspect simulated TLE9563 SPI responder. */
+/** Configure & inspect simulated TLE956x SPI responder. */
 void     HostSim_SetSpiForceBadCrc(uint8_t bad_crc);
 void     HostSim_SetSpiForceError(uint8_t err);
+void     HostSim_SetSpiAsyncDefer(uint8_t defer);
+void     HostSim_CompleteSpiAsync(void);
+void     HostSim_SetSpiResponderSif(uint8_t sif);
+void     HostSim_SetSpiRegValue(uint8_t addr, uint16_t val);
+uint16_t HostSim_GetSpiRegValue(uint8_t addr);
+void     HostSim_SetSpiDeviceId(uint16_t fam_prod);
 uint32_t HostSim_GetSpiTxCount(void);
 void     HostSim_GetLastSpiTx(uint8_t out_4bytes[4]);
 void     HostSim_GetLastSpiWriteTx(uint8_t out_4bytes[4]);

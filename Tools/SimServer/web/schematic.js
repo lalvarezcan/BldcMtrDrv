@@ -501,7 +501,7 @@
       this.dot(cx - h + 0.24, cy + h - 0.24, 0.095, "rgba(0,0,0,0.28)");
       this.dot(cx + h - 0.22, cy - h + 0.22, 0.08, "rgba(0,0,0,0.28)");
 
-      this.text("RH850 / RA4M1", cx, cy + 0.12, 16, theme.chipText, { bold: true });
+      this.text("STM32G4 / RA4M1", cx, cy + 0.12, 15, theme.chipText, { bold: true });
       this.text("BldcMtrDrv MCU", cx, cy - 0.15, 14, theme.chipSub);
     }
 

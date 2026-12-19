@@ -45,8 +45,8 @@ typedef struct
 void Os_Init(void);
 
 /**
- * @brief  Start the MCU's 1 ms OS timer / OSTM resource (SysTick on RA4M1,
- *         OSTM2 on RH850/F1K, virtual 1 ms tick on Host Sim).
+ * @brief  Start the MCU's 1 ms OS timer resource (SysTick on RA4M1 and
+ *         NUCLEO-G431RB, virtual 1 ms tick on Host Sim).
  */
 Hal_Status_t Os_Start(void);
 

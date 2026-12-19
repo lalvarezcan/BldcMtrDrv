@@ -1,7 +1,7 @@
 /**
  * @file    Os/Os.c
  * @brief   Portable cooperative periodic OS task scheduler (1 ms, 2 ms, 5 ms,
- *          10 ms) driven by BldcMtrDrv_Hal_Tmr_StartOsTick1ms() (SysTick / RH850 OSTM2 /
+ *          10 ms) driven by Os_Port_StartTick1ms() (RA4M1 / STM32G431 SysTick /
  *          HostSim virtual 1 ms tick).
  */
 

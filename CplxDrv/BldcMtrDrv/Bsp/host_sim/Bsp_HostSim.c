@@ -12,7 +12,7 @@
 #ifdef BLDCMTRDRV_USE_DISCRETE_GATEDRV
 #include "Discrete_GateDrv.h"
 #else
-#include "TLE9563_Adapter.h"
+#include "TLE956x_Adapter.h"
 #endif
 #include <stddef.h>
 
@@ -29,16 +29,22 @@ static const Discrete_GateDrvCfg_t k_sim_discrete_cfg =
     1U    /* Active-low fault pin */
 };
 #else
-static TLE9563_Adapter_t g_sim_tle9563;
+static TLE956x_Adapter_t g_sim_tle956x;
 
-static const TLE9563_AdapterCfg_t k_sim_tle9563_cfg =
+static const TLE956x_AdapterCfg_t k_sim_tle956x_cfg =
 {
     5000, /* VCC1 = 5000 mV */
     10,   /* 10 mOhm shunt */
     0,    /* Vos = 0 mV */
     20U,  /* 20 V/V initial gain */
     GATEDRV_CSA_UNIDIRECTIONAL,
-    1U
+    1U,
+    TLE956X_VARIANT_AUTO,
+    0U, 0U, 0U,
+    TLE956X_VDS_TH_400MV, TLE956X_VDS_TH_400MV, TLE956X_VDS_FILT_6US,
+    TLE956X_CSA_CAP_2NF, TLE956X_CSA_OC_TH4,
+    TLE956X_WD_TIMEOUT, TLE956X_WD_500MS,
+    0U
 };
 #endif
 
@@ -81,10 +87,10 @@ Hal_Status_t Bsp_Init(GateDrv_If_t *p_gatedrv_out, Sense_Cal_t *p_cal_out)
                                                 p_cal_out)
          : HAL_ERR_PARAM;
 #else
-    *p_gatedrv_out = TLE9563_Adapter_Create(&g_sim_tle9563, &k_sim_tle9563_cfg);
-    return TLE9563_Adapter_ComputeCal(&k_sim_tle9563_cfg,
-                                      k_sim_tle9563_cfg.init_gain_vv,
-                                      k_sim_tle9563_cfg.init_csa_dir,
+    *p_gatedrv_out = TLE956x_Adapter_Create(&g_sim_tle956x, &k_sim_tle956x_cfg);
+    return TLE956x_Adapter_ComputeCal(&k_sim_tle956x_cfg,
+                                      k_sim_tle956x_cfg.init_gain_vv,
+                                      k_sim_tle956x_cfg.init_csa_dir,
                                       p_cal_out);
 #endif
 }

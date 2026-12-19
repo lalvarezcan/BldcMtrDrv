@@ -5,8 +5,8 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-set(BLDCMTRDRV_PORT "host_sim" CACHE STRING "Target MCU port: host_sim | ra4m1_fsp | rh850_f1k")
-set_property(CACHE BLDCMTRDRV_PORT PROPERTY STRINGS host_sim ra4m1_fsp rh850_f1k)
+set(BLDCMTRDRV_PORT "host_sim" CACHE STRING "Target MCU port: host_sim | ra4m1_fsp | stm32g431rb")
+set_property(CACHE BLDCMTRDRV_PORT PROPERTY STRINGS host_sim ra4m1_fsp stm32g431rb)
 
 set(BLDCMTRDRV_GATEDRV "tle9563" CACHE STRING "Default Gate Driver / SBC: tle9563 | discrete")
 set_property(CACHE BLDCMTRDRV_GATEDRV PROPERTY STRINGS tle9563 discrete)
@@ -69,31 +69,22 @@ endif()
 #    Supports CplxDrv/BldcMtrDrv/GateDrv/tle9563 (repo) and
 #    CplxDrv/BldcMtrDrv/Sbc/tle9563 (exported TLE9563 package)
 # ----------------------------------------------------------------------------
-if(EXISTS "${CPLXDRV_DIR}/Sbc/tle9563/TLE9563_Adapter.c")
+if(EXISTS "${CPLXDRV_DIR}/Sbc/tle9563/TLE956x_Adapter.c")
     set(TLE9563_DIR "${CPLXDRV_DIR}/Sbc/tle9563")
-elseif(EXISTS "${CPLXDRV_DIR}/GateDrv/tle9563/TLE9563_Adapter.c")
+elseif(EXISTS "${CPLXDRV_DIR}/GateDrv/tle9563/TLE956x_Adapter.c")
     set(TLE9563_DIR "${CPLXDRV_DIR}/GateDrv/tle9563")
 endif()
 
 if(DEFINED TLE9563_DIR)
-    # Vendor Infineon TLE9563 low-level driver (relaxed flags for MISRA vendor code)
-    add_library(tle9563_vendor STATIC
-        ${TLE9563_DIR}/TLE9563.c
-        ${TLE9563_DIR}/TLE9563_RegLayer.c
-        ${TLE9563_DIR}/TLE9563_ServiceLayer.c
-        ${TLE9563_DIR}/TLE9563_FuncLayer.c
+    # Clean-room unified TLE956x (TLE9563 CAN/SWK & TLE9564 LIN) driver + adapter
+    add_library(gatedrv_tle9563 STATIC
+        ${TLE9563_DIR}/TLE956x.c
+        ${TLE9563_DIR}/TLE956x_Adapter.c
     )
-    target_include_directories(tle9563_vendor PUBLIC
+    target_include_directories(gatedrv_tle9563 PUBLIC
         ${TLE9563_DIR}
         ${CPLXDRV_DIR}/Hal
     )
-    target_compile_options(tle9563_vendor PRIVATE -Wno-unused-parameter -Wno-unused-variable -Wno-comment)
-
-    # TLE9563 GateDrv_If_t adapter (strict warnings)
-    add_library(gatedrv_tle9563 STATIC
-        ${TLE9563_DIR}/TLE9563_Adapter.c
-    )
-    target_link_libraries(gatedrv_tle9563 PUBLIC tle9563_vendor)
     target_compile_options(gatedrv_tle9563 PRIVATE ${STRICT_C_FLAGS})
 endif()
 
@@ -228,9 +219,9 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
     if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
         target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_USE_DISCRETE_GATEDRV)
     endif()
-    if(TARGET tle9563_vendor)
-        target_compile_definitions(tle9563_vendor PUBLIC
-            TLE9563_CRC_EN=0
+    if(TARGET gatedrv_tle9563)
+        target_compile_definitions(gatedrv_tle9563 PUBLIC
+            TLE956X_CRC_EN=0
         )
     endif()
     target_compile_definitions(bldcmtrdrv_port PRIVATE
@@ -296,10 +287,12 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
         )
     endif()
 
-elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
+elseif(BLDCMTRDRV_PORT STREQUAL "stm32g431rb")
+    set(STM32G4_LD_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb/linker/stm32g431rb_standalone.ld")
+
     add_library(bldcmtrdrv_port STATIC
-        Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c
-        CplxDrv/BldcMtrDrv/Bsp/rh850_f1k/Bsp_Rh850Tle9563.c
+        Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c
+        CplxDrv/BldcMtrDrv/Bsp/stm32g431rb/Bsp_NucleoG431Tle9563.c
         CplxDrv/BldcMtrDrv/BldcMtrDrv.c
         Os/Os.c
         $<$<BOOL:${BLDCMTRDRV_HAS_APP_RTE}>:Rte/Rte.c>
@@ -308,9 +301,18 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
         target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_AUTOSAR_RTE=1)
         target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_app)
     endif()
+    target_compile_definitions(bldcmtrdrv_port PUBLIC
+        STM32G431xx
+        USE_FULL_LL_DRIVER
+    )
     target_include_directories(bldcmtrdrv_port PUBLIC
         ${CPLXDRV_DIR}/Bsp
+        ${CPLXDRV_DIR}/Bsp/stm32g431rb
         ${CMAKE_CURRENT_SOURCE_DIR}/Os
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb/cmsis/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb/cmsis/device
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb/ll
     )
     if(BLDCMTRDRV_BEMF_MODE STREQUAL "sw_xor")
         target_compile_definitions(bldcmtrdrv_port PRIVATE BLDCMTRDRV_USE_SW_XOR_3PIN)
@@ -321,9 +323,9 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
     if(BLDCMTRDRV_GATEDRV STREQUAL "discrete")
         target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_USE_DISCRETE_GATEDRV)
     endif()
-    if(TARGET tle9563_vendor)
-        target_compile_definitions(tle9563_vendor PUBLIC
-            TLE9563_CRC_EN=0
+    if(TARGET gatedrv_tle9563)
+        target_compile_definitions(gatedrv_tle9563 PUBLIC
+            TLE956X_CRC_EN=0
         )
     endif()
     target_compile_definitions(bldcmtrdrv_port PRIVATE
@@ -351,6 +353,40 @@ elseif(BLDCMTRDRV_PORT STREQUAL "rh850_f1k")
         MOTOR_CFG_START_TIMEOUT_MS=2000U
     )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
+    target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)
+
+    # Standalone NUCLEO-G431RB executable linked at flash 0x08000000
+    add_executable(bldcmtrdrv_stm32g431.elf
+        Bsw/stm32g431rb/Stm32g431_Startup.c
+        Bsw/stm32g431rb/Stm32g431_Main.c
+    )
+    target_link_libraries(bldcmtrdrv_stm32g431.elf PRIVATE
+        bldcmtrdrv_port
+    )
+    target_link_options(bldcmtrdrv_stm32g431.elf PRIVATE
+        "-T${STM32G4_LD_SCRIPT}"
+        "-Wl,-u,g_pfnVectors"
+        "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/bldcmtrdrv_stm32g431.map"
+        "-Wl,--print-memory-usage"
+    )
+    set_target_properties(bldcmtrdrv_stm32g431.elf PROPERTIES
+        LINK_DEPENDS "${STM32G4_LD_SCRIPT}"
+    )
+
+    if(CMAKE_OBJCOPY)
+        add_custom_command(TARGET bldcmtrdrv_stm32g431.elf POST_BUILD
+            COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:bldcmtrdrv_stm32g431.elf> "${CMAKE_CURRENT_BINARY_DIR}/bldcmtrdrv_stm32g431.bin"
+            COMMAND ${CMAKE_OBJCOPY} -O ihex   $<TARGET_FILE:bldcmtrdrv_stm32g431.elf> "${CMAKE_CURRENT_BINARY_DIR}/bldcmtrdrv_stm32g431.hex"
+            COMMAND ${CMAKE_OBJCOPY} -O srec   $<TARGET_FILE:bldcmtrdrv_stm32g431.elf> "${CMAKE_CURRENT_BINARY_DIR}/bldcmtrdrv_stm32g431.srec"
+            COMMENT "Generating standalone NUCLEO-G431RB binary images (.bin, .hex, .srec)"
+        )
+    endif()
+    if(CMAKE_SIZE)
+        add_custom_command(TARGET bldcmtrdrv_stm32g431.elf POST_BUILD
+            COMMAND ${CMAKE_SIZE} --format=berkeley $<TARGET_FILE:bldcmtrdrv_stm32g431.elf>
+            COMMENT "Reporting NUCLEO-G431RB Flash/RAM footprint"
+        )
+    endif()
 
 else()
     message(FATAL_ERROR "Unsupported BLDCMTRDRV_PORT: ${BLDCMTRDRV_PORT}")

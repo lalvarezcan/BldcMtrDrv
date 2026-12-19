@@ -84,7 +84,7 @@ flowchart TB
         subgraph L_BSP ["CplxDrv/BldcMtrDrv/Bsp/ — Board Pinout, Clocks & Analog Calibration (Bsp_Board.h / Bsp_Init)"]
             direction LR
             BspSim["<b>Bsp/host_sim/</b><br/>48 MHz Sim Ticks · Selectable<br/>TLE9563 or Discrete GateDrv"]
-            BspRh850["<b>Bsp/rh850_f1k/</b><br/>80 MHz Ticks · 5.0V ADCA0<br/>40 V/V CSA · PORT8 EN"]
+            BspStm32["<b>Bsp/stm32g431rb/ (NUCLEO-G431RB)</b><br/>170 MHz PLL · 3.3V ADC1 · 5mΩ<br/>40 V/V CSA · PC6 EN · EXTI4/5/10"]
             BspRa4["<b>Bsp/ra4m1_tle9563/ (UNO R4)</b><br/>48 MHz HOCO · 5.0V AVCC0 · 5mΩ · 40V/V CSA<br/>Non-Inv BEMF (D5/D6/D7) · 18V Nom VBUS (VS in SBC)"]
         end
     end
@@ -95,7 +95,7 @@ flowchart TB
     subgraph L_PORTS ["5. MCU Basic Software (Bsw/) — Build-Time Selection via CMakeLists.txt"]
         direction LR
         PortSim["<b>Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + 1 ms OS Tick<br/>Tests/test_bldcmtrdrv.c (15 Automated SIL Suites)"]
-        PortRh850["<b>Bsw/rh850_f1k/ (Rh850_BldcMtrDrv_Hal.c)</b><br/>TAUD0 6/3-PWM + DT · TAUD0 16kHz BEMF Poll Opt<br/>OSTM0 80MHz · OSTM1 Countdown · OSTM2 1ms OS<br/>INTP EXT_IRQ HW/SW XOR &amp; INTN · CSIH0 · RLIN30<br/>16 kHz Sample-Token Change Detect + Rollback"]
+        PortStm32["<b>Bsw/stm32g431rb/ (Standalone Flash 0x08000000)</b><br/>Stm32g431_Startup.c + Stm32g431_Main.c + .ld<br/>TIM1 6-PWM+DT · TIM2 170MHz+CCR1 · SysTick 1ms<br/>EXTI4/5/10 BEMF &amp; EXTI7 INTN · SPI1 · USART2 VCP<br/>Outputs: bldcmtrdrv_stm32g431.{elf,bin,hex,srec}"]
         PortRa4["<b>Bsw/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Startup.c + Ra4m1_Main.c (Rte_Start) + .ld<br/>GPT1/2/3/4/7 6-PWM · SysTick 1ms OS Tick<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf (32.2KB Dbg / 1.3KB RAM)"]
     end
 
@@ -106,7 +106,7 @@ flowchart TB
         direction LR
         ExtHost["<b>Host Logger / BldcMtrDrv Studio</b><br/>UART Console · 60 FPS Desktop/Web Scope"]
         ExtComp["<b>3-Phase BEMF Comparators (+ Optional XOR)</b><br/>1-Pin Physical XOR OR 3 Direct Pins<br/>(0°..30° Comparator Phase Shift)"]
-        McuHw["<b>Any Target MCU</b><br/>RA4M1 · RH850/F1K · RISC-V · STM32 · Host PC"]
+        McuHw["<b>Any Target MCU</b><br/>RA4M1 · STM32G431RB · RISC-V · Host PC"]
         ExtMotor["<b>6×NVMFWS2D9N04XM Inverter + Maxon EC-i 40</b><br/>Complementary HS/LS PWM + DT · 13.5–24 V Bus<br/>Sensorless (No Hall) · Shunt · VBUS Divider"]
         ExtDrv["<b>Any SBC / Gate Driver</b><br/>TLE9563-3QX · DRV83xx · Discrete Bridge"]
     end
@@ -169,20 +169,20 @@ flowchart TB
 
     %% [40..45] Gate Drivers -> BSP -> MCU Ports (Gold Solid, directed for Dagre barycenter order)
     DrvDisc --> BspSim
-    DrvTle --> BspRh850
+    DrvTle --> BspStm32
     DrvTle --> BspRa4
     BspSim --> PortSim
-    BspRh850 --> PortRh850
+    BspStm32 --> PortStm32
     BspRa4 --> PortRa4
 
     %% [43..45] HAL Contract Implementation by MCU Ports (Blue Dashed)
     L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortSim
-    L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortRh850
+    L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortStm32
     L_IF <-.-|"implements BldcMtrDrv_Hal_*.h"| PortRa4
 
     %% [46..48] MCU Ports -> Target MCU Hardware (Rose Solid)
     PortSim --> McuHw
-    PortRh850 --> McuHw
+    PortStm32 --> McuHw
     PortRa4 --> McuHw
 
     %% [49..55] Physical / External Hardware Buses (Thick Dark Slate)
@@ -216,8 +216,8 @@ flowchart TB
     class BusHal busNode
     class IfGate,IfPwm,IfAdc,IfGpio,IfTmr,IfSpi,IfUart,IfSys ifNode
     class DrvTle,DrvDisc drvNode
-    class BspRa4,BspRh850,BspSim bspNode
-    class PortRa4,PortRh850,PortSim portNode
+    class BspRa4,BspStm32,BspSim bspNode
+    class PortRa4,PortStm32,PortSim portNode
     class McuHw,ExtDrv,ExtComp,ExtMotor,ExtHost hwNode
 
     %% =========================================================================

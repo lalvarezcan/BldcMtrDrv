@@ -5,6 +5,17 @@ Records architecture-relevant deltas detected in the source tree and reflected i
 
 ---
 
+## Rev 2026-12-16 — Replace RH850/F1K Port with Standalone STMicroelectronics NUCLEO-G431RB (`stm32g431rb`)
+
+- **Removed RH850/F1K artifacts**: deleted `Bsw/rh850_f1k/`, `CplxDrv/BldcMtrDrv/Bsp/rh850_f1k/`, and `Docs/RH850_F1K_HW_Manual.pdf`, and replaced all RH850 references across `CMakeLists.txt`, `Os/`, `Hal/BldcMtrDrv_Hal_irq.h`, `Tools/Export/`, `Tools/SimServer/web/schematic.js`, `README.md`, and `Docs/Arch/`.
+- **Added standalone NUCLEO-G431RB (`STM32G431RBT6`, 170 MHz Cortex-M4F) BSW & BSP**:
+  - `Bsw/stm32g431rb/{Stm32g431_Regs.h, Stm32g431_Startup.c, Stm32g431_BldcMtrDrv_Hal.c, Stm32g431_Main.c, linker/stm32g431rb_standalone.ld}` — self-contained RM0440 bare-metal implementation (`TIM1` 16 kHz center-aligned 6-PWM + hardware dead-time + update ISR, `ADC1` EOC on `PC0`, `TIM2` 170 MHz tick counter + `CCR1` commutation countdown, `SysTick` 1 ms OS tick, `EXTI4/5/7/10` BEMF & `INTN`, `SPI1` Mode 1 LSB-first, `USART2` ST-LINK VCP, `IWDG`).
+  - `CplxDrv/BldcMtrDrv/Bsp/stm32g431rb/{Bsp_NucleoG431Pins.h, Bsp_NucleoG431Tle9563.c}` — NUCLEO-G431RB pinout and calibration supporting both `tle9563` and `discrete` gate drivers.
+  - `Tools/Build/{arm-none-eabi-stm32g431.cmake, build_stm32g431.ps1, build_stm32g431.cmd}` — one-command cross-compilation generating `bldcmtrdrv_stm32g431.{elf,bin,hex,srec,map}`.
+  - Updated `Tools/Export/export_target.py` to support `--target stm32g431`.
+
+---
+
 ## Rev 2026-12-15 — AUTOSAR Application Layer (`App/SpeedController` Q15 PI) & Runtime Environment (`Rte/`)
 
 Verified with `build/bldcmtrdrv_tests.exe` (**15/15 SIL suites PASS**) and `build_ra4m1/bldcmtrdrv_ra4m1.elf` (**32,180 B Flash / 1,320 B RAM** Debug, 0 warnings).

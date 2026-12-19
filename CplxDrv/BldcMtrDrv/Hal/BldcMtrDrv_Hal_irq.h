@@ -9,7 +9,7 @@
 
 #include <stdint.h>
 
-/** Opaque saved interrupt mask state (PRIMASK on ARM, PSW on RH850, etc.). */
+/** Opaque saved interrupt mask state (PRIMASK on Arm Cortex-M, etc.). */
 typedef uint32_t Hal_IrqState_t;
 
 /**

@@ -82,6 +82,9 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_FastStep(void)
     Ctn_Measurements_t meas;
     int32_t            abs_i;
 
+    /* Non-blocking drain of pending gate-driver SPI commands (0 busy-wait). */
+    (void)Mtr_ServiceGateDriver(&g_motor);
+
     Mtr_Step(&g_motor);
     {
         uint8_t st = (uint8_t)Mtr_GetState(&g_motor);

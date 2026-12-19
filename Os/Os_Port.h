@@ -2,9 +2,9 @@
  * @file    Os/Os_Port.h
  * @brief   MCU-agnostic 1 ms OS tick timer / OSTM port contract owned by Os/.
  *          Implemented by each target's BSW layer:
- *           - RA4M1:     Cortex-M4 SysTick @ 1 kHz (48 MHz ICLK / 1000)
- *           - RH850/F1K: OSTM2 1 ms periodic interval timer (80 MHz PCLK / 1000)
- *           - Host Sim:  Virtual 1 ms tick accumulator in HostSim_AdvanceTicks()
+ *           - RA4M1:         Cortex-M4 SysTick @ 1 kHz (48 MHz ICLK / 1000)
+ *           - NUCLEO-G431RB: Cortex-M4 SysTick @ 1 kHz (170 MHz SYSCLK / 1000)
+ *           - Host Sim:      Virtual 1 ms tick accumulator in HostSim_AdvanceTicks()
  */
 
 #ifndef OS_OS_PORT_H

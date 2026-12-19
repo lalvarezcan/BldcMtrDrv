@@ -8,7 +8,7 @@ for a selected target platform and Gate Driver / SBC:
 
   Targets:
     - ra4m1    : Renesas RA4M1 Cortex-M4 standalone firmware (FSP + linker + build scripts)
-    - rh850    : Renesas RH850/F1K ECU port + BSP
+    - stm32g431 : STMicroelectronics NUCLEO-G431RB Cortex-M4 standalone firmware (bare-metal + linker + build scripts)
     - host_sim : Host PC SIL simulator + BldcMtrDrv Studio web/desktop UI
 
   SBC / Gate Driver options:
@@ -81,27 +81,52 @@ TARGETS = {
             "cmake --build build"
         ),
     },
-    "rh850": {
-        "cmake_port": "rh850_f1k",
-        "label": "Renesas RH850/F1K (ECU Static Library / AUTOSAR Below-RTE)",
+    "stm32g431": {
+        "cmake_port": "stm32g431rb",
+        "label": "STMicroelectronics NUCLEO-G431RB (STM32G431RBT6 Cortex-M4F Standalone)",
         "dirs": [
-            ("Bsw/rh850_f1k", "Bsw"),
-            ("CplxDrv/BldcMtrDrv/Bsp/rh850_f1k", "CplxDrv/BldcMtrDrv/Bsp"),
+            ("Bsw/stm32g431rb", "Bsw"),
+            ("CplxDrv/BldcMtrDrv/Bsp/stm32g431rb", "CplxDrv/BldcMtrDrv/Bsp"),
         ],
-        "files": [],
+        "files": [
+            ("Tools/Build/arm-none-eabi-stm32g431.cmake", "Tools/Build/arm-none-eabi.cmake"),
+            ("Tools/Build/build_stm32g431.cmd", "Tools/Build/build.cmd"),
+            ("Tools/Build/build_stm32g431.ps1", "Tools/Build/build.ps1"),
+        ],
         "file_renames": {
-            "Bsw/Rh850_BldcMtrDrv_Hal.c": "Bsw/BldcMtrDrv_Hal.c",
-            "CplxDrv/BldcMtrDrv/Bsp/Bsp_Rh850Tle9563.c": "CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.c",
+            "Bsw/Stm32g431_BldcMtrDrv_Hal.c": "Bsw/BldcMtrDrv_Hal.c",
+            "Bsw/Stm32g431_Main.c": "Bsw/Main.c",
+            "Bsw/Stm32g431_Startup.c": "Bsw/Startup.c",
+            "Bsw/linker/stm32g431rb_standalone.ld": "Bsw/linker/standalone.ld",
+            "CplxDrv/BldcMtrDrv/Bsp/Bsp_NucleoG431Pins.h": "CplxDrv/BldcMtrDrv/Bsp/Bsp_Pins.h",
+            "CplxDrv/BldcMtrDrv/Bsp/Bsp_NucleoG431Tle9563.c": "CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.c",
         },
         "text_patches": [
-            ("Bsw/rh850_f1k/Rh850_BldcMtrDrv_Hal.c", "Bsw/BldcMtrDrv_Hal.c"),
-            ("CplxDrv/BldcMtrDrv/Bsp/rh850_f1k/Bsp_Rh850Tle9563.c", "CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.c"),
+            ("Bsp_NucleoG431Pins.h", "Bsp_Pins.h"),
+            ("Bsw/stm32g431rb/linker/stm32g431rb_standalone.ld", "Bsw/linker/standalone.ld"),
+            ("Bsw/stm32g431rb/Stm32g431_BldcMtrDrv_Hal.c", "Bsw/BldcMtrDrv_Hal.c"),
+            ("Bsw/stm32g431rb/Stm32g431_Main.c", "Bsw/Main.c"),
+            ("Bsw/stm32g431rb/Stm32g431_Startup.c", "Bsw/Startup.c"),
+            ("${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb/cmsis", "${CMAKE_CURRENT_SOURCE_DIR}/Bsw/cmsis"),
+            ("${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb/ll", "${CMAKE_CURRENT_SOURCE_DIR}/Bsw/ll"),
+            ("${CMAKE_CURRENT_SOURCE_DIR}/Bsw/stm32g431rb", "${CMAKE_CURRENT_SOURCE_DIR}/Bsw"),
+            ("CplxDrv/BldcMtrDrv/Bsp/stm32g431rb/Bsp_NucleoG431Tle9563.c", "CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.c"),
+            ("${CPLXDRV_DIR}/Bsp/stm32g431rb", "${CPLXDRV_DIR}/Bsp"),
+            ("arm-none-eabi-stm32g431.cmake", "arm-none-eabi.cmake"),
+            ("build_stm32g431.ps1", "build.ps1"),
         ],
         "patch_files": [
             "CMakeLists.txt",
+            "Bsw/BldcMtrDrv_Hal.c",
+            "Bsw/Main.c",
+            "CplxDrv/BldcMtrDrv/Bsp/Bsp_Board.c",
+            "Tools/Build/build.cmd",
+            "Tools/Build/build.ps1",
         ],
         "build_hint": (
-            "cmake -S . -B build -DBLDCMTRDRV_PORT=rh850_f1k -DBLDCMTRDRV_GATEDRV={sbc}\n"
+            "cmake -S . -B build -G Ninja "
+            "-DCMAKE_TOOLCHAIN_FILE=Tools/Build/arm-none-eabi.cmake "
+            "-DBLDCMTRDRV_PORT=stm32g431rb -DBLDCMTRDRV_GATEDRV={sbc}\n"
             "cmake --build build"
         ),
     },
@@ -240,9 +265,9 @@ def write_manifest(out_dir: Path, target: str, sbc: str, copied_dirs: list, copi
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Export a minimal, self-contained BldcMtrDrv project for RA4M1, RH850/F1K, or Host-Sim with the selected SBC."
+        description="Export a minimal, self-contained BldcMtrDrv project for RA4M1, NUCLEO-G431RB, or Host-Sim with the selected SBC."
     )
-    parser.add_argument("-t", "--target", choices=list(TARGETS.keys()), help="Target platform: ra4m1 | rh850 | host_sim")
+    parser.add_argument("-t", "--target", choices=list(TARGETS.keys()), help="Target platform: ra4m1 | stm32g431 | host_sim")
     parser.add_argument("-s", "--sbc", choices=list(SBCS.keys()), help="Gate driver / SBC: tle9563 | discrete")
     parser.add_argument("-o", "--out", help="Destination directory (default: Export/BldcMtrDrv_<target>_<sbc>)")
     parser.add_argument("--with-tests", action="store_true", help="Include Tests/ (host_sim only; also copies both SBC adapters for full CTest suite)")
