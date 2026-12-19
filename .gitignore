@@ -1,8 +1,9 @@
-# Generated CMake build directories
+# Generated CMake build directories & MkDocs static site output
 /build/
 /build_ra4m1/
 /build_*/
 /Export/
+/site/
 
 # Compiled objects & host binaries (keep vendored Bsw/ra4m1_fsp/fsp/libs/libfsp.a)
 *.o

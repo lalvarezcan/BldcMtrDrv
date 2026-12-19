@@ -1,0 +1,120 @@
+site_name: BldcMtrDrv Documentation
+site_description: Multi-MCU / Multi-SBC 3-Phase Sensorless BLDC Motor Controller (ISO C99, Q15 Fixed-Point, AUTOSAR Classic Architecture)
+site_url: https://lalvarezcan.github.io/BldcMtrDrv/
+repo_url: https://github.com/lalvarezcan/BldcMtrDrv
+repo_name: lalvarezcan/BldcMtrDrv
+
+docs_dir: Docs
+site_dir: site
+
+# Exclude large third-party vendor PDF datasheets from the published Pages artifact
+exclude_docs: |
+  *.pdf
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.expand
+    - navigation.path
+    - navigation.top
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Features:
+      - System Features Overview: Features/BldcMtrDrv_Features_Overview.md
+  - Architecture:
+      - Architecture Diagrams: Arch/README.md
+      - Architecture Changelog: Arch/architecture_changelog.md
+  - Requirements:
+      - Requirements Index: Requirements/README.md
+      - App, RTE & OS:
+          - App SpeedController: Requirements/App_Rte_Os/App_SpeedController_Requirements.md
+          - AUTOSAR RTE: Requirements/App_Rte_Os/Rte_Requirements.md
+          - Periodic OS Scheduler: Requirements/App_Rte_Os/Os_Requirements.md
+      - Complex Driver (CplxDrv):
+          - BldcMtrDrv CDD Entry: Requirements/CplxDrv/BldcMtrDrv_Cdd_Requirements.md
+          - Core Motor FSM (Mtr): Requirements/CplxDrv/Core_Mtr_Requirements.md
+          - Core Commutation (Ctn): Requirements/CplxDrv/Core_Ctn_Requirements.md
+          - Core IPD & Startup (Ipd/Strt): Requirements/CplxDrv/Core_Ipd_Strt_Requirements.md
+          - Core Sense, Q15 & Telemetry: Requirements/CplxDrv/Core_Sense_Math_Telemetry_Requirements.md
+          - HAL & GateDrv Contracts: Requirements/CplxDrv/Hal_Contracts_Requirements.md
+      - Gate Drivers & BSPs:
+          - Gate Drivers Overview & Discrete: Requirements/GateDrv_Bsp/GateDrv_Requirements.md
+          - TLE956x SBC Driver (TLE9563/TLE9564): TLE9563_Driver_Requirements.md
+          - Board Support Packages (BSP): Requirements/GateDrv_Bsp/Bsp_Requirements.md
+      - Basic Software (BSW):
+          - Renesas RA4M1 BSW: Requirements/Bsw/Bsw_Ra4m1_Requirements.md
+          - STMicroelectronics STM32G431RB BSW: Requirements/Bsw/Bsw_Stm32g431_Requirements.md
+          - Host SIL & Motor Plant BSW: Requirements/Bsw/Bsw_HostSim_Requirements.md
+      - Verification & Tools:
+          - SIL Test Suite & Engineering Tools: Requirements/Verification_Tools/Tests_And_Tools_Requirements.md
+  - MUD Flowcharts:
+      - MUD Module Index: MUD/README.md
+      - App_SpeedController: MUD/App_SpeedController/index.md
+      - Rte: MUD/Rte/index.md
+      - Os: MUD/Os/index.md
+      - CplxDrv_BldcMtrDrv: MUD/CplxDrv_BldcMtrDrv/index.md
+      - Core_Ctn: MUD/Core_Ctn/index.md
+      - Core_Mtr: MUD/Core_Mtr/index.md
+      - Core_Ipd: MUD/Core_Ipd/index.md
+      - Core_Strt: MUD/Core_Strt/index.md
+      - Core_Sense: MUD/Core_Sense/index.md
+      - Core_Math_Q15: MUD/Core_Math_Q15/index.md
+      - Core_Telemetry: MUD/Core_Telemetry/index.md
+      - GateDrv_TLE956x: MUD/GateDrv_TLE956x/index.md
+      - GateDrv_Discrete: MUD/GateDrv_Discrete/index.md
+      - Bsp_HostSim: MUD/Bsp_HostSim/index.md
+      - Bsp_Ra4m1Tle9563: MUD/Bsp_Ra4m1Tle9563/index.md
+      - Bsp_NucleoG431: MUD/Bsp_NucleoG431/index.md
+      - Bsw_Ra4m1: MUD/Bsw_Ra4m1/index.md
+      - Bsw_Stm32g431: MUD/Bsw_Stm32g431/index.md
+      - Bsw_HostSim: MUD/Bsw_HostSim/index.md
+      - Tests: MUD/Tests/index.md
+      - Tools_SimServer: MUD/Tools_SimServer/index.md
+  - Build & Flash:
+      - RA4M1 Build & Flash Guide: Build/RA4M1_Build_and_Flash_Guide.md
