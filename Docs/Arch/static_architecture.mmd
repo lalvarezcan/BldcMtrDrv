@@ -24,9 +24,9 @@ flowchart TB
         direction LR
         ToolSim["<b>Tools/SimServer/ (Studio + Concurrent SimServer)</b><br/>bldcmtrdrv_studio (Win32 App) · BldcMtrDrv_Studio.cmd<br/>SimServer (PhysicsThread · 32768 Ring @ 5µs · /api/frame)<br/>Rotor-Angle-Locked Scope · EXT_IRQ / 16 kHz ZC Toggle<br/>sim_worker.js (Web Worker ODE) · WebGL2 charts.js"]
         AppSpeed["<b>App/SpeedController.c + _Cfg.h</b><br/>AUTOSAR SW-C (Isolated: App/ &amp; Rte/ Only)<br/>Q15 Mechanical Speed PI (Zero Float · 0..8000 RPM)<br/>Q30 Acc + Conditional Anti-Windup → 0..1000 Duty<br/>Bumpless Startup · Kp=2.10 · Ki=9.6 s⁻¹ (5 ms)"]
-        OsSched["<b>Os/ (Os.h / Os.c / Os_Port.h)</b><br/>Cooperative Periodic Scheduler (Zero HW Headers)<br/>1 ms: Rte_Task_1ms · 5 ms: Rte_Task_5ms (Speed PI)<br/>10 ms: Rte_Task_10ms (TLE9563) · 2 ms Slot<br/>50 µs Rte_FastStep · Overrun &amp; Tick Stats"]
+        OsSched["<b>Os/ (Os.h / Os.c / Os_Port.h)</b><br/>Cooperative Periodic Scheduler (Zero HW Headers)<br/>1 ms: Rte_Task_1ms · 5 ms: Rte_Task_5ms (Speed PI)<br/>10 ms: Rte_Task_10ms (TLE956x) · 2 ms Slot<br/>50 µs Rte_FastStep · Overrun &amp; Tick Stats"]
         RteLayer["<b>Rte/ (Rte.c · Rte_Type.h · Rte_*.h)</b><br/>AUTOSAR Classic Runtime Environment<br/>SR Ports: RP_SpeedTarget · PP/RP_MotorCmd · Feedback<br/>CS Port: BSW Wdog · Exclusive Areas (IRQ Critical)<br/>Live-Watch: g_rte_target_rpm / _dir / _clear_fault"]
-        AppSwc["<b>BldcMtrDrv.c</b><br/>(CplxDrv/BldcMtrDrv/ · CDD Below RTE)<br/>Init() · FastStep(50µs) · Cyclic_1ms() · Cyclic_10ms()<br/>Reads Rte_Read_RP_MotorCmd · Writes Feedback<br/>e2 studio Live-Watch (g_cmd_* / g_mon_* / diag)"]
+        AppSwc["<b>BldcMtrDrv.c</b><br/>(CplxDrv/BldcMtrDrv/ · CDD Below RTE)<br/>Init() · FastStep(50µs + SPI Drain) · Cyclic_1ms/10ms()<br/>Reads Rte_Read_RP_MotorCmd · Writes Feedback<br/>Live-Watch (g_cmd_* / g_mon_* / g_tle956x_dbg)"]
     end
 
     subgraph L_CFG ["CplxDrv/BldcMtrDrv/Cfg/ — Pure Motor & Startup Config (Integer/Q15 · Zero HW Symbols)"]
@@ -62,7 +62,7 @@ flowchart TB
         IfUart["<b>BldcMtrDrv_Hal_uart.h</b><br/>Non-Blocking TX<br/>Ring-Buffer Write()"]
         IfGpio["<b>BldcMtrDrv_Hal_gpio.h</b><br/>HW_XOR / SW_XOR_3PIN<br/>Sample: EXT_IRQ / 16kHz<br/>RejectZcEdge() · Fault IRQ"]
         IfGate["<b>gatedrv_if.h</b><br/>GateDrv_If_t / Ops_t<br/>init · stage · pwm_mode<br/>cyclic · wdg · faults · csa"]
-        IfSpi["<b>BldcMtrDrv_Hal_spi.h</b><br/>Byte-Array Transfer<br/>(Endian-Safe)"]
+        IfSpi["<b>BldcMtrDrv_Hal_spi.h</b><br/>Sync + Async Transfer<br/>IsBusy() · DoneCb (Endian-Safe)"]
         IfAdc["<b>BldcMtrDrv_Hal_adc.h</b><br/>Event-Driven EOC<br/>RegisterEocCb()"]
         IfTmr["<b>BldcMtrDrv_Hal_tmr.h</b><br/>GetTicks() · TickFreqHz<br/>StartCommCountdown()"]
         IfPwm["<b>BldcMtrDrv_Hal_pwm.h</b><br/>SetMode(6/3-PWM) · DT<br/>SetHalfBridge(PWM/LO/FLT)<br/>SetDuty · AllOff"]
@@ -78,7 +78,7 @@ flowchart TB
         subgraph L_GATEDRV ["CplxDrv/BldcMtrDrv/GateDrv/ — SBC / Bridge Adapters (Exported as Sbc/ for TLE9563)"]
             direction LR
             DrvDisc["<b>discrete/ (Discrete_GateDrv)</b><br/>Implements GateDrv_Ops_t (6/3-PWM)<br/>GPIO Enable + Fault Pin (Zero SPI)<br/>Reference Non-SBC Bridge Adapter"]
-            DrvTle["<b>tle9563/ (TLE9563_Adapter)</b><br/>Charge Pump · CSA 10–60V/V · 6/3-PWM<br/>150mA Gate Drive · VDS 400mV (6µs) · Clears DSOV/SUP<br/>SUP_STAT Debouncer (50/100/100ms)"]
+            DrvTle["<b>tle9563/ (Clean-Room TLE956x + Adapter)</b><br/>TLE9563 (CAN/SWK) &amp; TLE9564 (LIN 2.2) · ISO C99<br/>Non-Blocking Priority FIFO · LUT CRC8 · SIF Poll<br/>6/3-PWM · 150mA · VDS 400mV(6µs) · g_tle956x_dbg"]
         end
 
         subgraph L_BSP ["CplxDrv/BldcMtrDrv/Bsp/ — Board Pinout, Clocks & Analog Calibration (Bsp_Board.h / Bsp_Init)"]
@@ -94,9 +94,9 @@ flowchart TB
     %% =========================================================================
     subgraph L_PORTS ["5. MCU Basic Software (Bsw/) — Build-Time Selection via CMakeLists.txt"]
         direction LR
-        PortSim["<b>Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + 1 ms OS Tick<br/>Tests/test_bldcmtrdrv.c (15 Automated SIL Suites)"]
-        PortStm32["<b>Bsw/stm32g431rb/ (Standalone Flash 0x08000000)</b><br/>Stm32g431_Startup.c + Stm32g431_Main.c + .ld<br/>TIM1 6-PWM+DT · TIM2 170MHz+CCR1 · SysTick 1ms<br/>EXTI4/5/10 BEMF &amp; EXTI7 INTN · SPI1 · USART2 VCP<br/>Outputs: bldcmtrdrv_stm32g431.{elf,bin,hex,srec}"]
-        PortRa4["<b>Bsw/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Startup.c + Ra4m1_Main.c (Rte_Start) + .ld<br/>GPT1/2/3/4/7 6-PWM · SysTick 1ms OS Tick<br/>GPT0 48MHz+Countdown · SPI1 4MHz · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf (32.2KB Dbg / 1.3KB RAM)"]
+        PortSim["<b>Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal + MotorPlant_Sim)</b><br/>Physical 6×NVMFWS2D9N04XM Inverter + Dead-Time<br/>Maxon EC-i 40 (339243) Plant · 13.5–24 V Bus<br/>Simulated 16 kHz PWM ISR + Async SPI + 1 ms Tick<br/>Tests/test_bldcmtrdrv.c (16 Automated SIL Suites)"]
+        PortStm32["<b>Bsw/stm32g431rb/ (Standalone Flash 0x08000000)</b><br/>CMSIS + STM32G4 LL · Startup.c + Main.c + .ld<br/>TIM1 6-PWM+DT · TIM2 170MHz+CCR1 · SysTick 1ms<br/>EXTI4/5/10 BEMF &amp; EXTI7 INTN · SPI1 Async IRQ · USART2<br/>Outputs: bldcmtrdrv_stm32g431.{elf,bin,hex,srec}"]
+        PortRa4["<b>Bsw/ra4m1_fsp/ (Standalone Flash 0x0)</b><br/>Ra4m1_Startup.c + Ra4m1_Main.c (Rte_Start) + .ld<br/>GPT1/2/3/4/7 6-PWM · SysTick 1ms OS Tick<br/>GPT0 48MHz+Countdown · SPI1 4MHz Async · SCI1 · IRQ0<br/>Outputs: bldcmtrdrv_ra4m1.elf (27.8KB Flash / 1.46KB RAM)"]
     end
 
     %% =========================================================================
@@ -108,7 +108,7 @@ flowchart TB
         ExtComp["<b>3-Phase BEMF Comparators (+ Optional XOR)</b><br/>1-Pin Physical XOR OR 3 Direct Pins<br/>(0°..30° Comparator Phase Shift)"]
         McuHw["<b>Any Target MCU</b><br/>RA4M1 · STM32G431RB · RISC-V · Host PC"]
         ExtMotor["<b>6×NVMFWS2D9N04XM Inverter + Maxon EC-i 40</b><br/>Complementary HS/LS PWM + DT · 13.5–24 V Bus<br/>Sensorless (No Hall) · Shunt · VBUS Divider"]
-        ExtDrv["<b>Any SBC / Gate Driver</b><br/>TLE9563-3QX · DRV83xx · Discrete Bridge"]
+        ExtDrv["<b>Any SBC / Gate Driver</b><br/>TLE9563-3QX · TLE9564-QX · DRV83xx · Discrete"]
     end
 
     %% =========================================================================

@@ -2,7 +2,7 @@ flowchart TB
     %% =========================================================================
     %% PORTABILITY & MIGRATION MAP — BldcMtrDrv (Color-Coded by Hardware Coupling)
     %% Guides file/folder selection when porting to a DIFFERENT MCU & SBC
-    %% Rev 2026-12-15: App/SpeedController (Q15 PI), AUTOSAR Rte/, CplxDrv/Bsw/Os layout
+    %% Rev 2026-12-18: Clean-room non-blocking TLE956x (TLE9563/TLE9564), Async SPI HAL, STM32G431RB
     %% =========================================================================
 
     classDef tierGreen fill:#dcfce7,stroke:#16a34a,stroke-width:2.4px,color:#14532d
@@ -52,13 +52,13 @@ flowchart TB
 
         subgraph Z_BLUE ["TIER 3 (BLUE) — SBC / Gate-Driver (MCU-Agnostic · Swap if New SBC)"]
             direction TB
-            B_TLE["<b>CplxDrv/BldcMtrDrv/GateDrv/tle9563/ (Export: Sbc/)</b><br/>• TLE9563_Adapter.h/.c (GateDrv_Ops_t)<br/>• TLE9563*.h/.c (Infineon vendor stack)<br/>• Calls ONLY Hal/BldcMtrDrv_Hal_spi.h<br/>→ Keep if target uses TLE9563; drop if not"]
+            B_TLE["<b>CplxDrv/BldcMtrDrv/GateDrv/tle9563/ (Export: Sbc/)</b><br/>• TLE956x_Regs.h · TLE956x.h/.c · TLE956x_Adapter.h/.c<br/>• Clean-room ISO C99 (TLE9563 CAN/SWK + TLE9564 LIN 2.2)<br/>• Non-blocking FIFO · LUT CRC8 · g_tle956x_dbg · SPI HAL only<br/>→ Keep if target uses TLE9563/TLE9564; drop if not"]
             B_DISC["<b>CplxDrv/BldcMtrDrv/GateDrv/discrete/</b><br/>• Discrete_GateDrv.h/.c (GateDrv_Ops_t)<br/>• Calls ONLY Hal/BldcMtrDrv_Hal_gpio.h (no SPI)<br/>→ Reference template for DRV83xx / discrete"]
         end
 
         subgraph Z_RED ["TIER 4 (RED) — MCU Basic Software (Bsw/) & PCB Wiring (DO NOT COPY · Write New)"]
             direction TB
-            R_PORTS["<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>• Bsw/stm32g431rb/ (Stm32g431_Startup.c, Main.c,<br/>  Stm32g431_BldcMtrDrv_Hal.c, cmsis/, ll/, .ld)<br/>→ Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_BldcMtrDrv_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, Os_Port 1ms, SPI, UART)"]
+            R_PORTS["<b>Bsw/&lt;mcu&gt;/</b> (MCU Peripheral HALs &amp; Boot)<br/>• Bsw/ra4m1_fsp/ (Ra4m1_Startup.c, Ra4m1_Main.c,<br/>  Ra4m1_BldcMtrDrv_Hal.c, ra_gen/, fsp/libfsp.a, .ld)<br/>• Bsw/stm32g431rb/ (Stm32g431_Startup.c, Main.c,<br/>  Stm32g431_BldcMtrDrv_Hal.c, cmsis/, ll/, .ld)<br/>→ Write Bsw/&lt;new_mcu&gt;/&lt;Mcu&gt;_BldcMtrDrv_Hal.c + boot<br/>  (PWM+DT, ADC EOC, BEMF token+RejectZcEdge, Os_Port 1ms, Sync+Async SPI, UART)"]
             R_BSP["<b>CplxDrv/BldcMtrDrv/Bsp/&lt;board&gt;/</b> (PCB Pinout &amp; Cal)<br/>• Bsp/ra4m1_tle9563/ (Bsp_Ra4m1Pins.h, .c)<br/>• Bsp/stm32g431rb/ (Bsp_NucleoG431Pins.h, .c)<br/>→ Write Bsp/&lt;new_board&gt;/Bsp_&lt;Board&gt;.c:<br/>  pinout, shunt/CSA/VBUS Sense_Cal_t &amp; bind SBC"]
         end
     end
@@ -68,7 +68,7 @@ flowchart TB
     %% =========================================================================
     subgraph Z_SLATE ["TIER 5 (SLATE) — Host-PC SIL Simulator, Unit Tests & Build · OPTIONAL DEV / CI ONLY"]
         direction LR
-        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal, MotorPlant_Sim)<br/>• CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (15 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
+        S_SIM["<b>Host SIL Plant &amp; Tests</b><br/>• Bsw/host_sim/ (HostSim_BldcMtrDrv_Hal, MotorPlant_Sim)<br/>• CplxDrv/BldcMtrDrv/Bsp/host_sim/Bsp_HostSim.c<br/>• Tests/test_bldcmtrdrv.c (16 automated SIL suites)<br/>• Note: double floating-point exists ONLY here"]
         S_TOOLS["<b>Studio, Exporter &amp; ArchRender Tools</b><br/>• BldcMtrDrv_Studio.cmd · Tools/SimServer/<br/>• Tools/Export/ (minimal target &amp; SBC exporter)<br/>• Tools/ArchRender/ (offline curve-routed Mermaid)<br/>• CMakeLists.txt (BLDCMTRDRV_PORT / _GATEDRV / _BEMF_SAMPLE)"]
     end
 

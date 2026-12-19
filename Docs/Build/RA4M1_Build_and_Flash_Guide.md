@@ -10,7 +10,7 @@ The RA4M1 target port strictly preserves the layered architecture of `BldcMtrDrv
 
 - **`CplxDrv/BldcMtrDrv/Core/` & `CplxDrv/BldcMtrDrv/Hal/`**: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time `CTN_CFG_LEGACY_XOR_LEVEL_MODE` fast-handoff mode used on the RA4M1 + TLE9563 hardware.
 - **`CplxDrv/BldcMtrDrv/BldcMtrDrv.c`**: Driver Interaction Layer (DIL) below AUTOSAR RTE exposing `R_BldcMtrDrv_Init()`, `R_BldcMtrDrv_FastStep()`, `R_BldcMtrDrv_Cyclic_1ms()`, and `R_BldcMtrDrv_Cyclic_10ms()`, plus e² studio live-watch globals.
-- **`CplxDrv/BldcMtrDrv/GateDrv/tle9563/`**: Infineon TLE9563-3QX driver + `GateDrv_If_t` adapter with blocking init sequence matching `bldc-legacy`, configurable static CRC (`TLE9563_CRC_EN=0`, `0xA5`/`0x5A`), and `SUP_STAT` supply-fault debouncer (50/100/100 ms).
+- **`CplxDrv/BldcMtrDrv/GateDrv/tle9563/`**: Clean-room unified ISO C99 `TLE956x` driver (`TLE956x.c/.h`, `TLE956x_Regs.h`, `TLE956x_Adapter.c/.h`) supporting TLE9563-3QX (CAN/SWK) and TLE9564-QX (LIN 2.2), with synchronous boot init, non-blocking runtime priority FIFO SPI, reflected-LUT CRC8 / static CRC (`TLE956X_CRC_EN=0`, `0xA5`/`0x5A`), SIF-driven fault polling, `SUP_STAT` debouncer (50/100/100 ms), and live-debug shadow pointer (`g_tle956x_dbg`).
 - **`CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/`**: Board-specific pinout (`Bsp_Ra4m1Pins.h`, `Bsp_Ra4m1Tle9563.c`), 5 mΩ shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (`BSP_BEMF_COMP_INVERTED = 0U`), nominal 18.0 V VBUS (`BSP_HAS_VBUS_ADC = 0U`), and 3-pin synchronous 16 kHz BEMF sampling.
 - **`Os/`**: Portable cooperative periodic scheduler (`Os.h`, `Os.c`, `Os_Port.h`) driving the 50 µs fast step (`R_BldcMtrDrv_FastStep`), 1 ms BLDC motor FSM (`R_BldcMtrDrv_Cyclic_1ms`), 2 ms / 5 ms hook slots, and 10 ms TLE9563 / GateDrv cyclic task (`R_BldcMtrDrv_Cyclic_10ms`).
 - **`Bsw/ra4m1_fsp/`**:
@@ -52,13 +52,13 @@ Matches the Arduino UNO R4 Minima header connected to the Infineon BLDC Shield T
 
 ## 3. TLE9563-3QX & Sensorless Startup / Closed-Loop Configuration
 
-The RA4M1 target configuration in [`CMakeLists.txt`](../../CMakeLists.txt) and [`CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE9563_Adapter.c`](../../CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE9563_Adapter.c) has been verified on hardware against the reference `bldc-legacy` setup:
+The RA4M1 target configuration in [`CMakeLists.txt`](../../CMakeLists.txt) and [`CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x_Adapter.c`](../../CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x_Adapter.c) has been verified on hardware against the reference `bldc-legacy` setup:
 
 ### TLE9563-3QX Gate Driver Initialization
-- **SPI Protocol**: Mode 1 (`CPOL=0, CPHA=1`), LSB-first, 4 MHz, static CRC pattern `0xA5`/`0x5A` (`TLE9563_CRC_EN=0`).
-- **Charge Pump & CSA**: Charge pump enabled (`CPEN = 1`); CSA enabled, unidirectional (`CSA_dir_uni`), 40 V/V gain (`CSA_gain_40vv`), 2 nF LP filter (`CSA_cap_2nf`), overcurrent threshold `CSA_overCurThresh_th4`.
-- **Bridge Driver**: 6-PWM complementary input mode (`BDRV_numberOfPwmInputs_6pwm`), 150 mA active charge/discharge and freewheeling gate drive current on HB1–HB3, VDS filter `6 µs` (`VDS_filtTime_6us`), VDS overvoltage threshold `400 mV` (`VDS_hsOverVoltThresh_400mv`).
-- **Stage Enable / Disable**: Active `HBMODE = 0x0BBB` (`hsXon` + PWM enabled on HB1–HB3); safe disable sets `HBMODE = 0x0222` (`passiveoff`).
+- **SPI Protocol**: Mode 1 (`CPOL=0, CPHA=1`), LSB-first, 4 MHz, static CRC pattern `0xA5`/`0x5A` (`TLE956X_CRC_EN=0`); synchronous frames during boot init, non-blocking async SPI FIFO during runtime.
+- **Charge Pump & CSA**: Charge pump enabled (`CPEN = 1`); CSA enabled, unidirectional (`TLE956X_CSA_DIR_UNI`), 40 V/V gain (`TLE956X_CSA_GAIN_40VV`), 2 nF LP filter (`TLE956X_CSA_CAP_2NF`), overcurrent threshold `TLE956X_CSA_OC_TH4`.
+- **Bridge Driver**: 6-PWM complementary input mode (`CSA.PWM_NB = 1` at Bit 10), 150 mA active charge/discharge and freewheeling gate drive current on HB1–HB3, VDS filter `6 µs` (`LS_VDS.TFVDS = 3` at Bits 13:12), VDS overvoltage threshold `400 mV` (`TLE956X_VDS_TH_400MV`).
+- **Stage Enable / Disable**: Active `HBMODE = 0x0BBB` (`HS_ON + AFW + PWM_EN` on HB1–HB3); safe disable sets `HBMODE = 0x0222` (`PASSIVE_OFF + AFW`).
 
 ### Sensorless Startup & Closed-Loop Parameters (`CTN_CFG_LEGACY_XOR_LEVEL_MODE = 1U`)
 | Parameter | Value | Description |
@@ -84,7 +84,7 @@ Because the image is flashed directly via SWD without the Arduino DFU bootloader
 | `0x00000000 – 0x0000003F` | `.fixed_vectors` | Cortex-M4 vector table (Initial SP, `Reset_Handler`, `SysTick_Handler`, faults) |
 | `0x00000040 – 0x000000BF` | `.application_vectors` | RA4M1 ICU `IELSR0..31` peripheral ISRs (GPT1, GPT5, GPT0, ADC0, ICU0, SPI1, SCI1) |
 | `0x00000400 – 0x0000043F` | `.rom_registers` | RA4M1 Option-Setting Memory (`OFS0 = 0xFFFFFFFF`, `OFS1 = 0xFFFFFFFF`: WDT/IWDT stopped, LVD0 disabled) |
-| `0x00000500 – 0x0003FFFF` | `.text`, `.rodata` | Application code and read-only data (~30.1 KB / 256 KB used) |
+| `0x00000500 – 0x0003FFFF` | `.text`, `.rodata` | Application code and read-only data (~27.8 KB / 256 KB used) |
 | `0x01010018 – 0x01010037` | `.id_code` | OSIS ID Code (erased `0xFF..FF` = SWD unlocked for E2 Lite) |
 | `0x20000000 – 0x20007FFF` | `.data`, `.bss`, stack | 32 KB SRAM |
 

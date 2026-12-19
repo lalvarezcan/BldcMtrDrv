@@ -5,6 +5,25 @@ Records architecture-relevant deltas detected in the source tree and reflected i
 
 ---
 
+## Rev 2026-12-18 — Clean-Room Non-Blocking `TLE956x` SBC Driver (TLE9563 & TLE9564) & Async SPI HAL
+
+Verified with `build/bldcmtrdrv_tests.exe` (**16/16 SIL suites PASS**), `build_ra4m1/bldcmtrdrv_ra4m1.elf` (**27,776 B Flash / 1,456 B RAM**, 0 warnings), `build_stm32g431` (0 warnings), and live closed-loop motor spin on Arduino UNO R4 Minima + TLE9563-3QX hardware.
+
+- **Clean-Room Unified SBC Driver (`CplxDrv/BldcMtrDrv/GateDrv/tle9563/TLE956x*.{c,h}`)**:
+  - Replaced legacy Infineon `TLE9563*.c/.h` stack and Doxygen `docs/` with a 5-file ISO C99 clean-room implementation (`TLE956x_Regs.h`, `TLE956x.h`, `TLE956x.c`, `TLE956x_Adapter.h`, `TLE956x_Adapter.c`) supporting both **TLE9563-3QX** (CAN/SWK) and **TLE9564-QX** (LIN 2.2) with runtime `FAM_PROD_STAT` auto-detection.
+  - Added `Docs/TLE9563_Driver_Requirements.md` (26 functional + 15 non-functional requirements).
+  - Implemented non-blocking runtime SPI transport via a priority FIFO ring buffer (urgent slots for watchdog & stage-disable + normal slots), register batching, reflected-LUT AUTOSAR CRC8-H2F, SIF-driven fault polling, `SUP_STAT` supply-fault debouncer (50/100/100 ms), and a zero-overhead live-debug pointer (`g_tle956x_dbg`) with bitfield unions in `TLE956x_Shadow_t`.
+  - Audited all control register bit offsets (`CSA.PWM_NB`, `LS_VDS.TFVDS`, `HS_VDS.DEEP_ADAP`, `GENCTRL.CPUVTH`, `BRAKE`, `M_S_CTRL`, `HW_CTRL`) against the official Infineon TLE956x datasheets.
+- **Async SPI HAL Contract (`CplxDrv/BldcMtrDrv/Hal/BldcMtrDrv_Hal_spi.h`)**:
+  - Added `BldcMtrDrv_Hal_Spi_TransferAsync()`, `BldcMtrDrv_Hal_Spi_IsBusy()`, and `Hal_Spi_DoneCb_t`, implemented across `Bsw/host_sim/`, `Bsw/ra4m1_fsp/`, and `Bsw/stm32g431rb/` (`SPI1_IRQHandler`).
+  - Updated `R_BldcMtrDrv_FastStep()` in `CplxDrv/BldcMtrDrv/BldcMtrDrv.c` to drain pending non-blocking gate-driver SPI frames every 50 µs with zero busy-wait.
+- **STM32G431RB CMSIS/LL Alignment & Tests**:
+  - Noted migration of `Bsw/stm32g431rb/` to official STMicroelectronics CMSIS + STM32G4 LL headers (`cmsis/`, `ll/`).
+  - Added unit test suite #16 (`test_tle956x_cleanroom_features_and_lin`) in `Tests/test_bldcmtrdrv.c`.
+- **Diagram & Guide updates**: updated `static_architecture`, `dynamic_architecture`, and `portability_map` (`.mmd`, `.html`, `.png`) plus `Docs/Build/RA4M1_Build_and_Flash_Guide.md`.
+
+---
+
 ## Rev 2026-12-16 — Replace RH850/F1K Port with Standalone STMicroelectronics NUCLEO-G431RB (`stm32g431rb`)
 
 - **Removed RH850/F1K artifacts**: deleted `Bsw/rh850_f1k/`, `CplxDrv/BldcMtrDrv/Bsp/rh850_f1k/`, and `Docs/RH850_F1K_HW_Manual.pdf`, and replaced all RH850 references across `CMakeLists.txt`, `Os/`, `Hal/BldcMtrDrv_Hal_irq.h`, `Tools/Export/`, `Tools/SimServer/web/schematic.js`, `README.md`, and `Docs/Arch/`.

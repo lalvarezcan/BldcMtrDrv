@@ -2,9 +2,9 @@ sequenceDiagram
     autonumber
     %% =========================================================================
     %% DYNAMIC ARCHITECTURE — BldcMtrDrv (Sensorless 6-PWM/3-PWM + Q15 + SIL)
-    %% Full TLE9563 Init, States 0..5 + 6:FAULT, 3-Pin Sector Lock, Coast-Stop
-    %% Rev 2026-12-15: AUTOSAR App/SpeedController (Q15 PI + anti-windup, 5 ms) & Rte/
-    %% SR/CS ports, Os/ 1/2/5/10 ms scheduler, BldcMtrDrv_Hal_* API, 16 kHz rollback
+    %% Full TLE956x Init, States 0..5 + 6:FAULT, 3-Pin Sector Lock, Coast-Stop
+    %% Rev 2026-12-18: Clean-room non-blocking TLE956x (TLE9563/TLE9564) SBC driver,
+    %% async SPI HAL + priority FIFO + 50 us SPI drain, LUT CRC8, SIF-driven poll
     %% =========================================================================
 
     participant Speed as App/SpeedController<br/>(Q15 PI · 5 ms)
@@ -13,7 +13,7 @@ sequenceDiagram
     participant Ipd as CplxDrv/Core/Ipd<br/>(IPD & Align)
     participant Strt as CplxDrv/Core/Strt<br/>(Open-Loop Ramp)
     participant Ctn as CplxDrv/Core/Ctn<br/>(Half-Bridge + Q15)
-    participant Gate as GateDrv_If_t<br/>(TLE9563 / Discrete)
+    participant Gate as GateDrv_If_t<br/>(TLE956x / Discrete)
     participant Telem as CplxDrv/Core/Telemetry<br/>(Non-Blocking UART)
     participant Hal as Bsw/MCU or SIL<br/>(HAL + ISRs)
     participant HW as Hardware / Plant<br/>(6×MOSFET · EC-i 40)
@@ -28,11 +28,11 @@ sequenceDiagram
         App->>Mtr: Mtr_Init(&mtr, &gatedrv, &cal)
         Mtr->>Hal: BldcMtrDrv_Hal_Pwm_SetDeadTimeNs(250) + BldcMtrDrv_Hal_Pwm_SetMode(HAL_PWM_MODE_6PWM)
         Mtr->>Hal: Register ISRs: ADC EOC · BEMF_XOR ZC · Comm Countdown · Fault INTN
-        Mtr->>Gate: gatedrv.init() → TLE9563 SPI Init (Charge Pump · CSA 40V/V HW / 20V/V Sim · 150mA Gate Drive)
-        Gate->>HW: SPI Write: VDS HS/LS 400mV (6µs filt) · 6-PWM Mode · Clear DSOV + SUP_STAT
+        Mtr->>Gate: gatedrv.init() → TLE956x Sync Boot Init (CRC Recovery · FAM_PROD_STAT · Charge Pump · CSA 40V/V · 150mA)
+        Gate->>HW: SPI Write: M_S_CTRL=Normal · VDS HS/LS 400mV (6µs TFVDS) · CSA 6-PWM (Bit 10) · Clear DSOV + SUP_STAT
         Mtr->>Hal: BldcMtrDrv_Hal_Gpio_EnableFaultIrq(INTN)
         App->>Speed: R_SpeedController_Init() [Kp=2.10, Ki=9.6 s⁻¹ in Q15, Duty=0]
-        App->>Hal: Os_Init() + Os_Start() → Os_Port_StartTick1ms(Os_TickIsr_1ms) [SysTick / OSTM2 / Sim]
+        App->>Hal: Os_Init() + Os_Start() → Os_Port_StartTick1ms(Os_TickIsr_1ms) [SysTick / Sim]
         opt Optional Standstill Mode Switch (for Future FOC)
             App->>Mtr: Mtr_SetPwmMode(HAL_PWM_MODE_3PWM or HAL_PWM_MODE_6PWM)
             Mtr->>Hal: BldcMtrDrv_Hal_Pwm_SetMode(mode) + gatedrv.set_pwm_mode(mode)
@@ -47,7 +47,7 @@ sequenceDiagram
         Note over Speed,HW: PHASE 2 — Sensorless Startup (g_rte_target_rpm > 0 → 0:STANDSTILL → 1:IPD → [2:ALIGN] → 3:OPEN_LOOP → 4:RUNNING)
         Speed->>App: [5 ms Rte_Task_5ms] target_rpm > 0 (not RUNNING) → Bumpless FF Duty [200..250] + Preload Q30 Acc → Rte_Write_PP_MotorCmd
         App->>Mtr: [1 ms Rte_Task_1ms] Rte_Read_RP_MotorCmd → Mtr_SetCommand(duty >= 20, dir) + Mtr_Step()
-        Mtr->>Gate: gatedrv.set_stage_enable(1)
+        Mtr->>Gate: gatedrv.set_stage_enable(1) → Flush HBMODE=0x0BBB before PWM start
         Mtr->>Ipd: Ipd_Init() [Enter State 1: MTR_STATE_INDUCTANCE_SENSE]
 
         loop 6 Diagnostic Vectors (0..5)
@@ -139,8 +139,8 @@ sequenceDiagram
     %% PHASE 4: COAST-STOP, STALL (4→5), DUTY < 20 RECOVERY (5→0), & FAULTS
     %% =========================================================================
     rect rgb(254, 242, 242)
-        Note over Speed,HW: PHASE 4 — Os/ + Rte/ Scheduler (50 µs FastStep · 1 ms BLDC FSM · 5 ms Q15 Speed PI · 10 ms TLE9563) & Faults
-        loop Os_Task_1ms (Rte_Task_1ms) + Os_Task_5ms (Rte_Task_5ms: Speed PI) + Os_Task_10ms (Rte_Task_10ms: TLE9563)
+        Note over Speed,HW: PHASE 4 — Os/ + Rte/ Scheduler (50 µs FastStep+SPI Drain · 1 ms BLDC FSM · 5 ms Q15 PI · 10 ms TLE956x) & Faults
+        loop Os_Task_1ms (Rte_Task_1ms) + Os_Task_5ms (Rte_Task_5ms: Speed PI) + Os_Task_10ms (Rte_Task_10ms: TLE956x Async)
             App->>Mtr: [1 ms Task] Rte_Read_RP_MotorCmd → Mtr_Step() checks coast-stop, stall, VBUS OV/UV
             Mtr-->>App: Publish SpeedRpm, CurrentMa, VbusMv, State, Faults → Rte_Write_PP_MotorFeedback
             App->>Speed: [5 ms Task] R_SpeedController_Cyclic_5ms() reads RP_SpeedTarget (0..8000 RPM) & RP_MotorFeedback
@@ -159,7 +159,7 @@ sequenceDiagram
             end
             App->>Telem: [1 ms Task] Telemetry_SendAll(..., sector) → BldcMtrDrv_Hal_Uart_Write() [non-blocking ring]
             App->>Hal: [1 ms Task] Rte_Call_CS_BswWdog_Refresh() → BldcMtrDrv_Hal_Wdog_Refresh()
-            App->>Gate: [10 ms Task] Mtr_ServiceGateDriver() [TLE9563 Cyclic] + Mtr_ServiceWatchdog()
+            App->>Gate: [50 µs FastStep + 10 ms Task] Non-Blocking TLE956x Priority FIFO Drain · SIF Poll · Async WDG + SUP Debouncer
         end
 
         HW-->>Hal: Async INTN Fault IRQ (VDS > 400mV / DSOV / Shoot-Through) or Fast ISR OC

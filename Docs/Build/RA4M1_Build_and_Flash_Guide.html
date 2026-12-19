@@ -319,7 +319,7 @@
         <ul>
           <li><strong><code>CplxDrv/BldcMtrDrv/Core/</code> &amp; <code>CplxDrv/BldcMtrDrv/Hal/</code></strong>: 100% portable ISO C99, zero MCU or SBC dependencies. Supports both the default 3-pin SW_XOR / IPD / Align flow and the compile-time <code>CTN_CFG_LEGACY_XOR_LEVEL_MODE</code> fast-handoff mode used on the RA4M1 + TLE9563 hardware.</li>
           <li><strong><code>CplxDrv/BldcMtrDrv/BldcMtrDrv.c</code></strong>: Driver Interaction Layer (DIL) below AUTOSAR RTE exposing <code>R_BldcMtrDrv_Init()</code>, <code>R_BldcMtrDrv_FastStep()</code>, <code>R_BldcMtrDrv_Cyclic_1ms()</code>, and <code>R_BldcMtrDrv_Cyclic_10ms()</code>, plus e&sup2; studio live-watch globals.</li>
-          <li><strong><code>CplxDrv/BldcMtrDrv/GateDrv/tle9563/</code></strong>: Infineon TLE9563-3QX driver + <code>GateDrv_If_t</code> adapter with blocking init sequence matching <code>bldc-legacy</code>, configurable static CRC (<code>TLE9563_CRC_EN=0</code>, <code>0xA5</code>/<code>0x5A</code>), and <code>SUP_STAT</code> supply-fault debouncer (50/100/100 ms).</li>
+          <li><strong><code>CplxDrv/BldcMtrDrv/GateDrv/tle9563/</code></strong>: Clean-room unified ISO C99 <code>TLE956x</code> driver (<code>TLE956x.c/.h</code>, <code>TLE956x_Regs.h</code>, <code>TLE956x_Adapter.c/.h</code>) supporting TLE9563-3QX (CAN/SWK) and TLE9564-QX (LIN 2.2), with synchronous boot init, non-blocking runtime priority FIFO SPI, reflected-LUT CRC8 / static CRC (<code>TLE956X_CRC_EN=0</code>, <code>0xA5</code>/<code>0x5A</code>), SIF-driven fault polling, <code>SUP_STAT</code> debouncer (50/100/100 ms), and live-debug shadow pointer (<code>g_tle956x_dbg</code>).</li>
           <li><strong><code>CplxDrv/BldcMtrDrv/Bsp/ra4m1_tle9563/</code></strong>: Board-specific pinout (<code>Bsp_Ra4m1Pins.h</code>, <code>Bsp_Ra4m1Tle9563.c</code>), 5 m&Omega; shunt, 40 V/V CSA gain, 5.0 V AVCC0 ADC reference, non-inverted BEMF comparator polarity (<code>BSP_BEMF_COMP_INVERTED = 0U</code>), nominal 18.0 V VBUS (<code>BSP_HAS_VBUS_ADC = 0U</code>), and 3-pin synchronous 16 kHz BEMF sampling.</li>
           <li><strong><code>Os/</code></strong>: Portable cooperative periodic scheduler (<code>Os.h</code>, <code>Os.c</code>, <code>Os_Port.h</code>) driving the 50 &mu;s fast step (<code>R_BldcMtrDrv_FastStep</code>), 1 ms BLDC motor FSM (<code>R_BldcMtrDrv_Cyclic_1ms</code>), 2 ms / 5 ms hook slots, and 10 ms TLE9563 / GateDrv cyclic task (<code>R_BldcMtrDrv_Cyclic_10ms</code>).</li>
           <li><strong><code>Bsw/ra4m1_fsp/</code></strong>:
@@ -378,10 +378,10 @@
         <p>Verified on hardware against the reference <code>bldc-legacy</code> setup:</p>
         <h3>TLE9563-3QX Gate Driver Initialization</h3>
         <ul>
-          <li><strong>SPI Protocol</strong>: Mode 1 (<code>CPOL=0, CPHA=1</code>), LSB-first, 4 MHz, static CRC pattern <code>0xA5</code>/<code>0x5A</code> (<code>TLE9563_CRC_EN=0</code>).</li>
-          <li><strong>Charge Pump &amp; CSA</strong>: Charge pump enabled (<code>CPEN = 1</code>); CSA enabled, unidirectional (<code>CSA_dir_uni</code>), 40 V/V gain (<code>CSA_gain_40vv</code>), 2 nF LP filter (<code>CSA_cap_2nf</code>), overcurrent threshold <code>CSA_overCurThresh_th4</code>.</li>
-          <li><strong>Bridge Driver</strong>: 6-PWM complementary input mode (<code>BDRV_numberOfPwmInputs_6pwm</code>), 150 mA active charge/discharge and freewheeling gate drive current on HB1&ndash;HB3, VDS filter <code>6 &mu;s</code>, VDS overvoltage threshold <code>400 mV</code>.</li>
-          <li><strong>Stage Enable / Disable</strong>: Active <code>HBMODE = 0x0BBB</code>; safe disable sets <code>HBMODE = 0x0222</code> (<code>passiveoff</code>).</li>
+          <li><strong>SPI Protocol</strong>: Mode 1 (<code>CPOL=0, CPHA=1</code>), LSB-first, 4 MHz, static CRC pattern <code>0xA5</code>/<code>0x5A</code> (<code>TLE956X_CRC_EN=0</code>); synchronous frames during boot init, non-blocking async SPI FIFO during runtime.</li>
+          <li><strong>Charge Pump &amp; CSA</strong>: Charge pump enabled (<code>CPEN = 1</code>); CSA enabled, unidirectional (<code>TLE956X_CSA_DIR_UNI</code>), 40 V/V gain (<code>TLE956X_CSA_GAIN_40VV</code>), 2 nF LP filter (<code>TLE956X_CSA_CAP_2NF</code>), overcurrent threshold <code>TLE956X_CSA_OC_TH4</code>.</li>
+          <li><strong>Bridge Driver</strong>: 6-PWM complementary input mode (<code>CSA.PWM_NB = 1</code> at Bit 10), 150 mA active charge/discharge and freewheeling gate drive current on HB1&ndash;HB3, VDS filter <code>6 &mu;s</code> (<code>LS_VDS.TFVDS = 3</code> at Bits 13:12), VDS overvoltage threshold <code>400 mV</code>.</li>
+          <li><strong>Stage Enable / Disable</strong>: Active <code>HBMODE = 0x0BBB</code> (<code>HS_ON + AFW + PWM_EN</code>); safe disable sets <code>HBMODE = 0x0222</code> (<code>PASSIVE_OFF + AFW</code>).</li>
         </ul>
         <h3>Sensorless Startup &amp; Closed-Loop Parameters (<code>CTN_CFG_LEGACY_XOR_LEVEL_MODE = 1U</code>)</h3>
         <div class="table-wrap">
@@ -424,7 +424,7 @@
               <tr><td><code>0x00000000 &ndash; 0x0000003F</code></td><td><code>.fixed_vectors</code></td><td>Cortex-M4 vector table (Initial SP, <code>Reset_Handler</code>, <code>SysTick_Handler</code>, faults)</td></tr>
               <tr><td><code>0x00000040 &ndash; 0x000000BF</code></td><td><code>.application_vectors</code></td><td>RA4M1 ICU <code>IELSR0..31</code> peripheral ISRs (GPT1, GPT5, GPT0, ADC0, ICU0, SPI1, SCI1)</td></tr>
               <tr><td><code>0x00000400 &ndash; 0x0000043F</code></td><td><code>.rom_registers</code></td><td>RA4M1 Option-Setting Memory (<code>OFS0 = 0xFFFFFFFF</code>, <code>OFS1 = 0xFFFFFFFF</code>: WDT/IWDT stopped, LVD0 disabled)</td></tr>
-              <tr><td><code>0x00000500 &ndash; 0x0003FFFF</code></td><td><code>.text</code>, <code>.rodata</code></td><td>Application code and read-only data (~30.1 KB / 256 KB used)</td></tr>
+              <tr><td><code>0x00000500 &ndash; 0x0003FFFF</code></td><td><code>.text</code>, <code>.rodata</code></td><td>Application code and read-only data (~27.8 KB / 256 KB used)</td></tr>
               <tr><td><code>0x01010018 &ndash; 0x01010037</code></td><td><code>.id_code</code></td><td>OSIS ID Code (erased <code>0xFF..FF</code> = SWD unlocked for E2 Lite)</td></tr>
               <tr><td><code>0x20000000 &ndash; 0x20007FFF</code></td><td><code>.data</code>, <code>.bss</code>, stack</td><td>32 KB SRAM</td></tr>
             </tbody>
