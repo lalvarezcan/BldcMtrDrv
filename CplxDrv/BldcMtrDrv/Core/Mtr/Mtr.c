@@ -337,6 +337,12 @@ void Mtr_Step(Mtr_t *p_ctx)
         case MTR_STATE_STANDSTILL: /* State 0 */
             if (cmd_duty >= MOTOR_CFG_MIN_RUN_DUTY)
             {
+                /* BemfObs v2.0 supports forward sector progression (+1 mod 6) only. */
+                if ((cmd_dir == CTN_DIR_REVERSE) &&
+                    (Ctn_GetBemfSource(&p_ctx->ctn) == CTN_BEMF_SRC_OBSERVER))
+                {
+                    break;
+                }
 #if (START_CFG_SKIP_IPD != 0U)
                 p_ctx->active_dir = cmd_dir;
                 Ctn_SetDirection(&p_ctx->ctn, cmd_dir);
@@ -614,6 +620,69 @@ Hal_Status_t Mtr_SetPwmMode(Mtr_t *p_ctx, Hal_PwmMode_t mode)
         return p_ctx->gatedrv.p_ops->set_pwm_mode(p_ctx->gatedrv.p_ctx, mode);
     }
     return HAL_OK;
+}
+
+/**
+ * @brief         Switch the virtual XOR BEMF signal source between real comparators
+ *                and Core/BemfObs software observer (allowed only at standstill).
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ * @param[in]     src    Target BEMF source (CTN_BEMF_SRC_COMPARATOR or CTN_BEMF_SRC_OBSERVER).
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL/invalid, or HAL_ERR_BUSY if spinning.
+ */
+Hal_Status_t Mtr_SetBemfSource(Mtr_t *p_ctx, Ctn_BemfSource_t src)
+{
+    if (p_ctx == NULL)
+    {
+        return HAL_ERR_PARAM;
+    }
+    if (p_ctx->state == MTR_STATE_STANDSTILL)
+    {
+        return Ctn_SetBemfSource(&p_ctx->ctn, src);
+    }
+    if ((p_ctx->state == MTR_STATE_RUNNING) && (p_ctx->active_dir == CTN_DIR_FORWARD))
+    {
+        /* Bumpless live switch while running: require locked shadow observer
+         * before handing commutation over from comparators to Core/BemfObs. */
+        if (src == CTN_BEMF_SRC_OBSERVER)
+        {
+            BemfObs_OutType obs_out;
+            Ctn_GetBemfObsOut(&p_ctx->ctn, &obs_out);
+            if (obs_out.zcOkCount < 4U)
+            {
+                return HAL_ERR_BUSY;
+            }
+        }
+        return Ctn_SetBemfSource(&p_ctx->ctn, src);
+    }
+    return HAL_ERR_BUSY;
+}
+
+/**
+ * @brief     Return the active virtual XOR BEMF signal source.
+ * @param[in] p_ctx  Pointer to the motor controller instance handle.
+ * @return    Active Ctn_BemfSource_t value (CTN_BEMF_SRC_COMPARATOR if NULL).
+ */
+Ctn_BemfSource_t Mtr_GetBemfSource(const Mtr_t *p_ctx)
+{
+    if (p_ctx == NULL)
+    {
+        return CTN_BEMF_SRC_COMPARATOR;
+    }
+    return Ctn_GetBemfSource(&p_ctx->ctn);
+}
+
+/**
+ * @brief      Atomically copy the latest Core/BemfObs observer output snapshot.
+ * @param[in]  p_ctx  Pointer to the motor controller instance handle.
+ * @param[out] p_out  Pointer to the destination BemfObs_OutType structure.
+ */
+void Mtr_GetBemfObsOut(const Mtr_t *p_ctx, BemfObs_OutType *p_out)
+{
+    if ((p_ctx == NULL) || (p_out == NULL))
+    {
+        return;
+    }
+    Ctn_GetBemfObsOut(&p_ctx->ctn, p_out);
 }
 
 /**

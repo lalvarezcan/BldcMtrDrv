@@ -16,6 +16,14 @@
 
 #include "BldcMtrDrv_Hal_types.h"
 #include "Sense.h"
+#include "BemfObs.h"
+
+/** Virtual XOR BEMF signal source selection (runtime switchable at standstill). */
+typedef enum
+{
+    CTN_BEMF_SRC_COMPARATOR = 0, /**< Virtual XOR from real HW / 3-pin SW comparators */
+    CTN_BEMF_SRC_OBSERVER   = 1  /**< Virtual XOR (sCmp) from Core/BemfObs observer   */
+} Ctn_BemfSource_t;
 
 /** Motor rotation direction. */
 typedef enum
@@ -118,6 +126,17 @@ typedef struct
     volatile uint16_t        diag_zc_steps;
     volatile uint16_t        diag_floating_rejects;
     volatile uint8_t         diag_last_code;
+
+    /* BEMF virtual XOR source switch & Core/BemfObs observer instance. */
+    volatile Ctn_BemfSource_t bemf_source;
+    BemfObs_InstType          bemf_obs;
+    BemfObs_OutType           bemf_obs_out;
+    volatile uint8_t          obs_prev_scmp;      /**< Previous sCmp (0xFF = unseeded)  */
+    volatile uint8_t          obs_samp_sector;    /**< Sector active during ADC sample  */
+    volatile uint16_t         obs_samp_duty;      /**< Duty active during ADC sample    */
+    volatile int32_t          obs_ol_rpm_e;       /**< Open-loop commanded elec. RPM    */
+    volatile uint16_t         obs_zc_phase_deg;   /**< Shadow diagnostic: ZC angle [0..60 deg] in sector */
+    volatile uint16_t         obs_advance_deg_x10;/**< Live-tunable observer comm advance (0..300 = 0.0..30.0 deg) */
 } Ctn_t;
 
 /**
@@ -270,6 +289,37 @@ void    Ctn_IpdStartCapture(Ctn_t *p_ctx);
  * @return        Peak absolute current in mA recorded during the pulse, or 0 if NULL.
  */
 int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx);
+
+/**
+ * @brief         Select the virtual XOR BEMF signal source (real comparators vs Core/BemfObs).
+ *                Masks/unmasks HAL GPIO ZC interrupts accordingly and resets observer state.
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ * @param[in]     src    Target BEMF source (CTN_BEMF_SRC_COMPARATOR or CTN_BEMF_SRC_OBSERVER).
+ * @return        HAL_OK on success, or HAL_ERR_PARAM on NULL pointer or invalid source.
+ */
+Hal_Status_t Ctn_SetBemfSource(Ctn_t *p_ctx, Ctn_BemfSource_t src);
+
+/**
+ * @brief     Return the currently selected virtual XOR BEMF signal source.
+ * @param[in] p_ctx  Pointer to the commutation instance handle.
+ * @return    Active Ctn_BemfSource_t value (defaults to CTN_BEMF_SRC_COMPARATOR if NULL).
+ */
+Ctn_BemfSource_t Ctn_GetBemfSource(const Ctn_t *p_ctx);
+
+/**
+ * @brief         Update the open-loop forced sector dwell time so Core/BemfObs tracks
+ *                the commanded electrical speed during open-loop startup.
+ * @param[in,out] p_ctx     Pointer to the commutation instance handle.
+ * @param[in]     dwell_us  Active open-loop sector dwell duration in microseconds.
+ */
+void Ctn_SetOpenLoopDwellUs(Ctn_t *p_ctx, uint32_t dwell_us);
+
+/**
+ * @brief      Atomically copy the latest Core/BemfObs output snapshot.
+ * @param[in]  p_ctx  Pointer to the commutation instance handle.
+ * @param[out] p_out  Pointer to the destination BemfObs_OutType structure.
+ */
+void Ctn_GetBemfObsOut(const Ctn_t *p_ctx, BemfObs_OutType *p_out);
 
 /**
  * @brief         Event-driven ADC End-of-Conversion ISR callback (zero busy-wait).

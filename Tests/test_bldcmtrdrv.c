@@ -10,6 +10,7 @@
 #include "Motor_Cfg.h"
 #include "Start_Cfg.h"
 #include "Telemetry_Cfg.h"
+#include "BemfObs_CfgData.h"
 #include "Q15.h"
 #include "Mtr.h"
 #include "Telemetry.h"
@@ -17,6 +18,7 @@
 #include "TLE956x_Adapter.h"
 #include "BldcMtrDrv_Hal_gpio.h"
 #include "BldcMtrDrv_Hal_pwm.h"
+#include "BldcMtrDrv_Hal_tmr.h"
 #include "HostSim_BldcMtrDrv_Hal.h"
 #include "Os.h"
 #include "Rte.h"
@@ -26,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 extern void R_BldcMtrDrv_Init(void);
 extern void R_BldcMtrDrv_Cyclic_1ms(void);
@@ -1637,7 +1640,213 @@ static void test_tle956x_cleanroom_features_and_lin(void)
 }
 
 /**
- * @brief   Host test runner entry point: executes all 16 unit, integration,
+ * @brief   Unit & SIL test 17: verify Core/BemfObs API/config validation,
+ *          sCmp polarity alignment with k_Ctn_SectorTable, Sense 60 V/V low-current
+ *          precision, runtime BEMF source switch (Comparator <-> Observer) with
+ *          HW comparator isolation, and closed-loop SIL startup using Core/BemfObs.
+ */
+static void test_bemf_observer_module_and_source_switch(void)
+{
+    BemfObs_InstType    obs;
+    BemfObs_ConfigType  bad_cfg;
+    BemfObs_OutType     obs_out;
+    GateDrv_If_t        gatedrv;
+    Sense_Cal_t         cal;
+    Sense_t             sense_60vv;
+    Mtr_t               mtr;
+    MotorPlant_t        plant;
+    MotorPlant_Params_t params;
+    Ctn_Measurements_t  meas;
+    uint32_t            ms;
+
+    /* --- Part A: BemfObs API, config range checks & sector parity --- */
+    ASSERT_TRUE(BemfObs_Init(NULL, &BemfObs_Config_Default) == BEMFOBS_E_PARAM_PTR);
+    ASSERT_TRUE(BemfObs_Init(&obs, NULL) == BEMFOBS_E_PARAM_PTR);
+    bad_cfg = BemfObs_Config_Default;
+    bad_cfg.fObs_Hz = 4000; /* > fPwm / 8 */
+    ASSERT_TRUE(BemfObs_Init(&obs, &bad_cfg) == BEMFOBS_E_PARAM_CFG);
+    bad_cfg = BemfObs_Config_Default;
+    bad_cfg.loPhase[2] = bad_cfg.hiPhase[2];
+    ASSERT_TRUE(BemfObs_Init(&obs, &bad_cfg) == BEMFOBS_E_PARAM_CFG);
+
+    ASSERT_TRUE(BemfObs_Init(&obs, &BemfObs_Config_Default) == BEMFOBS_E_OK);
+    /* Verify derived flRising matches Ctn forward XOR convention:
+     * even sectors fall (FALSE), odd sectors rise (TRUE). */
+    ASSERT_TRUE(obs.flRising[0] == FALSE);
+    ASSERT_TRUE(obs.flRising[1] == TRUE);
+    ASSERT_TRUE(obs.flRising[2] == FALSE);
+    ASSERT_TRUE(obs.flRising[3] == TRUE);
+    ASSERT_TRUE(obs.flRising[4] == FALSE);
+    ASSERT_TRUE(obs.flRising[5] == TRUE);
+
+    /* --- Part B: Sense sub-mV precision at 60 V/V CSA gain (5 mOhm, 5 V ADC) --- */
+    cal.vadc_ref_mV       = 5000;
+    cal.adc_counts_max    = 4095U;
+    cal.current_vref_mV   = 1000;
+    cal.current_vos_mV    = 0;
+    cal.current_scale_num = 1000;
+    cal.current_scale_den = 300; /* 60 V/V * 5 mOhm = 300 mV/A */
+    cal.vbus_div_num      = 833U;
+    cal.vbus_div_den      = 100U;
+    ASSERT_TRUE(Sense_Init(&sense_60vv, &cal) == HAL_OK);
+    /* 180 mA -> 54 mV above 1000 mV -> 1054 mV -> raw = 863 -> ~179 mA */
+    {
+        int32_t i_180 = Sense_RawToCurrent_mA(&sense_60vv, 863U);
+        ASSERT_TRUE((i_180 >= 175) && (i_180 <= 185));
+    }
+
+    /* --- Part C: Runtime BEMF source switch & HW comparator isolation --- */
+    HostSim_Reset();
+    ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
+    ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
+    ASSERT_TRUE(Mtr_GetBemfSource(&mtr) == CTN_BEMF_SRC_COMPARATOR);
+
+    /* Switch to Observer at standstill */
+    ASSERT_TRUE(Mtr_SetBemfSource(&mtr, CTN_BEMF_SRC_OBSERVER) == HAL_OK);
+    ASSERT_TRUE(Mtr_GetBemfSource(&mtr) == CTN_BEMF_SRC_OBSERVER);
+
+    /* Reverse start must be blocked while BemfObs (forward-only) is selected */
+    Mtr_SetCommand(&mtr, 300U, CTN_DIR_REVERSE);
+    Mtr_Step(&mtr);
+    ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_STANDSTILL);
+    Mtr_SetCommand(&mtr, 0U, CTN_DIR_FORWARD);
+
+    /* HW comparator edges must be completely ignored in Observer mode */
+    Ctn_ResetZcTracker(&mtr.ctn, 2000U);
+    Ctn_SetZcMonitoring(&mtr.ctn, 1U);
+    HostSim_AdvanceTimeUs(500U);
+    HostSim_TriggerBemfZcEdge(HAL_GPIO_EDGE_RISING);
+    HostSim_AdvanceTimeUs(500U);
+    HostSim_TriggerBemfZcEdge(HAL_GPIO_EDGE_FALLING);
+    Mtr_GetMeasurements(&mtr, &meas);
+    ASSERT_TRUE(meas.valid_zc_count == 0U);
+
+    /* Switch back to Comparator -> HW edges are accepted again */
+    ASSERT_TRUE(Mtr_SetBemfSource(&mtr, CTN_BEMF_SRC_COMPARATOR) == HAL_OK);
+    HostSim_AdvanceTimeUs(500U);
+    HostSim_TriggerBemfZcEdge(HAL_GPIO_EDGE_RISING);
+    HostSim_AdvanceTimeUs(500U);
+    HostSim_TriggerBemfZcEdge(HAL_GPIO_EDGE_FALLING);
+    Mtr_GetMeasurements(&mtr, &meas);
+    ASSERT_TRUE(meas.valid_zc_count == 2U);
+
+    /* --- Part D: Closed-loop SIL run driven by Core/BemfObs virtual XOR ---
+     * Drives Ctn_OnAdcCompleteIsr at 16 kHz with a non-salient sinusoidal-BEMF
+     * 6-step motor (matching BemfObs_Config_Default: R=0.192 Ohm, L=90 uH, 18.5 V,
+     * 7 pole pairs) while physical comparator pins remain completely silent. */
+    HostSim_Reset();
+    ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
+    BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+    ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
+    ASSERT_TRUE(Mtr_SetBemfSource(&mtr, CTN_BEMF_SRC_OBSERVER) == HAL_OK);
+
+    /* Bypass IPD/Align in this observer-focused SIL loop by aligning first,
+     * then driving open-loop -> closed-loop handoff purely via BemfObs sCmp. */
+    {
+        const double vdc_V   = 18.5;
+        const double r_pp    = 2.0 * 0.192;
+        const double l_pp    = 2.0 * 90.0e-6;
+        const double ke_line = 0.025;       /* Line BEMF peak per mech rad/s */
+        const double dt_pwm  = 1.0 / 16000.0;
+        const double pi      = 3.14159265358979323846;
+        double       th_e    = 0.0;         /* Electrical angle [rad] */
+        double       w_m     = 45.0;        /* Mech speed [rad/s] (~430 RPM -> ~3000 eRPM) */
+        double       i_bus   = 0.0;
+        uint32_t     k;
+        uint8_t      saw_running = 0U;
+        uint8_t      busy_checked = 0U;
+
+        (void)plant;
+        (void)params;
+        (void)ms;
+
+        Mtr_SetCommand(&mtr, 150U, CTN_DIR_FORWARD);
+        /* Run 8000 PWM periods (0.50 s at 16 kHz) */
+        for (k = 0U; k < 8000U; k++)
+        {
+            uint8_t  sec    = mtr.ctn.sector;
+            uint16_t duty   = mtr.ctn.duty_out;
+            double   u_app  = ((double)duty / 1000.0) * vdc_V;
+            double   d_ang;
+            double   e_line;
+            uint16_t raw_i;
+            uint16_t raw_v;
+            int32_t  i_mA;
+            int32_t  v_diff_mV;
+            int32_t  v_out_mV;
+
+            /* Advance rotor synchronously during open-loop ramp, then continuously in closed loop */
+            if (Mtr_GetState(&mtr) == MTR_STATE_OPEN_LOOP)
+            {
+                double dwell_s = (mtr.strt.dwell_us > 0U) ? ((double)mtr.strt.dwell_us * 1.0e-6) : 0.005;
+                if (busy_checked == 0U)
+                {
+                    ASSERT_TRUE(Mtr_SetBemfSource(&mtr, CTN_BEMF_SRC_COMPARATOR) == HAL_ERR_BUSY);
+                    busy_checked = 1U;
+                }
+                w_m = (pi / 3.0) / dwell_s / (double)MOTOR_CFG_POLE_PAIRS;
+                th_e = ((double)sec * (pi / 3.0)) +
+                       ((double)(BldcMtrDrv_Hal_Tmr_GetTicks() - mtr.ctn.last_comm_ticks) /
+                        (dwell_s * (double)BldcMtrDrv_Hal_Tmr_GetTickFreqHz())) * (pi / 3.0) - (pi / 6.0);
+            }
+            else if (Mtr_GetState(&mtr) == MTR_STATE_RUNNING)
+            {
+                saw_running = 1U;
+                th_e += (w_m * (double)MOTOR_CFG_POLE_PAIRS) * dt_pwm;
+            }
+            else
+            {
+                th_e = 0.0;
+            }
+
+            /* Active pair sinusoidal line BEMF: e = A * cos(delta), delta = th_e - sec*pi/3 */
+            d_ang = th_e - ((double)sec * (pi / 3.0));
+            while (d_ang >  pi) { d_ang -= 2.0 * pi; }
+            while (d_ang < -pi) { d_ang += 2.0 * pi; }
+            e_line = (Mtr_GetState(&mtr) >= MTR_STATE_OPEN_LOOP) ? (ke_line * w_m * cos(d_ang)) : 0.0;
+
+            /* Sub-step RL dynamics (4 sub-steps per PWM period for Euler stability) */
+            {
+                int sub;
+                for (sub = 0; sub < 4; sub++)
+                {
+                    double di = ((u_app - r_pp * i_bus - e_line) / l_pp) * (dt_pwm / 4.0);
+                    i_bus += di;
+                }
+            }
+
+            /* Convert to raw ADC counts consistent with cal */
+            i_mA      = (int32_t)(i_bus * 1000.0);
+            v_diff_mV = (i_mA * cal.current_scale_den) / cal.current_scale_num;
+            v_out_mV  = v_diff_mV + cal.current_vref_mV + cal.current_vos_mV;
+            if (v_out_mV < 0) { v_out_mV = 0; }
+            if (v_out_mV > cal.vadc_ref_mV) { v_out_mV = cal.vadc_ref_mV; }
+            raw_i = (uint16_t)(((int64_t)v_out_mV * (int64_t)cal.adc_counts_max) / (int64_t)cal.vadc_ref_mV);
+            raw_v = (uint16_t)((((uint64_t)18500U * (uint64_t)cal.vbus_div_den) * (uint64_t)cal.adc_counts_max) /
+                               ((uint64_t)cal.vbus_div_num * (uint64_t)cal.vadc_ref_mV));
+
+            HostSim_AdvanceTicks(HOSTSIM_PWM_PERIOD_TICKS);
+            HostSim_TriggerAdcEoc(raw_i, raw_v);
+            if ((k & 3U) == 0U)
+            {
+                Mtr_Step(&mtr);
+            }
+        }
+
+        Mtr_GetMeasurements(&mtr, &meas);
+        Mtr_GetBemfObsOut(&mtr, &obs_out);
+        ASSERT_TRUE(saw_running == 1U);
+        ASSERT_TRUE(busy_checked == 1U);
+        ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_RUNNING);
+        ASSERT_TRUE(meas.valid_zc_count >= START_CFG_ZC_HANDOFF_COUNT);
+        ASSERT_TRUE(obs_out.speedEstRpm > 0);
+        printf("    [SIL BemfObs Virtual XOR] 18.5V 15%% -> ctn=%u rpm, obs=%ld eRPM, zc=%u (0 HW comp edges)\n",
+               (unsigned)meas.speed_rpm, (long)obs_out.speedEstRpm, (unsigned)meas.valid_zc_count);
+    }
+}
+
+/**
+ * @brief   Host test runner entry point: executes all 17 unit, integration,
  *          and closed-loop SIL test suites sequentially.
  * @return  0 if all test suites pass (any failed assertion exits with status 1).
  */
@@ -1660,6 +1869,7 @@ int main(void)
     RUN_TEST(test_os_periodic_scheduler);
     RUN_TEST(test_speed_controller_q15_pi_and_rte);
     RUN_TEST(test_tle956x_cleanroom_features_and_lin);
+    RUN_TEST(test_bemf_observer_module_and_source_switch);
     printf("ALL %d SENSORLESS & SIL TEST SUITES PASSED!\n", g_tests_run);
     return 0;
 }

@@ -15,8 +15,16 @@
  * -------------------------------------------------------------------------- */
 #define MOTOR_CFG_POLE_PAIRS                (7U)     /**< EC-i 40: 7 pole pairs */
 #define MOTOR_CFG_RATED_RPM                 (8400U)  /**< Nominal speed @ 18 V  */
+#define MOTOR_CFG_PWM_FREQ_HZ               (16000U) /**< PWM / ADC rate (Hz)   */
 #define MOTOR_CFG_PWM_DEAD_TIME_NS          (250U)   /**< Complementary DT (ns) */
 #define MOTOR_CFG_DEFAULT_PWM_MODE          (HAL_PWM_MODE_6PWM)
+
+/* Default virtual XOR BEMF source:
+ *   0U = CTN_BEMF_SRC_COMPARATOR (real HW/3-pin comparators via HAL GPIO)
+ *   1U = CTN_BEMF_SRC_OBSERVER   (Core/BemfObs software observer sCmp)    */
+#ifndef MOTOR_CFG_BEMF_SRC_DEFAULT
+#define MOTOR_CFG_BEMF_SRC_DEFAULT          (0U)
+#endif
 
 /* Q15 IIR smoothing factor for sector tick period (alpha = 0.875 -> 28672) */
 #define MOTOR_CFG_PERIOD_IIR_ALPHA_Q15      (28672)
@@ -62,7 +70,9 @@
 #define MOTOR_CFG_VBUS_MAX_OP_MV            (24000U) /**< Max operating (24.0 V)*/
 #define MOTOR_CFG_VBUS_OV_THRESH_MV         (26000U) /**< Over-voltage (26.0 V) */
 #define MOTOR_CFG_VBUS_UV_THRESH_MV         (12000U) /**< Under-voltage (12.0 V)*/
+#ifndef MOTOR_CFG_OC_THRESH_MA
 #define MOTOR_CFG_OC_THRESH_MA              (15000)  /**< Overcurrent (15.0 A)  */
+#endif
 
 /* --------------------------------------------------------------------------
  * Cycle-by-cycle integral current limiter (evaluated on every 16 kHz ADC EOC)

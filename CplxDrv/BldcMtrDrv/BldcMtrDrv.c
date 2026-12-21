@@ -6,6 +6,7 @@
  */
 
 #include "Bsp_Board.h"
+#include "Motor_Cfg.h"
 #include "Mtr.h"
 #include "Telemetry.h"
 #include "BldcMtrDrv_Hal_wdog.h"
@@ -24,6 +25,17 @@ static Telemetry_t g_telemetry;
 volatile uint16_t g_cmd_duty_permille = 0U; /**< Commanded duty: 0..1000 (0.0..100.0%, >=20 starts) */
 volatile uint8_t  g_cmd_direction     = 0U; /**< 0 = Forward (CTN_DIR_FORWARD), 1 = Reverse         */
 volatile uint8_t  g_cmd_clear_fault   = 0U; /**< Write 1 to clear latched FAULT (requires duty <20) */
+volatile uint8_t  g_cmd_bemf_source   = MOTOR_CFG_BEMF_SRC_DEFAULT; /**< 0 = Comparators, 1 = BemfObs (applied at standstill) */
+volatile uint16_t g_cmd_obs_advance_deg = 0U; /**< 0 = Auto (8.0..13.5 deg vs RPM), 1..300 = Manual override (0.1 deg) */
+volatile uint8_t  g_mon_bemf_source   = MOTOR_CFG_BEMF_SRC_DEFAULT; /**< Active Ctn_BemfSource_t (0 = Comparators, 1 = BemfObs) */
+volatile uint8_t  g_mon_obs_scmp      = 0U; /**< Latest Core/BemfObs virtual comparator output sCmp */
+volatile uint16_t g_mon_obs_speed_rpm = 0U; /**< Latest Core/BemfObs mechanical speed [RPM]         */
+volatile int32_t  g_mon_obs_speed_erpm = 0; /**< Latest Core/BemfObs electrical speed estimate [RPM]*/
+volatile uint8_t  g_mon_obs_zc_ok     = 0U; /**< Latest Core/BemfObs consecutive ZC ok count        */
+volatile int32_t  g_mon_obs_ehat_mV   = 0;  /**< Latest Core/BemfObs estimated line BEMF [mV]       */
+volatile int32_t  g_mon_obs_fhat_mV   = 0;  /**< Latest Core/BemfObs quadrature BEMF component [mV] */
+volatile int32_t  g_mon_obs_ihat_mA   = 0;  /**< Latest Core/BemfObs filtered pair current [mA]     */
+volatile uint16_t g_mon_obs_zc_deg    = 0U; /**< Shadow ZC angle inside 60 deg sector (ideal ~30)   */
 volatile uint16_t g_mon_speed_rpm     = 0U; /**< Measured electrical/mechanical speed [RPM]         */
 volatile int32_t  g_mon_current_mA    = 0;  /**< Measured shunt current [mA]                        */
 volatile uint32_t g_mon_vbus_mV       = 0U; /**< Measured DC bus voltage [mV]                       */
@@ -152,6 +164,18 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
 
     cmd_dir = (cmd_dir_raw != 0U) ? CTN_DIR_REVERSE : CTN_DIR_FORWARD;
 
+    /* Apply runtime BEMF source switch (Comparator vs Core/BemfObs) safely at standstill. */
+    {
+        Ctn_BemfSource_t req_src = (g_cmd_bemf_source != 0U)
+                                 ? CTN_BEMF_SRC_OBSERVER
+                                 : CTN_BEMF_SRC_COMPARATOR;
+        if (req_src != Mtr_GetBemfSource(&g_motor))
+        {
+            (void)Mtr_SetBemfSource(&g_motor, req_src);
+        }
+        g_motor.ctn.obs_advance_deg_x10 = (g_cmd_obs_advance_deg > 300U) ? 300U : g_cmd_obs_advance_deg;
+    }
+
     /* Clamp duty command to valid PWM permille range before passing to Mtr FSM */
     if (cmd_duty > HAL_PWM_DUTY_MAX)
     {
@@ -196,6 +220,21 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     g_mon_fault_flags = Mtr_GetFaultFlags(&g_motor);
     g_mon_sector      = meas.sector;
     g_mon_zc_count    = meas.valid_zc_count;
+    g_mon_bemf_source = (uint8_t)Mtr_GetBemfSource(&g_motor);
+    {
+        BemfObs_OutType obs_out;
+        Mtr_GetBemfObsOut(&g_motor, &obs_out);
+        g_mon_obs_scmp       = obs_out.sCmp;
+        g_mon_obs_speed_erpm = obs_out.speedEstRpm;
+        g_mon_obs_speed_rpm  = (obs_out.speedEstRpm > 0)
+                             ? (uint16_t)(obs_out.speedEstRpm / (int32_t)MOTOR_CFG_POLE_PAIRS)
+                             : 0U;
+        g_mon_obs_zc_ok      = obs_out.zcOkCount;
+        g_mon_obs_ehat_mV    = obs_out.eHat_mV;
+        g_mon_obs_fhat_mV    = obs_out.fHat_mV;
+        g_mon_obs_ihat_mA    = obs_out.iHat_mA;
+        g_mon_obs_zc_deg     = g_motor.ctn.obs_zc_phase_deg;
+    }
     {
         /* Copy open-loop startup ZC / polarity diagnostics into live-watch globals */
         Ctn_StartupDiag_t diag;

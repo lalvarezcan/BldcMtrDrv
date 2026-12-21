@@ -40,22 +40,22 @@
 #define BSP_TMR_TICK_FREQ_HZ        (48000000U)
 
 /* Analog front-end & TLE9563-3QX BLDC Shield parameters (UNO R4 Minima 5 V):
- *   CSA calibration: I_mA = (V_cso_mV - VCC1/5 - Vos) * 1000 / (40 * 5 mOhm)
- *                         = (V_cso_mV - 1000) * 5 mA/mV (unidirectional, 200 mV/A).
+ *   CSA calibration: I_mA = (V_cso_mV - VCC1/5 - Vos) * 1000 / (60 * 5 mOhm)
+ *                         = (V_cso_mV - 1000) * 10 / 3 mA/mV (unidirectional, 300 mV/A).
  *   VBUS fallback:   V_bus_mV = (raw * 5000 / 4095) * (833 / 100)
- *                    => raw = 1770 yields ~18003 mV (18.0 V nominal). */
+ *                    => raw = 1819 yields ~18501 mV (18.5 V nominal). */
 #define BSP_ADC_REF_MV              (5000)    /**< UNO R4 Minima AVCC0 = 5.0 V  */
 #define BSP_ADC_COUNTS_MAX          (4095U)   /**< 12-bit ADC0 full-scale       */
 #define BSP_ADC_CH_CSA              (22U)     /**< A5 = P100 = ADC0 AN022 (CSO) */
 #define BSP_ADC_CH_VBUS             (16U)     /**< P500 = ADC0 AN016 (5V AVCC)  */
 #define BSP_HAS_VBUS_ADC            (0U)      /**< TLE956x shield has no VBUS ADC pin (TLE9563 supervises VS internally) */
-#define BSP_NOMINAL_VBUS_RAW        (1770U)   /**< 18.0 V nominal raw count when BSP_HAS_VBUS_ADC == 0 */
+#define BSP_NOMINAL_VBUS_RAW        (1819U)   /**< 18.5 V nominal raw count when BSP_HAS_VBUS_ADC == 0 */
 #define BSP_VBUS_DIV_NUM            (833U)    /**< UNO R4 Minima AVCC factor    */
 #define BSP_VBUS_DIV_DEN            (100U)
 #define BSP_TLE9563_VCC1_MV         (5000)    /**< TLE9563 5 V SBC rail (VCC1)  */
 #define BSP_SHUNT_MOHM              (5)       /**< BLDC Shield R33 = 5 mOhm/2W  */
-#define BSP_CSA_VOS_MV              (0)
-#define BSP_CSA_INIT_GAIN_VV        (40U)     /**< Match bldc-legacy CSA_gain_40vv */
+#define BSP_CSA_VOS_MV              (-10)     /**< Cancels ~-32 mA standstill CSA offset at 60 V/V */
+#define BSP_CSA_INIT_GAIN_VV        (60U)     /**< 60 V/V CSA gain (300 mV/A) for high SNR at low current */
 
 /* BEMF comparator polarity: match bldc-legacy CtnHwAb_getBemfPinLevel (non-inverted). */
 #define BSP_BEMF_COMP_INVERTED      (0U)

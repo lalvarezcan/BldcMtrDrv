@@ -69,8 +69,8 @@ Hal_Status_t Sense_UpdateCal(Sense_t *p_ctx, const Sense_Cal_t *p_cal)
  */
 int32_t Sense_RawToCurrent_mA(const Sense_t *p_ctx, uint16_t raw)
 {
-    int64_t v_out_mV;
-    int64_t v_diff_mV;
+    int64_t v_diff_scaled;
+    int64_t denom;
     int64_t current_mA;
 
     if ((p_ctx == NULL) ||
@@ -80,18 +80,15 @@ int32_t Sense_RawToCurrent_mA(const Sense_t *p_ctx, uint16_t raw)
         return 0;
     }
 
-    /* Step 1: raw count -> sensor output voltage in mV */
-    v_out_mV = ((int64_t)raw * (int64_t)p_ctx->cal.vadc_ref_mV) /
-               (int64_t)p_ctx->cal.adc_counts_max;
-
-    /* Step 2: subtract zero-current bias and offset */
-    v_diff_mV = v_out_mV -
-                (int64_t)p_ctx->cal.current_vref_mV -
-                (int64_t)p_ctx->cal.current_vos_mV;
-
-    /* Step 3: scale differential voltage to milliamps */
-    current_mA = (v_diff_mV * (int64_t)p_ctx->cal.current_scale_num) /
-                 (int64_t)p_ctx->cal.current_scale_den;
+    /* Combine raw->mV and differential scaling before a single division so sub-mV
+     * 12-bit ADC resolution is preserved (critical at low current with 60 V/V CSA). */
+    v_diff_scaled = ((int64_t)raw * (int64_t)p_ctx->cal.vadc_ref_mV) -
+                    (((int64_t)p_ctx->cal.current_vref_mV +
+                      (int64_t)p_ctx->cal.current_vos_mV) *
+                     (int64_t)p_ctx->cal.adc_counts_max);
+    denom = (int64_t)p_ctx->cal.adc_counts_max *
+            (int64_t)p_ctx->cal.current_scale_den;
+    current_mA = (v_diff_scaled * (int64_t)p_ctx->cal.current_scale_num) / denom;
 
     return (int32_t)current_mA;
 }

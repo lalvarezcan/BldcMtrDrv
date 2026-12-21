@@ -8,11 +8,45 @@
 #include "Q15.h"
 #include "Motor_Cfg.h"
 #include "Start_Cfg.h"
+#include "BemfObs_CfgData.h"
 #include "BldcMtrDrv_Hal_gpio.h"
 #include "BldcMtrDrv_Hal_irq.h"
 #include "BldcMtrDrv_Hal_pwm.h"
 #include "BldcMtrDrv_Hal_tmr.h"
 #include <stddef.h>
+#include <string.h>
+
+static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
+                                      Hal_Gpio_Edge_t edge,
+                                      uint32_t timestamp_ticks,
+                                      uint8_t is_observer);
+
+/**
+ * @brief     Convert an open-loop 60-degree sector dwell duration (us) to electrical RPM.
+ *            Quantized to multiples of 16 eRPM so BemfObs UpdateSpeed() is not triggered
+ *            unnecessarily on minor dwell adjustments.
+ * @param[in] dwell_us  Sector dwell duration in microseconds.
+ * @return    Electrical speed in RPM (0 if dwell_us == 0).
+ */
+static int32_t Ctn_DwellUsToElecRpm(uint32_t dwell_us)
+{
+    uint32_t rpm_e;
+
+    if (dwell_us == 0U)
+    {
+        return 0;
+    }
+
+    /* 1 electrical rev = 6 sectors -> f_e = 1e6 / (6 * dwell_us),
+     * rpm_e = 60 * f_e = 10,000,000 / dwell_us. */
+    rpm_e = 10000000UL / dwell_us;
+    if (rpm_e > 60000UL)
+    {
+        rpm_e = 60000UL;
+    }
+    /* Quantize to 16 eRPM steps to minimize UpdateSpeed() calls during ramp. */
+    return (int32_t)(rpm_e & ~15UL);
+}
 
 /* --------------------------------------------------------------------------
  * 6-step trapezoidal commutation table (sector 0..5)
@@ -226,6 +260,21 @@ Hal_Status_t Ctn_Init(Ctn_t *p_ctx,
     p_ctx->diag_floating_rejects = 0U;
     p_ctx->diag_last_code        = 0U;
 
+    p_ctx->bemf_source = (MOTOR_CFG_BEMF_SRC_DEFAULT != 0U)
+                       ? CTN_BEMF_SRC_OBSERVER
+                       : CTN_BEMF_SRC_COMPARATOR;
+    if (BemfObs_Init(&p_ctx->bemf_obs, &BemfObs_Config_Default) != BEMFOBS_E_OK)
+    {
+        return HAL_ERR_PARAM;
+    }
+    (void)memset(&p_ctx->bemf_obs_out, 0, sizeof(p_ctx->bemf_obs_out));
+    p_ctx->obs_prev_scmp   = 0xFFU;
+    p_ctx->obs_samp_sector = 0U;
+    p_ctx->obs_samp_duty    = 0U;
+    p_ctx->obs_ol_rpm_e     = 0;
+    p_ctx->obs_zc_phase_deg = 0U;
+    p_ctx->obs_advance_deg_x10 = 0U; /* 0 = Auto speed-scheduled advance */
+
     return HAL_OK;
 }
 
@@ -368,7 +417,7 @@ void Ctn_SetZcMonitoring(Ctn_t *p_ctx, uint8_t enabled)
     p_ctx->zc_monitor_en = (enabled != 0U) ? 1U : 0U;
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 
-    if (enabled != 0U)
+    if ((enabled != 0U) && (p_ctx->bemf_source == CTN_BEMF_SRC_COMPARATOR))
     {
         BldcMtrDrv_Hal_Gpio_EnableZcIrq(HAL_PIN_BEMF_XOR);
     }
@@ -465,7 +514,8 @@ void Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)
         BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
         return;
     }
-    else if (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN)
+    else if ((p_ctx->bemf_source == CTN_BEMF_SRC_COMPARATOR) &&
+             (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
     {
         uint8_t code = Ctn_ReadCompCode3Pin();
         synced_sector = (p_ctx->direction == CTN_DIR_REVERSE)
@@ -485,6 +535,28 @@ void Ctn_SetClosedLoop(Ctn_t *p_ctx, uint8_t enabled)
             p_ctx->comm_count++;
             active_duty   = p_ctx->duty_out;
         }
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE == 0U)
+        /* Bumpless handover for Core/BemfObs: if the active sector's ZC already
+         * occurred right before Mtr_EnterRunning(), arm the first closed-loop
+         * commutation for the remaining (30 deg - advance) delay so the sector
+         * never stalls waiting for a second ZC in the same sector. */
+        if ((p_ctx->bemf_source == CTN_BEMF_SRC_OBSERVER) &&
+            (p_ctx->bemf_obs.zcInSector != FALSE) &&
+            (p_ctx->sector_period_ticks > 0U))
+        {
+            uint32_t target_delay = Q15_MulU32(p_ctx->sector_period_ticks,
+                                               p_ctx->delay_frac_q15);
+            uint32_t since_zc     = BldcMtrDrv_Hal_Tmr_GetTicks() - p_ctx->last_zc_ticks;
+            if (since_zc >= target_delay)
+            {
+                Ctn_AdvanceSectorAndApply(p_ctx);
+            }
+            else
+            {
+                BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(target_delay - since_zc);
+            }
+        }
+#endif
     }
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 
@@ -525,6 +597,12 @@ void Ctn_ResetZcTracker(Ctn_t *p_ctx, uint32_t initial_dwell_us)
     p_ctx->valid_zc_count       = 0U;
     p_ctx->zc_seen_flag         = 0U;
     p_ctx->speed_rpm            = 0U;
+    BemfObs_Reset(&p_ctx->bemf_obs);
+    (void)memset(&p_ctx->bemf_obs_out, 0, sizeof(p_ctx->bemf_obs_out));
+    p_ctx->obs_prev_scmp        = 0xFFU;
+    p_ctx->obs_samp_sector      = p_ctx->sector;
+    p_ctx->obs_samp_duty        = p_ctx->duty_out;
+    p_ctx->obs_ol_rpm_e         = Ctn_DwellUsToElecRpm(initial_dwell_us);
     BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
 }
 
@@ -849,6 +927,173 @@ int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx)
     return peak;
 }
 
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+/**
+ * @brief     Compute the closed-loop commutation safety timeout in CPU ticks.
+ *            Comparator mode preserves the exact bldc-legacy 6.4 ms timeout;
+ *            Observer mode bounds it to 2x sector_period_ticks [0.5 ms .. 6.4 ms]
+ *            so a single missed ZC during live 0<->1 switching or transients
+ *            never stalls the rotor for 6.4 ms (9-13 sectors at 2000-3000 RPM).
+ */
+static uint32_t Ctn_GetClosedLoopSafetyTimeoutTicks(const Ctn_t *p_ctx,
+                                                    uint32_t ticks_per_us)
+{
+    uint32_t max_t = 6400U * ticks_per_us;
+    if ((p_ctx->bemf_source == CTN_BEMF_SRC_OBSERVER) &&
+        (p_ctx->sector_period_ticks > 0U))
+    {
+        uint32_t min_t = 500U * ticks_per_us;
+        uint32_t adapt = (p_ctx->sector_period_ticks <= (max_t >> 1U))
+                       ? (p_ctx->sector_period_ticks << 1U)
+                       : max_t;
+        return (adapt < min_t) ? min_t : adapt;
+    }
+    return max_t;
+}
+#endif
+
+/**
+ * @brief         Select the virtual XOR BEMF signal source (real comparators vs Core/BemfObs).
+ * @param[in,out] p_ctx  Pointer to the commutation instance handle.
+ * @param[in]     src    Target BEMF source (CTN_BEMF_SRC_COMPARATOR or CTN_BEMF_SRC_OBSERVER).
+ * @return        HAL_OK on success, or HAL_ERR_PARAM on NULL pointer or invalid enum value.
+ */
+Hal_Status_t Ctn_SetBemfSource(Ctn_t *p_ctx, Ctn_BemfSource_t src)
+{
+    Hal_IrqState_t irq_state;
+    uint8_t        mon_en;
+
+    if ((p_ctx == NULL) ||
+        ((src != CTN_BEMF_SRC_COMPARATOR) && (src != CTN_BEMF_SRC_OBSERVER)))
+    {
+        return HAL_ERR_PARAM;
+    }
+
+    irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    p_ctx->bemf_source = src;
+    if (p_ctx->closed_loop_en == 0U)
+    {
+        /* Stopped / startup: reset observer cleanly for the next start. */
+        BemfObs_Reset(&p_ctx->bemf_obs);
+        (void)memset(&p_ctx->bemf_obs_out, 0, sizeof(p_ctx->bemf_obs_out));
+        p_ctx->obs_prev_scmp   = 0xFFU;
+        p_ctx->obs_samp_sector = p_ctx->sector;
+        p_ctx->obs_samp_duty   = p_ctx->duty_out;
+    }
+    else
+    {
+        /* Bumpless live switch in closed-loop RUNNING: keep shadow observer
+         * state intact and disarm any in-flight phase-delay timer so neither
+         * source can double-commutate or stall on the transition sector. */
+        uint32_t ticks_per_us = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / 1000000U;
+        p_ctx->obs_prev_scmp   = p_ctx->bemf_obs_out.sCmp;
+        p_ctx->step_zc_pending = 0U;
+        p_ctx->edge_locked     = 0U;
+        if (src == CTN_BEMF_SRC_COMPARATOR)
+        {
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+            BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(
+                Ctn_GetClosedLoopSafetyTimeoutTicks(p_ctx, ticks_per_us));
+#else
+            BldcMtrDrv_Hal_Tmr_StopCommCountdown();
+#endif
+        }
+        else if ((p_ctx->bemf_obs.zcInSector != FALSE) &&
+                 (p_ctx->sector_period_ticks > 0U))
+        {
+            uint32_t since_comm = BldcMtrDrv_Hal_Tmr_GetTicks() - p_ctx->last_comm_ticks;
+            if ((since_comm + (20U * ticks_per_us)) >= p_ctx->sector_period_ticks)
+            {
+                Ctn_AdvanceSectorAndApply(p_ctx);
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+                BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(
+                    Ctn_GetClosedLoopSafetyTimeoutTicks(p_ctx, ticks_per_us));
+#endif
+            }
+            else
+            {
+                p_ctx->step_zc_pending = 1U;
+                BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(p_ctx->sector_period_ticks - since_comm);
+            }
+        }
+        else
+        {
+#if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+            BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(
+                Ctn_GetClosedLoopSafetyTimeoutTicks(p_ctx, ticks_per_us));
+#endif
+        }
+        (void)ticks_per_us;
+    }
+    mon_en = p_ctx->zc_monitor_en;
+    BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
+
+    if ((mon_en != 0U) && (src == CTN_BEMF_SRC_COMPARATOR))
+    {
+        BldcMtrDrv_Hal_Gpio_EnableZcIrq(HAL_PIN_BEMF_XOR);
+    }
+    else
+    {
+        BldcMtrDrv_Hal_Gpio_DisableZcIrq(HAL_PIN_BEMF_XOR);
+    }
+
+    return HAL_OK;
+}
+
+/**
+ * @brief     Return the currently selected virtual XOR BEMF signal source.
+ * @param[in] p_ctx  Pointer to the commutation instance handle.
+ * @return    Active Ctn_BemfSource_t value (defaults to CTN_BEMF_SRC_COMPARATOR if NULL).
+ */
+Ctn_BemfSource_t Ctn_GetBemfSource(const Ctn_t *p_ctx)
+{
+    if (p_ctx == NULL)
+    {
+        return CTN_BEMF_SRC_COMPARATOR;
+    }
+    return p_ctx->bemf_source;
+}
+
+/**
+ * @brief         Update open-loop sector dwell duration so Core/BemfObs tracks commanded eRPM.
+ * @param[in,out] p_ctx     Pointer to the commutation instance handle.
+ * @param[in]     dwell_us  Active open-loop sector dwell duration in microseconds.
+ */
+void Ctn_SetOpenLoopDwellUs(Ctn_t *p_ctx, uint32_t dwell_us)
+{
+    Hal_IrqState_t irq_state;
+    int32_t        rpm_e;
+
+    if (p_ctx == NULL)
+    {
+        return;
+    }
+
+    rpm_e = Ctn_DwellUsToElecRpm(dwell_us);
+    irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    p_ctx->obs_ol_rpm_e = rpm_e;
+    BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
+}
+
+/**
+ * @brief      Atomically copy the latest Core/BemfObs output snapshot.
+ * @param[in]  p_ctx  Pointer to the commutation instance handle.
+ * @param[out] p_out  Pointer to the destination BemfObs_OutType structure.
+ */
+void Ctn_GetBemfObsOut(const Ctn_t *p_ctx, BemfObs_OutType *p_out)
+{
+    Hal_IrqState_t irq_state;
+
+    if ((p_ctx == NULL) || (p_out == NULL))
+    {
+        return;
+    }
+
+    irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    *p_out = p_ctx->bemf_obs_out;
+    BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
+}
+
 /**
  * @brief         ZC-synchronized open-loop event handler (3-pin SW_XOR, ISR context).
  *
@@ -1065,6 +1310,92 @@ void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
         return;
     }
 
+    /* 3b. Step Core/BemfObs observer whenever the motor is spinning (runs in shadow
+     *     monitor mode when CTN_BEMF_SRC_COMPARATOR is active so bench telemetry
+     *     can compare sCmp/speedEstRpm/eHat against real comparators before switching).
+     *     Runs BEFORE the integral current limiter modifies duty_out for the next period,
+     *     using obs_samp_sector and obs_samp_duty active during THIS sampled period. */
+    if ((p_ctx->zc_monitor_en != 0U) || (p_ctx->closed_loop_en != 0U))
+    {
+        BemfObs_InType obs_in;
+        int32_t        spd_erpm;
+        uint32_t       now_ticks;
+
+        if (p_ctx->closed_loop_en != 0U)
+        {
+            if (p_ctx->bemf_source == CTN_BEMF_SRC_OBSERVER)
+            {
+                spd_erpm = (p_ctx->bemf_obs_out.speedEstRpm > 0)
+                         ? p_ctx->bemf_obs_out.speedEstRpm
+                         : ((int32_t)p_ctx->speed_rpm * (int32_t)MOTOR_CFG_POLE_PAIRS);
+            }
+            else
+            {
+                /* Shadow mode: feed comparator-measured electrical speed into Phi. */
+                spd_erpm = (int32_t)p_ctx->speed_rpm * (int32_t)MOTOR_CFG_POLE_PAIRS;
+            }
+        }
+        else
+        {
+            spd_erpm = p_ctx->obs_ol_rpm_e;
+        }
+
+        obs_in.iDc_mA   = current_mA;
+        obs_in.vDc_mV   = (sint32)vbus_mV;
+        obs_in.vFl_mV   = 0;
+        obs_in.duty     = p_ctx->obs_samp_duty;
+        obs_in.sector   = p_ctx->obs_samp_sector;
+        obs_in.speedRpm = spd_erpm;
+
+        BemfObs_Step(&p_ctx->bemf_obs, &obs_in, &p_ctx->bemf_obs_out);
+
+        now_ticks = BldcMtrDrv_Hal_Tmr_GetTicks();
+        if (p_ctx->bemf_obs_out.zcEvent != 0U)
+        {
+            uint32_t tick_hz    = BldcMtrDrv_Hal_Tmr_GetTickFreqHz();
+            uint32_t pwm_ticks  = tick_hz / MOTOR_CFG_PWM_FREQ_HZ;
+            int32_t  age_ticks  = (int32_t)(((int64_t)p_ctx->bemf_obs_out.zcAge_q15 *
+                                             (int64_t)pwm_ticks) / 32768LL);
+            uint32_t since_comm = now_ticks - p_ctx->last_comm_ticks;
+            /* Clamp zc_t >= last_comm_ticks so elapsed = zc_t - last_comm_ticks
+             * can NEVER underflow to 0xFFFFFFFF if age_ticks > since_comm. */
+            uint32_t zc_t       = ((age_ticks > 0) && ((uint32_t)age_ticks >= since_comm))
+                                ? p_ctx->last_comm_ticks
+                                : (uint32_t)((int32_t)now_ticks - age_ticks);
+            if (p_ctx->sector_period_ticks > 0U)
+            {
+                uint32_t elap = zc_t - p_ctx->last_comm_ticks;
+                uint32_t deg  = (uint32_t)(((uint64_t)elap * 60ULL) /
+                                           (uint64_t)p_ctx->sector_period_ticks);
+                p_ctx->obs_zc_phase_deg = (deg > 180U) ? 180U : (uint16_t)deg;
+            }
+
+            if (p_ctx->bemf_source == CTN_BEMF_SRC_OBSERVER)
+            {
+                uint8_t new_scmp = p_ctx->bemf_obs_out.sCmp;
+                if (p_ctx->obs_prev_scmp == 0xFFU)
+                {
+                    /* Seed initial virtual comparator polarity without firing a spurious edge. */
+                    p_ctx->obs_prev_scmp = new_scmp;
+                }
+                else
+                {
+                    /* Dispatch genuine in-sector ZC only (never poll raw sCmp level or
+                     * react to commutation jumps when q == 0; prevents self-oscillation). */
+                    Hal_Gpio_Edge_t edge = (new_scmp != 0U)
+                                         ? HAL_GPIO_EDGE_RISING
+                                         : HAL_GPIO_EDGE_FALLING;
+                    p_ctx->obs_prev_scmp = new_scmp;
+                    Ctn_HandleVirtualXorEvent(p_ctx, edge, zc_t, 1U);
+                }
+            }
+        }
+        else if (p_ctx->bemf_source == CTN_BEMF_SRC_OBSERVER)
+        {
+            p_ctx->obs_prev_scmp = p_ctx->bemf_obs_out.sCmp;
+        }
+    }
+
     /* 4. Cycle-by-cycle integral current limiter (Align / Open-Loop / Running).
      *    The sample is taken at the centre of the high-side ON pulse, where the
      *    single low-side shunt carries the full phase current. */
@@ -1101,6 +1432,10 @@ void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
         }
         BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
     }
+
+    /* 5. Latch sector & duty applied from now on for the NEXT PWM period's ADC sample. */
+    p_ctx->obs_samp_sector = p_ctx->sector;
+    p_ctx->obs_samp_duty   = p_ctx->duty_out;
 }
 
 /**
@@ -1113,11 +1448,20 @@ void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
  * @param[in]     timestamp_ticks  Free-running CPU/timer tick timestamp of the edge.
  * @param[in,out] p_user_ctx       Opaque pointer to the Ctn_t instance handle.
  */
-void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
-                     uint32_t timestamp_ticks,
-                     void *p_user_ctx)
+/**
+ * @brief         Core virtual-XOR zero-crossing event processor shared by both
+ *                real hardware/SW comparators (is_observer == 0) and Core/BemfObs
+ *                virtual comparator sCmp (is_observer == 1).
+ * @param[in,out] p_ctx            Pointer to the commutation instance handle.
+ * @param[in]     edge             Detected edge polarity (or level in legacy mode).
+ * @param[in]     timestamp_ticks  Free-running CPU/timer tick timestamp of the ZC.
+ * @param[in]     is_observer      1 when invoked from Core/BemfObs sCmp, 0 from HAL GPIO.
+ */
+static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
+                                      Hal_Gpio_Edge_t edge,
+                                      uint32_t timestamp_ticks,
+                                      uint8_t is_observer)
 {
-    Ctn_t   *p_ctx = (Ctn_t *)p_user_ctx;
     uint32_t tick_hz;
     uint32_t min_blank_ticks;
     uint32_t frac_blank_ticks;
@@ -1131,8 +1475,16 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
     }
 
 #if (CTN_CFG_LEGACY_XOR_LEVEL_MODE != 0U)
+    (void)tick_hz;
+    (void)min_blank_ticks;
+    (void)frac_blank_ticks;
+    (void)blank_ticks;
+    (void)delta_ticks;
     /* Exact bldc-legacy CtnCheckZeroCrossingTimeout() + CtnZeroCrossing():
-     * 16 kHz debounced XOR level check against expected = (sector & 1) FWD. */
+     * 16 kHz debounced XOR level check against expected = (sector & 1) FWD.
+     * Note: Core/BemfObs (is_observer != 0) has zero analog RC-filter phase lag,
+     * so it uses a full 30-degree commutation delay (Q15_HALF) instead of the
+     * 30-degree comparator RC-lag compensation (delay_frac_q15 = 0). */
     {
         uint8_t  xor_lvl      = (edge == HAL_GPIO_EDGE_RISING) ? 1U : 0U;
         uint8_t  expected     = (p_ctx->direction == CTN_DIR_REVERSE)
@@ -1148,11 +1500,27 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
 
         if (p_ctx->closed_loop_en == 0U)
         {
-            /* MTR_STARTUP: 20% blanking of 5.33 ms (~1.066 ms), 800 us comm delay. */
+            /* MTR_STARTUP: 20% blanking of 5.33 ms (~1.066 ms).
+             * Hardware RC-lagged comparators use 800 us delay; unlagged BemfObs
+             * uses its own commDelay_q15 (or 30 deg = DWELL/2 fallback) and requires
+             * real BEMF (eHat_mV >= 300 mV) so a stationary rotor never hands off. */
             uint32_t blank_ticks = ((uint32_t)START_CFG_DWELL_INIT_US / 5U) * ticks_per_us;
             uint32_t delay_ticks = 800U * ticks_per_us;
 
-            if ((elapsed > blank_ticks) && (xor_lvl == expected))
+            if (is_observer != 0U)
+            {
+                uint32_t pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / MOTOR_CFG_PWM_FREQ_HZ;
+                int32_t  d_q15     = p_ctx->bemf_obs_out.commDelay_q15;
+                if (p_ctx->bemf_obs_out.eHat_mV < 300)
+                {
+                    return;
+                }
+                delay_ticks = (d_q15 > 0)
+                            ? (uint32_t)(((uint64_t)(uint32_t)d_q15 * (uint64_t)pwm_ticks) >> 15U)
+                            : (((uint32_t)START_CFG_DWELL_INIT_US / 2U) * ticks_per_us);
+            }
+
+            if (((is_observer != 0U) || (elapsed > blank_ticks)) && (xor_lvl == expected))
             {
                 p_ctx->step_zc_pending     = 1U;
                 p_ctx->zc_seen_flag        = 1U;
@@ -1171,17 +1539,20 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
         else
         {
             /* Exact bldc-legacy MTR_MOTOR_RUNNING (CtnMgr.c:621-728):
-             * - Uses p_ctx->delay_frac_q15 (30.0 deg phase advance = 0 delay
-             *   when the board's BEMF RC filters already introduce 30 deg lag)
-             * - Commutation-to-commutation phase time (elapsed + countdown)
-             * - 30% filter re-init threshold so rapid acceleration never lags */
+             * - Hardware comparators use p_ctx->delay_frac_q15 (30.0 deg advance = 0 delay
+             *   when the board's BEMF RC filters already introduce 30 deg lag).
+             * - Core/BemfObs (is_observer != 0) has 0 deg RC lag -> full 30 deg (Q15_HALF).
+             * - Commutation-to-commutation phase time (elapsed + countdown).
+             * - 30% filter re-init threshold so rapid acceleration never lags. */
             uint32_t min_blank = 60U * ticks_per_us;
             uint32_t max_blank = 300U * ticks_per_us;
             uint32_t blank_t   = p_ctx->sector_period_ticks >> 2U;
             if (blank_t < min_blank) { blank_t = min_blank; }
             if (blank_t > max_blank) { blank_t = max_blank; }
 
-            if ((elapsed > blank_t) && (xor_lvl == expected))
+            /* Core/BemfObs already enforces blankPeriods and in-sector ZC detection;
+             * skip comparator blank_t for is_observer != 0 so early ZCs are never dropped. */
+            if (((is_observer != 0U) || (elapsed > blank_t)) && (xor_lvl == expected))
             {
                 uint32_t phase_t;
                 uint32_t diff_t;
@@ -1194,13 +1565,92 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
                     p_ctx->valid_zc_count++;
                 }
 
-                countdown_ticks = Q15_MulU32(p_ctx->sector_period_ticks,
-                                             p_ctx->delay_frac_q15);
+                if (is_observer != 0U)
+                {
+                    uint32_t tick_hz   = BldcMtrDrv_Hal_Tmr_GetTickFreqHz();
+                    uint32_t pwm_ticks = tick_hz / MOTOR_CFG_PWM_FREQ_HZ;
+                    uint16_t adv_x10   = p_ctx->obs_advance_deg_x10;
+                    if (adv_x10 == 0U)
+                    {
+                        /* Auto speed-scheduled advance: O(1) PCHIP cubic spline LUT
+                         * (600..3300 RPM every 100 RPM) with linear sub-knot interpolation. */
+                        uint32_t mech_rpm = (p_ctx->bemf_obs_out.speedEstRpm > 0)
+                                          ? ((uint32_t)p_ctx->bemf_obs_out.speedEstRpm / (uint32_t)MOTOR_CFG_POLE_PAIRS)
+                                          : (uint32_t)p_ctx->speed_rpm;
+                        if (mech_rpm <= BEMFOBS_ADV_LUT_RPM_MIN)
+                        {
+                            adv_x10 = BemfObs_AdvLut_x10[0U];
+                        }
+                        else
+                        {
+                            uint32_t rel = mech_rpm - BEMFOBS_ADV_LUT_RPM_MIN;
+                            uint32_t idx = rel / BEMFOBS_ADV_LUT_RPM_STEP;
+                            if (idx >= (BEMFOBS_ADV_LUT_LEN - 1U))
+                            {
+                                adv_x10 = BemfObs_AdvLut_x10[BEMFOBS_ADV_LUT_LEN - 1U];
+                            }
+                            else
+                            {
+                                uint32_t rem = rel - (idx * BEMFOBS_ADV_LUT_RPM_STEP);
+                                uint32_t y0  = BemfObs_AdvLut_x10[idx];
+                                uint32_t y1  = BemfObs_AdvLut_x10[idx + 1U];
+                                adv_x10 = (uint16_t)(y0 + (((y1 - y0) * rem) / BEMFOBS_ADV_LUT_RPM_STEP));
+                            }
+                        }
+                    }
+                    else if (adv_x10 > 300U)
+                    {
+                        adv_x10 = 300U;
+                    }
+                    if (adv_x10 >= 300U)
+                    {
+                        countdown_ticks = 0U;
+                    }
+                    else if (p_ctx->bemf_obs_out.speedEstRpm > 0)
+                    {
+                        /* Use IIR-filtered speedEstRpm (smoothed by speedShift) instead of
+                         * raw single-sector zcPeriod_q15 to eliminate high-RPM timing jitter. */
+                        int64_t per_ticks = (int64_t)((10ULL * (uint64_t)tick_hz) /
+                                                      (uint64_t)(uint32_t)p_ctx->bemf_obs_out.speedEstRpm);
+                        int64_t age_ticks = ((int64_t)p_ctx->bemf_obs_out.zcAge_q15 * (int64_t)pwm_ticks) / 32768LL;
+                        int64_t rem_ticks = ((per_ticks * (int64_t)(300U - adv_x10)) / 600LL) - age_ticks;
+                        countdown_ticks   = (rem_ticks > 0LL) ? (uint32_t)rem_ticks : 0U;
+                    }
+                    else if (p_ctx->bemf_obs_out.zcPeriod_q15 > 0)
+                    {
+                        int64_t per_ticks = ((int64_t)p_ctx->bemf_obs_out.zcPeriod_q15 * (int64_t)pwm_ticks) >> 15;
+                        int64_t age_ticks = ((int64_t)p_ctx->bemf_obs_out.zcAge_q15 * (int64_t)pwm_ticks) / 32768LL;
+                        int64_t rem_ticks = ((per_ticks * (int64_t)(300U - adv_x10)) / 600LL) - age_ticks;
+                        countdown_ticks   = (rem_ticks > 0LL) ? (uint32_t)rem_ticks : 0U;
+                    }
+                    else
+                    {
+                        int32_t d_q15   = p_ctx->bemf_obs_out.commDelay_q15;
+                        countdown_ticks = (d_q15 > 0)
+                                        ? (uint32_t)(((uint64_t)(uint32_t)d_q15 * (uint64_t)pwm_ticks) >> 15U)
+                                        : 0U;
+                    }
+                }
+                else
+                {
+                    countdown_ticks = Q15_MulU32(p_ctx->sector_period_ticks,
+                                                 p_ctx->delay_frac_q15);
+                }
                 p_ctx->last_countdown_ticks = countdown_ticks;
 
-                /* Commutation-to-commutation period (elapsed + countdown). */
-                phase_t = elapsed + countdown_ticks;
-                if (phase_t > 0U)
+                /* Commutation-to-commutation period (bounded to 20 ms max to prevent
+                 * any overflow/underflow from ever zeroing speed_rpm). */
+                if ((is_observer != 0U) && (p_ctx->bemf_obs_out.zcPeriod_q15 > 0))
+                {
+                    uint32_t pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / MOTOR_CFG_PWM_FREQ_HZ;
+                    phase_t = (uint32_t)(((uint64_t)(uint32_t)p_ctx->bemf_obs_out.zcPeriod_q15 *
+                                          (uint64_t)pwm_ticks) >> 15U);
+                }
+                else
+                {
+                    phase_t = elapsed + countdown_ticks;
+                }
+                if ((phase_t > 0U) && (phase_t <= (20000U * ticks_per_us)))
                 {
                     diff_t = (phase_t > p_ctx->sector_period_ticks)
                            ? (phase_t - p_ctx->sector_period_ticks)
@@ -1218,6 +1668,12 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
                     }
                     p_ctx->speed_rpm = Ctn_ComputeRpmFromTicks(p_ctx->sector_period_ticks);
                 }
+                if ((is_observer != 0U) && (p_ctx->bemf_obs_out.speedEstRpm > 0))
+                {
+                    /* Authoritative observer speed estimate prevents PI speed runaway. */
+                    p_ctx->speed_rpm = (uint16_t)(p_ctx->bemf_obs_out.speedEstRpm /
+                                                  (int32_t)MOTOR_CFG_POLE_PAIRS);
+                }
 
                 if (countdown_ticks == 0U)
                 {
@@ -1225,7 +1681,8 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
                     p_ctx->step_zc_pending = 0U;
                     if (p_ctx->diag_zc_steps < 0xFFFFU) { p_ctx->diag_zc_steps++; }
                     Ctn_AdvanceSectorAndApply(p_ctx);
-                    BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(6400U * ticks_per_us);
+                    BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(
+                        Ctn_GetClosedLoopSafetyTimeoutTicks(p_ctx, ticks_per_us));
                 }
                 else
                 {
@@ -1238,8 +1695,10 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
     }
 #endif
 
-    /* 0. ZC-synchronized open-loop startup (3-pin SW_XOR) has its own path. */
-    if ((p_ctx->startup_sync_en != 0U) && (p_ctx->closed_loop_en == 0U) &&
+    /* 0. ZC-synchronized open-loop startup (3-pin SW_XOR) has its own path
+     *    (hardware comparators only; observer uses 1-bit virtual XOR). */
+    if ((is_observer == 0U) &&
+        (p_ctx->startup_sync_en != 0U) && (p_ctx->closed_loop_en == 0U) &&
         (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
     {
         Ctn_OnStartupZcEvent(p_ctx, edge, timestamp_ticks);
@@ -1278,7 +1737,10 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
 
         if ((timestamp_ticks - p_ctx->last_comm_ticks) < blank_ticks)
         {
-            BldcMtrDrv_Hal_Gpio_RejectZcEdge();
+            if (is_observer == 0U)
+            {
+                BldcMtrDrv_Hal_Gpio_RejectZcEdge();
+            }
             return; /* Ignore flyback demagnetization glitch */
         }
     }
@@ -1290,7 +1752,8 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
     {
         uint8_t step_exact = 1U;
 
-        if (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN)
+        if ((is_observer == 0U) &&
+            (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
         {
             uint8_t code = Ctn_ReadCompCode3Pin();
             if ((code == 0U) || (code >= 7U))
@@ -1398,7 +1861,8 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
          * previous countdown timer may have just advanced p_ctx->sector to the
          * post-commutation sector (exp_after_comm) slightly before this ZC was
          * polled; detect that case so we never roll sector backwards (0->5->0). */
-        if (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN)
+        if ((is_observer == 0U) &&
+            (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
         {
             uint8_t code   = Ctn_ReadCompCode3Pin();
             uint8_t zc_sec = (p_ctx->direction == CTN_DIR_REVERSE)
@@ -1425,10 +1889,12 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
 
         countdown_ticks = Q15_MulU32(p_ctx->sector_period_ticks,
                                      p_ctx->delay_frac_q15);
-        if (BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ)
+        if ((is_observer == 0U) &&
+            (BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ))
         {
             /* Subtract mean half-period (62.5 us / 2 = 31.25 us) ZC sampling
-             * latency so closed-loop commutation phase stays zero-mean centered. */
+             * latency so closed-loop commutation phase stays zero-mean centered.
+             * (Observer timestamps already include sub-period zcAge_q15 compensation.) */
             uint32_t half_pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / 32000U;
             countdown_ticks = (countdown_ticks > half_pwm_ticks)
                             ? (countdown_ticks - half_pwm_ticks)
@@ -1446,6 +1912,28 @@ void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
             BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(countdown_ticks);
         }
     }
+}
+
+/**
+ * @brief         BEMF XOR rising/falling edge capture ISR callback from HAL GPIO.
+ *                Ignored when CTN_BEMF_SRC_OBSERVER is selected; otherwise delegates
+ *                to Ctn_HandleVirtualXorEvent().
+ * @param[in]     edge             Detected BEMF XOR edge polarity (rising or falling).
+ * @param[in]     timestamp_ticks  Free-running CPU/timer tick timestamp of the edge.
+ * @param[in,out] p_user_ctx       Opaque pointer to the Ctn_t instance handle.
+ */
+void Ctn_OnBemfZcIsr(Hal_Gpio_Edge_t edge,
+                     uint32_t timestamp_ticks,
+                     void *p_user_ctx)
+{
+    Ctn_t *p_ctx = (Ctn_t *)p_user_ctx;
+
+    if ((p_ctx == NULL) || (p_ctx->bemf_source != CTN_BEMF_SRC_COMPARATOR))
+    {
+        return;
+    }
+
+    Ctn_HandleVirtualXorEvent(p_ctx, edge, timestamp_ticks, 0U);
 }
 
 /**
@@ -1478,8 +1966,9 @@ void Ctn_OnCommTimerIsr(void *p_user_ctx)
             }
             p_ctx->step_zc_pending = 0U;
             Ctn_AdvanceSectorAndApply(p_ctx);
-            /* Reload bldc-legacy commutation timeout (4000 ticks * 1.6 us = 6.4 ms). */
-            BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(6400U * ticks_per_us);
+            /* Reload closed-loop safety timeout (6.4 ms comparator / 2x sector observer). */
+            BldcMtrDrv_Hal_Tmr_StartCommCountdownTicks(
+                Ctn_GetClosedLoopSafetyTimeoutTicks(p_ctx, ticks_per_us));
         }
         else if (p_ctx->startup_sync_en != 0U)
         {

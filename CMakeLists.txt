@@ -17,6 +17,9 @@ set_property(CACHE BLDCMTRDRV_BEMF_MODE PROPERTY STRINGS hw_xor sw_xor)
 set(BLDCMTRDRV_BEMF_SAMPLE "ext_irq" CACHE STRING "BEMF ZC sampling source: ext_irq (pin IRQ) | pwm_16khz (16 kHz PWM ISR)")
 set_property(CACHE BLDCMTRDRV_BEMF_SAMPLE PROPERTY STRINGS ext_irq pwm_16khz)
 
+set(BLDCMTRDRV_BEMF_SRC "comparator" CACHE STRING "Default virtual XOR BEMF source: comparator | observer")
+set_property(CACHE BLDCMTRDRV_BEMF_SRC PROPERTY STRINGS comparator observer)
+
 set(STRICT_C_FLAGS -Wall -Wextra -Werror -Wpedantic)
 
 # ----------------------------------------------------------------------------
@@ -26,6 +29,8 @@ set(CPLXDRV_DIR "${CMAKE_CURRENT_SOURCE_DIR}/CplxDrv/BldcMtrDrv")
 
 add_library(bldcmtrdrv_core STATIC
     CplxDrv/BldcMtrDrv/Core/Sense/Sense.c
+    CplxDrv/BldcMtrDrv/Core/BemfObs/BemfObs.c
+    CplxDrv/BldcMtrDrv/Cfg/BemfObs_Cfg.c
     CplxDrv/BldcMtrDrv/Core/Ctn/Ctn.c
     CplxDrv/BldcMtrDrv/Core/Ipd/Ipd.c
     CplxDrv/BldcMtrDrv/Core/Strt/Strt.c
@@ -37,12 +42,16 @@ target_include_directories(bldcmtrdrv_core PUBLIC
     ${CPLXDRV_DIR}/Cfg
     ${CPLXDRV_DIR}/Core/Math
     ${CPLXDRV_DIR}/Core/Sense
+    ${CPLXDRV_DIR}/Core/BemfObs
     ${CPLXDRV_DIR}/Core/Ctn
     ${CPLXDRV_DIR}/Core/Ipd
     ${CPLXDRV_DIR}/Core/Strt
     ${CPLXDRV_DIR}/Core/Mtr
     ${CPLXDRV_DIR}/Core/Telemetry
 )
+if(BLDCMTRDRV_BEMF_SRC STREQUAL "observer")
+    target_compile_definitions(bldcmtrdrv_core PUBLIC MOTOR_CFG_BEMF_SRC_DEFAULT=1U)
+endif()
 target_compile_options(bldcmtrdrv_core PRIVATE ${STRICT_C_FLAGS})
 
 # ----------------------------------------------------------------------------
@@ -247,6 +256,14 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
         MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10=300U
         MOTOR_CFG_STALL_MISS_COUNT=50U
         MOTOR_CFG_START_TIMEOUT_MS=2000U
+        MOTOR_CFG_OC_THRESH_MA=10000
+        MOTOR_CFG_RUN_CURRENT_LIMIT_MA=8000
+        BEMFOBS_CFG_R_PH_MOHM=1100
+        BEMFOBS_CFG_L_PH_UH=550
+        BEMFOBS_CFG_FOBS_HZ=720
+        BEMFOBS_CFG_BLANK_PERIODS=1U
+        BEMFOBS_CFG_SPEED_SHIFT=2U
+        BEMFOBS_CFG_ADVANCE_DEG=14U
     )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
     target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)
@@ -351,6 +368,8 @@ elseif(BLDCMTRDRV_PORT STREQUAL "stm32g431rb")
         MOTOR_CFG_PHASE_ADV_DEFAULT_DEG_X10=300U
         MOTOR_CFG_STALL_MISS_COUNT=50U
         MOTOR_CFG_START_TIMEOUT_MS=2000U
+        MOTOR_CFG_OC_THRESH_MA=7000
+        MOTOR_CFG_RUN_CURRENT_LIMIT_MA=6000
     )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
     target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)

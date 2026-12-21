@@ -62,8 +62,10 @@ Hal_Status_t Strt_Init(Strt_t *p_ctx,
     p_ctx->duty         = START_CFG_DUTY_START;
     p_ctx->dwell_us     = START_CFG_DWELL_INIT_US;
     p_ctx->last_step_us = BldcMtrDrv_Hal_Tmr_GetUs();
-    /* ZC-synchronized startup requires 3-pin SW_XOR so floating-phase polarity is known. */
+    /* ZC-synchronized startup requires 3-pin SW_XOR hardware comparators so
+     * floating-phase polarity is known; observer mode uses blind dwell ramp. */
     p_ctx->zc_sync      = ((START_CFG_ZC_SYNC_OPEN_LOOP != 0U) &&
+                           (Ctn_GetBemfSource(p_ctn) == CTN_BEMF_SRC_COMPARATOR) &&
                            (BldcMtrDrv_Hal_Gpio_GetBemfMode() == HAL_BEMF_MODE_SW_XOR_3PIN))
                         ? 1U : 0U;
 
@@ -185,6 +187,7 @@ static uint8_t Strt_StepBlindRamp(Strt_t *p_ctx)
 
     p_ctx->duty     = Strt_RampDuty(p_ctx->duty, 1U);
     p_ctx->dwell_us = Strt_RampDwell(p_ctx->dwell_us);
+    Ctn_SetOpenLoopDwellUs(p_ctx->p_ctn, p_ctx->dwell_us);
     return 0U;
 }
 #endif /* CTN_CFG_LEGACY_XOR_LEVEL_MODE == 0U */

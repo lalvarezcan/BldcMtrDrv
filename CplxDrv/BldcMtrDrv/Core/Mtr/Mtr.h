@@ -109,6 +109,29 @@ void Mtr_SetPhaseAdvanceDegX10(Mtr_t *p_ctx, uint16_t deg_x10);
 Hal_Status_t Mtr_SetPwmMode(Mtr_t *p_ctx, Hal_PwmMode_t mode);
 
 /**
+ * @brief         Switch the virtual XOR BEMF signal source between real comparators
+ *                and Core/BemfObs software observer. Permitted only in MTR_STATE_STANDSTILL.
+ * @param[in,out] p_ctx  Pointer to the motor controller instance handle.
+ * @param[in]     src    Target BEMF source (CTN_BEMF_SRC_COMPARATOR or CTN_BEMF_SRC_OBSERVER).
+ * @return        HAL_OK on success, HAL_ERR_PARAM if NULL/invalid, or HAL_ERR_BUSY if not stopped.
+ */
+Hal_Status_t Mtr_SetBemfSource(Mtr_t *p_ctx, Ctn_BemfSource_t src);
+
+/**
+ * @brief     Return the active virtual XOR BEMF signal source.
+ * @param[in] p_ctx  Pointer to the motor controller instance handle.
+ * @return    Active Ctn_BemfSource_t value (CTN_BEMF_SRC_COMPARATOR if NULL).
+ */
+Ctn_BemfSource_t Mtr_GetBemfSource(const Mtr_t *p_ctx);
+
+/**
+ * @brief      Atomically copy the latest Core/BemfObs observer output snapshot.
+ * @param[in]  p_ctx  Pointer to the motor controller instance handle.
+ * @param[out] p_out  Pointer to the destination BemfObs_OutType structure.
+ */
+void Mtr_GetBemfObsOut(const Mtr_t *p_ctx, BemfObs_OutType *p_out);
+
+/**
  * @brief     Return the current motor controller FSM state.
  * @param[in] p_ctx  Pointer to the motor controller instance handle.
  * @return    Current Mtr_State_t value, or MTR_STATE_FAULT if @p p_ctx is NULL.

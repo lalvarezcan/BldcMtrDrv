@@ -46,22 +46,22 @@
 #define BSP_TMR_TICK_FREQ_HZ        (170000000U)
 
 /* Analog front-end & Gate Driver / TLE9563 parameters (NUCLEO-G431RB 3.3 V ADC):
- *   CSA calibration: I_mA = (V_cso_mV - VCC1/5 - Vos) * 1000 / (40 * 5 mOhm)
- *                         = (V_cso_mV - 1000) * 5 mA/mV (unidirectional, 200 mV/A).
+ *   CSA calibration: I_mA = (V_cso_mV - VCC1/5 - Vos) * 1000 / (60 * 5 mOhm)
+ *                         = (V_cso_mV - 1000) * 10 / 3 mA/mV (unidirectional, 300 mV/A).
  *   VBUS scaling:    V_bus_mV = (raw * 3300 / 4095) * (11 / 1)
- *                    => raw = 2034 yields ~18029 mV (~18.0 V nominal). */
+ *                    => raw = 2087 yields ~18499 mV (~18.5 V nominal). */
 #define BSP_ADC_REF_MV              (3300)     /**< NUCLEO-G431RB VDDA/VREF+ = 3.3 V  */
 #define BSP_ADC_COUNTS_MAX          (4095U)    /**< 12-bit ADC1 full-scale            */
 #define BSP_ADC_CH_CSA              (6U)       /**< PC0 (A5) = ADC1_IN6 (CSO)         */
 #define BSP_ADC_CH_VBUS             (7U)       /**< PC1 (A4) = ADC1_IN7 (VBUS)        */
 #define BSP_HAS_VBUS_ADC            (0U)       /**< 0 when TLE956x shield has no VBUS ADC pin */
-#define BSP_NOMINAL_VBUS_RAW        (2034U)    /**< ~18.0 V nominal raw count @ 3.3 V / 11x   */
+#define BSP_NOMINAL_VBUS_RAW        (2087U)    /**< ~18.5 V nominal raw count @ 3.3 V / 11x   */
 #define BSP_VBUS_DIV_NUM            (11U)      /**< External VBUS divider ratio 11:1  */
 #define BSP_VBUS_DIV_DEN            (1U)
 #define BSP_TLE9563_VCC1_MV         (5000)     /**< TLE9563 5 V SBC rail (VCC1)       */
 #define BSP_SHUNT_MOHM              (5)        /**< 5 mOhm current-sense shunt        */
 #define BSP_CSA_VOS_MV              (0)
-#define BSP_CSA_INIT_GAIN_VV        (40U)      /**< Initial 40 V/V CSA gain           */
+#define BSP_CSA_INIT_GAIN_VV        (60U)      /**< 60 V/V CSA gain (300 mV/A) for high SNR at low current */
 
 /* BEMF comparator polarity (non-inverted) */
 #define BSP_BEMF_COMP_INVERTED      (0U)
