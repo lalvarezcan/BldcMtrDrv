@@ -1494,6 +1494,21 @@ static void ParseControlBody(const char *body,
         }
         g_eng.bemf_sample_mode = want;
     }
+    if (JsonGetInt(body, "pwmFreq", &ival))
+    {
+        uint32_t want_hz = (uint32_t)ival;
+        if ((want_hz == (uint32_t)HAL_PWM_FREQ_16KHZ) ||
+            (want_hz == (uint32_t)HAL_PWM_FREQ_20KHZ) ||
+            (want_hz == (uint32_t)HAL_PWM_FREQ_24KHZ))
+        {
+            if (BldcMtrDrv_Hal_Pwm_GetFreqHz() != want_hz)
+            {
+                (void)BldcMtrDrv_Hal_Pwm_SetFreqHz(want_hz);
+            }
+            g_eng.params.pwm_freq_Hz       = (double)want_hz;
+            g_eng.plant.params.pwm_freq_Hz = (double)want_hz;
+        }
+    }
     if (JsonGetInt(body, "paused", &ival))
     {
         g_paused = (ival != 0) ? 1 : 0;

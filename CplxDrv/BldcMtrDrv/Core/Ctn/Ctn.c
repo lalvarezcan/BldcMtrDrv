@@ -192,6 +192,16 @@ static void Ctn_UpdateDutyOut(Ctn_t *p_ctx, uint16_t duty_permille)
  * -------------------------------------------------------------------------- */
 
 /**
+ * @brief  Return the active PWM carrier frequency in Hz from the HAL, falling
+ *         back to MOTOR_CFG_PWM_FREQ_HZ if the HAL has not yet been initialized.
+ */
+static uint32_t Ctn_GetPwmFreqHz(void)
+{
+    uint32_t freq_hz = BldcMtrDrv_Hal_Pwm_GetFreqHz();
+    return (freq_hz > 0U) ? freq_hz : MOTOR_CFG_PWM_FREQ_HZ;
+}
+
+/**
  * @brief      Initialize a sensorless commutation instance and reset all runtime state.
  * @param[out] p_ctx         Pointer to the commutation instance handle.
  * @param[in]  p_sense       Pointer to the analog sensing conversion instance.
@@ -263,7 +273,9 @@ Hal_Status_t Ctn_Init(Ctn_t *p_ctx,
     p_ctx->bemf_source = (MOTOR_CFG_BEMF_SRC_DEFAULT != 0U)
                        ? CTN_BEMF_SRC_OBSERVER
                        : CTN_BEMF_SRC_COMPARATOR;
-    if (BemfObs_Init(&p_ctx->bemf_obs, &BemfObs_Config_Default) != BEMFOBS_E_OK)
+    p_ctx->bemf_obs_cfg         = BemfObs_Config_Default;
+    p_ctx->bemf_obs_cfg.fPwm_Hz = (sint32)Ctn_GetPwmFreqHz();
+    if (BemfObs_Init(&p_ctx->bemf_obs, &p_ctx->bemf_obs_cfg) != BEMFOBS_E_OK)
     {
         return HAL_ERR_PARAM;
     }
@@ -1055,6 +1067,48 @@ Ctn_BemfSource_t Ctn_GetBemfSource(const Ctn_t *p_ctx)
 }
 
 /**
+ * @brief         Bumplessly switch the master PWM carrier frequency (16 / 20 / 24 kHz)
+ *                at runtime, atomically rescaling active PWM compare registers and
+ *                updating Core/BemfObs coefficients without losing rotor lock.
+ * @param[in,out] p_ctx    Pointer to the commutation instance handle.
+ * @param[in]     freq_hz  Target PWM frequency (HAL_PWM_FREQ_16KHZ/20KHZ/24KHZ).
+ * @return        HAL_OK on success, or HAL_ERR_PARAM on invalid pointer/frequency.
+ */
+Hal_Status_t Ctn_SetPwmFreqHz(Ctn_t *p_ctx, uint32_t freq_hz)
+{
+    Hal_IrqState_t irq_state;
+    Hal_Status_t   st;
+
+    if (p_ctx == NULL)
+    {
+        return HAL_ERR_PARAM;
+    }
+    if ((BldcMtrDrv_Hal_Pwm_GetFreqHz() == freq_hz) &&
+        (p_ctx->bemf_obs_cfg.fPwm_Hz == (sint32)freq_hz))
+    {
+        return HAL_OK;
+    }
+
+    irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    st = BldcMtrDrv_Hal_Pwm_SetFreqHz(freq_hz);
+    if (st == HAL_OK)
+    {
+        /* Immediately rescale active phase compare registers to the new timer period. */
+        if ((p_ctx->closed_loop_en != 0U) ||
+            (p_ctx->startup_sync_en != 0U) ||
+            (p_ctx->duty_out > 0U))
+        {
+            Ctn_ApplySector(p_ctx->sector, p_ctx->duty_out);
+        }
+        p_ctx->bemf_obs_cfg.fPwm_Hz = (sint32)freq_hz;
+        (void)BemfObs_UpdatePwmFreq(&p_ctx->bemf_obs, &p_ctx->bemf_obs_cfg);
+    }
+    BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
+
+    return st;
+}
+
+/**
  * @brief         Update open-loop sector dwell duration so Core/BemfObs tracks commanded eRPM.
  * @param[in,out] p_ctx     Pointer to the commutation instance handle.
  * @param[in]     dwell_us  Active open-loop sector dwell duration in microseconds.
@@ -1213,10 +1267,10 @@ static void Ctn_OnStartupZcEvent(Ctn_t *p_ctx,
         countdown_ticks = Q15_MulU32(elapsed, START_CFG_FIRST_ZC_DELAY_FRAC_Q15);
     }
 
-    /* Compensate for mean half-period (31.25 us) latency in 16 kHz synchronous sampling. */
+    /* Compensate for mean half-period latency in synchronous PWM-ISR sampling. */
     if (BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ)
     {
-        uint32_t half_pwm_ticks = tick_hz / 32000U;
+        uint32_t half_pwm_ticks = tick_hz / (2U * Ctn_GetPwmFreqHz());
         countdown_ticks = (countdown_ticks > half_pwm_ticks)
                         ? (countdown_ticks - half_pwm_ticks)
                         : 0U;
@@ -1353,7 +1407,7 @@ void Ctn_OnAdcCompleteIsr(uint16_t raw_current,
         if (p_ctx->bemf_obs_out.zcEvent != 0U)
         {
             uint32_t tick_hz    = BldcMtrDrv_Hal_Tmr_GetTickFreqHz();
-            uint32_t pwm_ticks  = tick_hz / MOTOR_CFG_PWM_FREQ_HZ;
+            uint32_t pwm_ticks  = tick_hz / Ctn_GetPwmFreqHz();
             int32_t  age_ticks  = (int32_t)(((int64_t)p_ctx->bemf_obs_out.zcAge_q15 *
                                              (int64_t)pwm_ticks) / 32768LL);
             uint32_t since_comm = now_ticks - p_ctx->last_comm_ticks;
@@ -1509,7 +1563,7 @@ static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
 
             if (is_observer != 0U)
             {
-                uint32_t pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / MOTOR_CFG_PWM_FREQ_HZ;
+                uint32_t pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / Ctn_GetPwmFreqHz();
                 int32_t  d_q15     = p_ctx->bemf_obs_out.commDelay_q15;
                 if (p_ctx->bemf_obs_out.eHat_mV < 300)
                 {
@@ -1550,6 +1604,22 @@ static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
             if (blank_t < min_blank) { blank_t = min_blank; }
             if (blank_t > max_blank) { blank_t = max_blank; }
 
+            /* Reject self-sustaining observer oscillation when the rotor is physically
+             * locked/vibrating (eHat < 300 mV) or when bench PSU current-limiting
+             * collapses real Vbus (since BSP_HAS_VBUS_ADC=0 holds vbus_mV=18500,
+             * eHat inflates to >10 V at ~300 RPM -> eHat/RPM >> physical Ke). */
+            if (is_observer != 0U)
+            {
+                int32_t e_mV  = p_ctx->bemf_obs_out.eHat_mV;
+                int32_t rpm_m = (p_ctx->bemf_obs_out.speedEstRpm > 0)
+                              ? (p_ctx->bemf_obs_out.speedEstRpm / (int32_t)MOTOR_CFG_POLE_PAIRS)
+                              : (int32_t)p_ctx->speed_rpm;
+                if ((e_mV < 300) || ((rpm_m > 0) && (e_mV > (rpm_m * 12))))
+                {
+                    return;
+                }
+            }
+
             /* Core/BemfObs already enforces blankPeriods and in-sector ZC detection;
              * skip comparator blank_t for is_observer != 0 so early ZCs are never dropped. */
             if (((is_observer != 0U) || (elapsed > blank_t)) && (xor_lvl == expected))
@@ -1568,33 +1638,34 @@ static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
                 if (is_observer != 0U)
                 {
                     uint32_t tick_hz   = BldcMtrDrv_Hal_Tmr_GetTickFreqHz();
-                    uint32_t pwm_ticks = tick_hz / MOTOR_CFG_PWM_FREQ_HZ;
+                    uint32_t pwm_ticks = tick_hz / Ctn_GetPwmFreqHz();
                     uint16_t adv_x10   = p_ctx->obs_advance_deg_x10;
                     if (adv_x10 == 0U)
                     {
-                        /* Auto speed-scheduled advance: O(1) PCHIP cubic spline LUT
-                         * (600..3300 RPM every 100 RPM) with linear sub-knot interpolation. */
-                        uint32_t mech_rpm = (p_ctx->bemf_obs_out.speedEstRpm > 0)
-                                          ? ((uint32_t)p_ctx->bemf_obs_out.speedEstRpm / (uint32_t)MOTOR_CFG_POLE_PAIRS)
-                                          : (uint32_t)p_ctx->speed_rpm;
-                        if (mech_rpm <= BEMFOBS_ADV_LUT_RPM_MIN)
+                        /* Auto speed-scheduled residual advance: O(1) PCHIP LUT indexed by
+                         * electrical speed (eRPM, pole-pair agnostic) with linear sub-knot
+                         * interpolation; fixed pipeline latency is compensated in zcComp_q15. */
+                        uint32_t elec_rpm = (p_ctx->bemf_obs_out.speedEstRpm > 0)
+                                          ? (uint32_t)p_ctx->bemf_obs_out.speedEstRpm
+                                          : ((uint32_t)p_ctx->speed_rpm * (uint32_t)MOTOR_CFG_POLE_PAIRS);
+                        if (elec_rpm <= BEMFOBS_ADV_LUT_ERPM_MIN)
                         {
                             adv_x10 = BemfObs_AdvLut_x10[0U];
                         }
                         else
                         {
-                            uint32_t rel = mech_rpm - BEMFOBS_ADV_LUT_RPM_MIN;
-                            uint32_t idx = rel / BEMFOBS_ADV_LUT_RPM_STEP;
+                            uint32_t rel = elec_rpm - BEMFOBS_ADV_LUT_ERPM_MIN;
+                            uint32_t idx = rel / BEMFOBS_ADV_LUT_ERPM_STEP;
                             if (idx >= (BEMFOBS_ADV_LUT_LEN - 1U))
                             {
                                 adv_x10 = BemfObs_AdvLut_x10[BEMFOBS_ADV_LUT_LEN - 1U];
                             }
                             else
                             {
-                                uint32_t rem = rel - (idx * BEMFOBS_ADV_LUT_RPM_STEP);
-                                uint32_t y0  = BemfObs_AdvLut_x10[idx];
-                                uint32_t y1  = BemfObs_AdvLut_x10[idx + 1U];
-                                adv_x10 = (uint16_t)(y0 + (((y1 - y0) * rem) / BEMFOBS_ADV_LUT_RPM_STEP));
+                                int32_t rem = (int32_t)(rel - (idx * BEMFOBS_ADV_LUT_ERPM_STEP));
+                                int32_t y0  = (int32_t)BemfObs_AdvLut_x10[idx];
+                                int32_t y1  = (int32_t)BemfObs_AdvLut_x10[idx + 1U];
+                                adv_x10 = (uint16_t)(y0 + (((y1 - y0) * rem) / (int32_t)BEMFOBS_ADV_LUT_ERPM_STEP));
                             }
                         }
                     }
@@ -1642,7 +1713,7 @@ static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
                  * any overflow/underflow from ever zeroing speed_rpm). */
                 if ((is_observer != 0U) && (p_ctx->bemf_obs_out.zcPeriod_q15 > 0))
                 {
-                    uint32_t pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / MOTOR_CFG_PWM_FREQ_HZ;
+                    uint32_t pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / Ctn_GetPwmFreqHz();
                     phase_t = (uint32_t)(((uint64_t)(uint32_t)p_ctx->bemf_obs_out.zcPeriod_q15 *
                                           (uint64_t)pwm_ticks) >> 15U);
                 }
@@ -1892,10 +1963,10 @@ static void Ctn_HandleVirtualXorEvent(Ctn_t *p_ctx,
         if ((is_observer == 0U) &&
             (BldcMtrDrv_Hal_Gpio_GetBemfSampleMode() == HAL_BEMF_SAMPLE_PWM_16KHZ))
         {
-            /* Subtract mean half-period (62.5 us / 2 = 31.25 us) ZC sampling
-             * latency so closed-loop commutation phase stays zero-mean centered.
+            /* Subtract mean half-period ZC sampling latency so closed-loop
+             * commutation phase stays zero-mean centered across 16/20/24 kHz.
              * (Observer timestamps already include sub-period zcAge_q15 compensation.) */
-            uint32_t half_pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / 32000U;
+            uint32_t half_pwm_ticks = BldcMtrDrv_Hal_Tmr_GetTickFreqHz() / (2U * Ctn_GetPwmFreqHz());
             countdown_ticks = (countdown_ticks > half_pwm_ticks)
                             ? (countdown_ticks - half_pwm_ticks)
                             : 0U;

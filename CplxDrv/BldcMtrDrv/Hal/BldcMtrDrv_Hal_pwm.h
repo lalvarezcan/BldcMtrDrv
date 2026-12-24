@@ -30,6 +30,21 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_SetMode(Hal_PwmMode_t mode);
 Hal_PwmMode_t BldcMtrDrv_Hal_Pwm_GetMode(void);
 
 /**
+ * @brief     Configure the master PWM carrier frequency.
+ *            Supported options: HAL_PWM_FREQ_16KHZ (16000 Hz),
+ *            HAL_PWM_FREQ_20KHZ (20000 Hz), and HAL_PWM_FREQ_24KHZ (24000 Hz).
+ * @param[in] freq_hz  Target PWM carrier frequency in Hz.
+ * @return    HAL_OK on success, or HAL_ERR_PARAM if @p freq_hz is not supported.
+ */
+Hal_Status_t BldcMtrDrv_Hal_Pwm_SetFreqHz(uint32_t freq_hz);
+
+/**
+ * @brief  Return the active master PWM carrier frequency in Hz.
+ * @return Active PWM carrier frequency (16000, 20000, or 24000 Hz).
+ */
+uint32_t BldcMtrDrv_Hal_Pwm_GetFreqHz(void);
+
+/**
  * @brief     Configure hardware dead-time inserted between complementary HS and LS edges.
  * @param[in] dead_time_ns  Desired dead-time duration in nanoseconds.
  */

@@ -15,11 +15,15 @@ typedef struct
 {
     int32_t  kp_q15;            /**< Proportional gain in Q15 (32768 = 1.0)      */
     int32_t  ki_ts_q15;         /**< Integral gain * Ts in Q15                   */
+    int32_t  b_q15;             /**< 2-DOF setpoint weight b in Q15 (0..32768)   */
     int64_t  i_acc_q30;         /**< Integrator accumulator in Q30 (Q15 * Q15)   */
     int32_t  last_error_q15;    /**< Last normalized speed error in Q15          */
     int16_t  last_error_rpm;    /**< Last speed error in mechanical RPM          */
     uint16_t out_duty_permille; /**< Last computed duty command [0..1000]        */
+    uint16_t ramped_target_rpm; /**< Slew-limited speed reference [RPM]          */
     uint8_t  saturated;         /**< 1 = output saturated (anti-windup active)   */
+    uint8_t  was_running;       /**< 1 = previous 5 ms tick was in RUNNING       */
+    uint8_t  use_2dof;          /**< 1 = apply b_q15 setpoint weighting on P     */
     uint8_t  initialized;       /**< 1 = R_SpeedController_Init() executed       */
 } SpeedController_State_t;
 

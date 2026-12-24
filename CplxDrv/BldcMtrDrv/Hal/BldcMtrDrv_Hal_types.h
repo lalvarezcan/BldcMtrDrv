@@ -33,6 +33,14 @@ typedef enum
     HAL_PWM_PHASE_COUNT = 3
 } Hal_PwmPhase_t;
 
+/** Supported master PWM carrier frequencies in Hz. */
+typedef enum
+{
+    HAL_PWM_FREQ_16KHZ = 16000U, /**< 16 kHz PWM carrier (62.5 us period, default) */
+    HAL_PWM_FREQ_20KHZ = 20000U, /**< 20 kHz PWM carrier (50.0 us period)          */
+    HAL_PWM_FREQ_24KHZ = 24000U  /**< 24 kHz PWM carrier (41.67 us period)         */
+} Hal_PwmFreq_t;
+
 /** PWM modulation interface mode between MCU and Gate Driver / SBC. */
 typedef enum
 {

@@ -73,6 +73,10 @@ static void Mtr_EnterStandstill(Mtr_t *p_ctx)
 {
     Mtr_DisablePowerStage(p_ctx);
     Ctn_ResetZcTracker(&p_ctx->ctn, 0U);
+#if (MOTOR_CFG_PWM_FREQ_HZ > MOTOR_CFG_PWM_FREQ_16KHZ_HZ)
+    /* Return to 16 kHz at standstill so next startup & low-RPM operation have wide HS-ON pulses. */
+    (void)Ctn_SetPwmFreqHz(&p_ctx->ctn, HAL_PWM_FREQ_16KHZ);
+#endif
     p_ctx->stall_miss_counter = 0U;
     p_ctx->state              = MTR_STATE_STANDSTILL;
 }
@@ -139,14 +143,43 @@ static void Mtr_EnterOpenLoop(Mtr_t *p_ctx, uint8_t initial_sector)
 }
 
 /**
+ * @brief  Compute the speed-scheduled cycle-by-cycle current/torque limit [mA].
+ *         Caps low-RPM torque (<= 1000 RPM) to prevent bench PSU Vbus collapse
+ *         and linearly ramps up to MOTOR_CFG_RUN_CURRENT_LIMIT_MA by 2500 RPM.
+ */
+static int32_t Mtr_ComputeScheduledCurrentLimit(const Mtr_t *p_ctx, uint16_t speed_rpm)
+{
+    int32_t lo = p_ctx->low_rpm_ilim_mA;
+    int32_t hi = MOTOR_CFG_RUN_CURRENT_LIMIT_MA;
+
+    if ((lo <= 0) || (lo >= hi))
+    {
+        return hi;
+    }
+    if (speed_rpm <= MOTOR_CFG_LOW_RPM_ILIM_START_RPM)
+    {
+        return lo;
+    }
+    if (speed_rpm >= MOTOR_CFG_LOW_RPM_ILIM_END_RPM)
+    {
+        return hi;
+    }
+    return lo + (int32_t)(((int64_t)(hi - lo) *
+                           (int64_t)(speed_rpm - MOTOR_CFG_LOW_RPM_ILIM_START_RPM)) /
+                          (int64_t)(MOTOR_CFG_LOW_RPM_ILIM_END_RPM - MOTOR_CFG_LOW_RPM_ILIM_START_RPM));
+}
+
+/**
  * @brief         Transition FSM to MTR_STATE_RUNNING (State 4) in closed-loop BEMF ZC mode.
  * @param[in,out] p_ctx         Pointer to the motor controller instance handle.
  * @param[in]     initial_duty  Commanded PWM duty cycle in permille (0..1000) at handoff.
  */
 static void Mtr_EnterRunning(Mtr_t *p_ctx, uint16_t initial_duty)
 {
+    Ctn_Measurements_t meas;
+    Ctn_GetMeasurements(&p_ctx->ctn, &meas);
     Ctn_SetDirection(&p_ctx->ctn, p_ctx->active_dir);
-    Ctn_SetCurrentLimit(&p_ctx->ctn, MOTOR_CFG_RUN_CURRENT_LIMIT_MA);
+    Ctn_SetCurrentLimit(&p_ctx->ctn, Mtr_ComputeScheduledCurrentLimit(p_ctx, meas.speed_rpm));
     Ctn_SetDuty(&p_ctx->ctn, initial_duty);
     Ctn_SetZcMonitoring(&p_ctx->ctn, 1U);
     Ctn_SetClosedLoop(&p_ctx->ctn, 1U);
@@ -242,10 +275,17 @@ Hal_Status_t Mtr_Init(Mtr_t *p_ctx,
     p_ctx->open_loop_start_us  = 0U;
     p_ctx->stall_last_check_us = 0U;
     p_ctx->stall_miss_counter  = 0U;
+    p_ctx->low_rpm_ilim_mA     = MOTOR_CFG_LOW_RPM_CURRENT_LIMIT_MA;
     p_ctx->isr_fault_pending   = MTR_FAULT_NONE;
 
     BldcMtrDrv_Hal_Tmr_StopCommCountdown();
     BldcMtrDrv_Hal_Pwm_AllOff();
+#if (MOTOR_CFG_PWM_FREQ_HZ > MOTOR_CFG_PWM_FREQ_16KHZ_HZ)
+    /* Start at 16 kHz for wide low-RPM CSA pulses; shifts up to MOTOR_CFG_PWM_FREQ_HZ >= 800 RPM. */
+    (void)BldcMtrDrv_Hal_Pwm_SetFreqHz(HAL_PWM_FREQ_16KHZ);
+#else
+    (void)BldcMtrDrv_Hal_Pwm_SetFreqHz(MOTOR_CFG_PWM_FREQ_HZ);
+#endif
     BldcMtrDrv_Hal_Pwm_SetDeadTimeNs(MOTOR_CFG_PWM_DEAD_TIME_NS);
     (void)BldcMtrDrv_Hal_Pwm_SetMode(MOTOR_CFG_DEFAULT_PWM_MODE);
 
@@ -465,8 +505,69 @@ void Mtr_Step(Mtr_t *p_ctx)
                 break;
             }
 
-            /* Propagate live duty cycle (0..1000, 0.1% resolution). */
+            /* Propagate live duty cycle (0..1000, 0.1% resolution) and
+             * speed-scheduled cycle-by-cycle current/torque limit. */
             Ctn_SetDuty(&p_ctx->ctn, cmd_duty);
+            Ctn_SetCurrentLimit(&p_ctx->ctn, Mtr_ComputeScheduledCurrentLimit(p_ctx, meas.speed_rpm));
+
+#if (MOTOR_CFG_PWM_FREQ_HZ > MOTOR_CFG_PWM_FREQ_16KHZ_HZ)
+            /* Adaptive PWM frequency gear-shift with 100 RPM hysteresis & 150 ms debounce:
+             *   - >= MOTOR_CFG_PWM_SHIFT_UP_RPM (800 RPM) -> 20 kHz / 24 kHz
+             *   - <= MOTOR_CFG_PWM_SHIFT_DN_RPM (700 RPM) -> 16 kHz
+             * Never shift while braking/coasting (cmd_duty < 80 permille drops below
+             * BemfObs dutyMin=50 and saturates the unidirectional CSA). Wait until
+             * motoring duty and observer lock (valid != 0, zcOkCount >= 8) are steady. */
+            {
+                static uint32_t s_shift_arm_us = 0U;
+                static uint8_t  s_shift_dir    = 0U; /* 0 = none, 1 = up, 2 = down */
+                uint32_t        cur_hz         = BldcMtrDrv_Hal_Pwm_GetFreqHz();
+                uint8_t         want_dir       = 0U;
+                uint8_t         motoring_ok    = (cmd_duty >= 80U) ? 1U : 0U;
+
+                if ((motoring_ok != 0U) &&
+                    (Ctn_GetBemfSource(&p_ctx->ctn) == CTN_BEMF_SRC_OBSERVER))
+                {
+                    BemfObs_OutType obs_out;
+                    Ctn_GetBemfObsOut(&p_ctx->ctn, &obs_out);
+                    if ((obs_out.valid == 0U) || (obs_out.zcOkCount < 8U))
+                    {
+                        motoring_ok = 0U;
+                    }
+                }
+
+                if (motoring_ok != 0U)
+                {
+                    if ((cur_hz == (uint32_t)HAL_PWM_FREQ_16KHZ) &&
+                        (meas.speed_rpm >= MOTOR_CFG_PWM_SHIFT_UP_RPM))
+                    {
+                        want_dir = 1U;
+                    }
+                    else if ((cur_hz > (uint32_t)HAL_PWM_FREQ_16KHZ) &&
+                             (meas.speed_rpm <= MOTOR_CFG_PWM_SHIFT_DN_RPM))
+                    {
+                        want_dir = 2U;
+                    }
+                }
+
+                if (want_dir == 0U)
+                {
+                    s_shift_dir = 0U;
+                }
+                else if (want_dir != s_shift_dir)
+                {
+                    s_shift_dir    = want_dir;
+                    s_shift_arm_us = BldcMtrDrv_Hal_Tmr_GetUs();
+                }
+                else if ((BldcMtrDrv_Hal_Tmr_GetUs() - s_shift_arm_us) >= 150000UL)
+                {
+                    uint32_t target_hz = (want_dir == 1U)
+                                       ? (uint32_t)MOTOR_CFG_PWM_FREQ_HZ
+                                       : (uint32_t)HAL_PWM_FREQ_16KHZ;
+                    (void)Ctn_SetPwmFreqHz(&p_ctx->ctn, target_hz);
+                    s_shift_dir = 0U;
+                }
+            }
+#endif
 
             /* Zero-crossing stall watchdog counter:
              * If no valid ZC is observed before stall counter/timeout expires -> STALL (5).
@@ -629,6 +730,14 @@ Hal_Status_t Mtr_SetPwmMode(Mtr_t *p_ctx, Hal_PwmMode_t mode)
  * @param[in]     src    Target BEMF source (CTN_BEMF_SRC_COMPARATOR or CTN_BEMF_SRC_OBSERVER).
  * @return        HAL_OK on success, HAL_ERR_PARAM if NULL/invalid, or HAL_ERR_BUSY if spinning.
  */
+void Mtr_SetLowRpmCurrentLimit(Mtr_t *p_ctx, int32_t limit_mA)
+{
+    if (p_ctx != NULL)
+    {
+        p_ctx->low_rpm_ilim_mA = limit_mA;
+    }
+}
+
 Hal_Status_t Mtr_SetBemfSource(Mtr_t *p_ctx, Ctn_BemfSource_t src)
 {
     if (p_ctx == NULL)
@@ -646,8 +755,12 @@ Hal_Status_t Mtr_SetBemfSource(Mtr_t *p_ctx, Ctn_BemfSource_t src)
         if (src == CTN_BEMF_SRC_OBSERVER)
         {
             BemfObs_OutType obs_out;
+            int32_t         rpm_m;
             Ctn_GetBemfObsOut(&p_ctx->ctn, &obs_out);
-            if (obs_out.zcOkCount < 4U)
+            rpm_m = obs_out.speedEstRpm / (int32_t)MOTOR_CFG_POLE_PAIRS;
+            if ((obs_out.zcOkCount < 4U) ||
+                (obs_out.eHat_mV < 300) ||
+                ((rpm_m > 0) && (obs_out.eHat_mV > (rpm_m * 12))))
             {
                 return HAL_ERR_BUSY;
             }

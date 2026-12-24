@@ -67,6 +67,9 @@ static Hal_Tmr_CommCb_t     g_comm_cb            = NULL;
 static void                *g_comm_ctx           = NULL;
 static Os_TickCb_t          g_os_tick_cb         = NULL;
 static Hal_PwmMode_t        g_pwm_mode           = HAL_PWM_MODE_6PWM;
+static uint32_t             g_pwm_freq_hz        = BSP_PWM_FREQ_HZ;
+static uint32_t             g_pwm_period_counts  = BSP_PWM_PERIOD_COUNTS;
+static uint8_t              g_pwm_initialized    = 0U;
 static uint32_t             g_dead_time_ns       = BSP_PWM_DEAD_TIME_NS;
 
 static uint8_t              g_uart_ring[BSP_UART_TX_RING_SIZE];
@@ -489,12 +492,12 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_Init(void)
     Stm32_ConfigAfPin(GPIOB, LL_GPIO_PIN_14, LL_GPIO_AF_6);
     Stm32_ConfigAfPin(GPIOB, LL_GPIO_PIN_15, LL_GPIO_AF_6);
 
-    /* Center-aligned PWM at 170 MHz / (2 * BSP_PWM_PERIOD_COUNTS) = 16 kHz. */
+    /* Center-aligned PWM at 170 MHz / (2 * g_pwm_period_counts) = 16 / 20 / 24 kHz. */
     LL_TIM_SetCounterMode(TIM1, LL_TIM_COUNTERMODE_CENTER_UP);
     LL_TIM_EnableARRPreload(TIM1);
     LL_TIM_SetPrescaler(TIM1, 0U);
-    LL_TIM_SetAutoReload(TIM1, BSP_PWM_PERIOD_COUNTS);
-    LL_TIM_SetRepetitionCounter(TIM1, 1U); /* 1 update ISR per center-aligned period (16 kHz) */
+    LL_TIM_SetAutoReload(TIM1, g_pwm_period_counts);
+    LL_TIM_SetRepetitionCounter(TIM1, 1U); /* 1 update ISR per center-aligned period */
 
     /* Configure CH1..CH3 as preloaded PWM Mode 1 initialized to 0% duty. */
     LL_TIM_OC_SetMode(TIM1, LL_TIM_CHANNEL_CH1, LL_TIM_OCMODE_PWM1);
@@ -526,6 +529,7 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_Init(void)
     NVIC_SetPriority(TIM1_UP_TIM16_IRQn, 2U);
     NVIC_EnableIRQ(TIM1_UP_TIM16_IRQn);
     LL_TIM_EnableCounter(TIM1);
+    g_pwm_initialized = 1U;
 
     return HAL_OK;
 }
@@ -550,6 +554,57 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_SetMode(Hal_PwmMode_t mode)
 Hal_PwmMode_t BldcMtrDrv_Hal_Pwm_GetMode(void)
 {
     return g_pwm_mode;
+}
+
+/**
+ * @brief  Configure the TIM1 center-aligned PWM carrier frequency.
+ *
+ * Supports 16 kHz (ARR=5312), 20 kHz (ARR=4250), and 24 kHz (ARR=3541) at
+ * 170 MHz SYSCLK. Because ARR preload is enabled, updates latch glitch-free
+ * on the next TIM1 update event.
+ *
+ * @param[in]  freq_hz  Target PWM carrier frequency in Hz (16000, 20000, or 24000).
+ * @return     HAL_OK on success, or HAL_ERR_PARAM if @p freq_hz is not supported.
+ */
+Hal_Status_t BldcMtrDrv_Hal_Pwm_SetFreqHz(uint32_t freq_hz)
+{
+    uint32_t new_period;
+    uint32_t irq_state;
+
+    if ((freq_hz != (uint32_t)HAL_PWM_FREQ_16KHZ) &&
+        (freq_hz != (uint32_t)HAL_PWM_FREQ_20KHZ) &&
+        (freq_hz != (uint32_t)HAL_PWM_FREQ_24KHZ))
+    {
+        return HAL_ERR_PARAM;
+    }
+
+    if (freq_hz == g_pwm_freq_hz)
+    {
+        return HAL_OK;
+    }
+
+    new_period = BSP_SYSCLK_HZ / (2U * freq_hz);
+
+    irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    g_pwm_freq_hz       = freq_hz;
+    g_pwm_period_counts = new_period;
+    if (g_pwm_initialized != 0U)
+    {
+        LL_TIM_SetAutoReload(TIM1, new_period);
+    }
+    BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
+
+    return HAL_OK;
+}
+
+/**
+ * @brief  Query the active TIM1 PWM carrier frequency in Hz.
+ *
+ * @return Active PWM carrier frequency (16000, 20000, or 24000 Hz).
+ */
+uint32_t BldcMtrDrv_Hal_Pwm_GetFreqHz(void)
+{
+    return g_pwm_freq_hz;
 }
 
 /**
@@ -585,7 +640,7 @@ void BldcMtrDrv_Hal_Pwm_SetDuty(Hal_PwmPhase_t phase, uint16_t duty_permille)
 {
     uint32_t cmp;
     if (duty_permille > HAL_PWM_DUTY_MAX) { duty_permille = HAL_PWM_DUTY_MAX; }
-    cmp = ((uint32_t)duty_permille * BSP_PWM_PERIOD_COUNTS) / HAL_PWM_DUTY_MAX;
+    cmp = ((uint32_t)duty_permille * g_pwm_period_counts) / HAL_PWM_DUTY_MAX;
     switch (phase)
     {
         case HAL_PWM_PHASE_A: LL_TIM_OC_SetCompareCH1(TIM1, cmp); break;

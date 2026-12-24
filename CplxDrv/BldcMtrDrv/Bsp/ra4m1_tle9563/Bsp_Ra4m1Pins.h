@@ -31,12 +31,21 @@
 
 #include <stdint.h>
 
-/* PWM & high-resolution CPU-tick timer timing (RA4M1 HOCO / PCLKD = 48 MHz) */
+/* PWM & high-resolution CPU-tick timer timing (RA4M1 HOCO / PCLKD = 48 MHz).
+ * Supported PWM carrier frequencies:
+ *   - 16 kHz -> 48 MHz / (2 * 16000) = 1500 counts (exact 16000.0 Hz)
+ *   - 20 kHz -> 48 MHz / (2 * 20000) = 1200 counts (exact 20000.0 Hz)
+ *   - 24 kHz -> 48 MHz / (2 * 24000) = 1000 counts (exact 24000.0 Hz) */
+#ifndef BSP_PWM_FREQ_HZ
 #define BSP_PWM_FREQ_HZ             (16000U)
+#endif
+#if ((BSP_PWM_FREQ_HZ != 16000U) && (BSP_PWM_FREQ_HZ != 20000U) && (BSP_PWM_FREQ_HZ != 24000U))
+#error "BSP_PWM_FREQ_HZ must be 16000U, 20000U, or 24000U"
+#endif
 #define BSP_PWM_DEAD_TIME_NS        (250U)
 #define BSP_PWM_BLANK_DELAY_US      (2U)
-#define BSP_PWM_PERIOD_COUNTS       (1500U)   /**< 48 MHz / (2 * 1500) = 16 kHz */
 #define BSP_PWM_TIMER_CLOCK_HZ      (48000000U)
+#define BSP_PWM_PERIOD_COUNTS       (BSP_PWM_TIMER_CLOCK_HZ / (2U * BSP_PWM_FREQ_HZ))
 #define BSP_TMR_TICK_FREQ_HZ        (48000000U)
 
 /* Analog front-end & TLE9563-3QX BLDC Shield parameters (UNO R4 Minima 5 V):

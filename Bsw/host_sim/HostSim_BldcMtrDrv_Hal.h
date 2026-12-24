@@ -8,13 +8,14 @@
 #define PORTS_HOST_SIM_HAL_H
 
 #include "BldcMtrDrv_Hal_types.h"
+#include "Motor_Cfg.h"
 #include "MotorPlant_Sim.h"
 
 /** Simulated high-resolution CPU tick clock (48 MHz -> 48 ticks/us). */
 #define HOSTSIM_TICK_FREQ_HZ        (48000000U)
 #define HOSTSIM_TICKS_PER_US        (48U)
-/** Exact 16 kHz master PWM period in CPU ticks (48 MHz / 16 kHz = 3000 = 62.5 us). */
-#define HOSTSIM_PWM_PERIOD_TICKS    (3000U)
+/** Default master PWM period in CPU ticks (48 MHz / f_PWM: 3000@16kHz, 2400@20kHz, 2000@24kHz). */
+#define HOSTSIM_PWM_PERIOD_TICKS    (HOSTSIM_TICK_FREQ_HZ / MOTOR_CFG_PWM_FREQ_HZ)
 
 /**
  * @brief   Reset all simulated peripheral state, timers, SPI register bank,

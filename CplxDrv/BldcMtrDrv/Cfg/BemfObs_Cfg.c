@@ -12,6 +12,7 @@
  */
 
 #include "BemfObs_CfgData.h"
+#include "Motor_Cfg.h"
 
 #ifndef BEMFOBS_CFG_R_PH_MOHM
 #define BEMFOBS_CFG_R_PH_MOHM       (192)
@@ -26,16 +27,19 @@
 #define BEMFOBS_CFG_SPEED_SHIFT     (2U)
 #endif
 #ifndef BEMFOBS_CFG_ADVANCE_DEG
-#define BEMFOBS_CFG_ADVANCE_DEG     (14U)
+#define BEMFOBS_CFG_ADVANCE_DEG     (5U)
 #endif
 #ifndef BEMFOBS_CFG_BLANK_PERIODS
 #define BEMFOBS_CFG_BLANK_PERIODS   (2U)
+#endif
+#ifndef BEMFOBS_CFG_ZCCOMP_Q15
+#define BEMFOBS_CFG_ZCCOMP_Q15      (-16384)
 #endif
 
 const BemfObs_ConfigType BemfObs_Config_Default =
 {
     /* rPh_mOhm, lPh_uH          */ BEMFOBS_CFG_R_PH_MOHM, BEMFOBS_CFG_L_PH_UH,
-    /* fPwm, fObs, fMinE [Hz]    */ 16000, BEMFOBS_CFG_FOBS_HZ, 30,
+    /* fPwm, fObs, fMinE [Hz]    */ (sint32)MOTOR_CFG_PWM_FREQ_HZ, BEMFOBS_CFG_FOBS_HZ, 30,
     /* dutyMin                   */ 50U,
     /* validMode, blankPeriods   */ BEMFOBS_VALID_FIXED, BEMFOBS_CFG_BLANK_PERIODS,
     /* vflLo, vflHi [permille]   */ 50U, 950U,
@@ -43,23 +47,23 @@ const BemfObs_ConfigType BemfObs_Config_Default =
     /* hiPhase[6] (0=A 1=B 2=C)  */ { 0U, 0U, 1U, 1U, 2U, 2U },
     /* loPhase[6]                */ { 1U, 2U, 2U, 0U, 0U, 1U },
     /* sCmpInvert                */ 0U,
-    /* zcComp_q15                */ -16384,
+    /* zcComp_q15                */ BEMFOBS_CFG_ZCCOMP_Q15,
     /* speedShift, advance [deg] */ BEMFOBS_CFG_SPEED_SHIFT, BEMFOBS_CFG_ADVANCE_DEG,
     /* ljI_q15, ljE, ljF [mOhm]  */ 0, 0, 0,
     /* iSat, vdcMax, rpmEMax     */ 20000, 30000, 60000
 };
 
-/* Precomputed Fritsch-Carlson PCHIP (C1-smooth monotone cubic Hermite spline)
- * through bench control points:
- *   (600, 6.0), (800, 8.0), (1000, 8.5), (1500, 9.0),
- *   (2000, 12.0), (2700, 14.0), (3000, 15.0), (3300, 15.7) deg.
- * Sampled every 100 RPM from 600..3300 RPM in 0.1 deg units. */
+/* Precomputed Fritsch-Carlson PCHIP residual advance LUT indexed by electrical
+ * speed (4200..23100 eRPM = 70..385 Hz_e, step 700 eRPM, 0.1 deg units).
+ * With fixed pipeline latency (+81.25 us = +1.30 Ts) moved into BEMFOBS_CFG_ZCCOMP_Q15
+ * (+26214 vs -16384), the residual collapses to a nearly flat 3.9..5.3 deg band
+ * while reproducing the exact 6.0..15.7 deg total advance on the 7pp bench motor. */
 const uint16_t BemfObs_AdvLut_x10[BEMFOBS_ADV_LUT_LEN] =
 {
-    /*  600..1000 RPM */  60U,  72U,  80U,  83U,  85U,
-    /* 1100..1500 RPM */  86U,  87U,  88U,  89U,  90U,
-    /* 1600..2000 RPM */  94U, 100U, 107U, 115U, 120U,
-    /* 2100..2500 RPM */ 124U, 127U, 129U, 132U, 134U,
-    /* 2600..3000 RPM */ 137U, 140U, 143U, 147U, 150U,
-    /* 3100..3300 RPM */ 153U, 155U, 157U
+    /*  4200.. 7000 eRPM ( 70..117 Hz_e) */ 40U, 49U, 53U, 52U, 51U,
+    /*  7700..10500 eRPM (128..175 Hz_e) */ 49U, 46U, 42U, 40U, 39U,
+    /* 11200..14000 eRPM (187..233 Hz_e) */ 40U, 43U, 47U, 50U, 52U,
+    /* 14700..17500 eRPM (245..292 Hz_e) */ 52U, 51U, 50U, 50U, 49U,
+    /* 18200..21000 eRPM (303..350 Hz_e) */ 48U, 48U, 48U, 48U, 48U,
+    /* 21700..23100 eRPM (362..385 Hz_e) */ 47U, 46U, 44U
 };

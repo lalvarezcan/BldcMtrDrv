@@ -27,6 +27,8 @@ typedef struct
     uint8_t              pwm_en[HAL_PWM_PHASE_COUNT];
     Hal_HalfBridgeMode_t hb_mode[HAL_PWM_PHASE_COUNT];
     Hal_PwmMode_t        pwm_mode;
+    uint32_t             pwm_freq_hz;
+    uint32_t             pwm_period_ticks;
     uint32_t             dead_time_ns;
     uint32_t             pwm_alloff_cnt;
     uint32_t             pwm_16khz_isr_cnt;
@@ -154,6 +156,8 @@ void HostSim_Reset(void)
     /* INTN / fault line is active-low: deasserted (logic high) at reset. */
     g_sim.pin_in[HAL_PIN_GATEDRV_FAULT] = 1U;
     g_sim.pwm_mode                      = HAL_PWM_MODE_6PWM;
+    g_sim.pwm_freq_hz                   = MOTOR_CFG_PWM_FREQ_HZ;
+    g_sim.pwm_period_ticks              = HOSTSIM_TICK_FREQ_HZ / MOTOR_CFG_PWM_FREQ_HZ;
     g_sim.dead_time_ns                  = 250U;
     g_sim.spi_regs[0x70U]               = 0x0402U; /* Default: TLE9563-3QX 5V */
 }
@@ -521,14 +525,14 @@ void HostSim_StepPlantClosedLoop(MotorPlant_t *p_plant,
             }
         }
 
-        /* 5. Fire 16 kHz (every 3000 ticks = 62.5 us) master PWM ISR (synchronous
-         *    BEMF pin sampling if selected) and PWM-triggered ADC EOC callback. */
+        /* 5. Fire master PWM ISR (3000 ticks @ 16 kHz, 2400 @ 20 kHz, 2000 @ 24 kHz)
+         *    for synchronous BEMF pin sampling (if selected) and PWM-triggered ADC EOC. */
         g_sim.plant_pwm_accum_ticks += (dt_us * HOSTSIM_TICKS_PER_US);
-        while (g_sim.plant_pwm_accum_ticks >= HOSTSIM_PWM_PERIOD_TICKS)
+        while (g_sim.plant_pwm_accum_ticks >= g_sim.pwm_period_ticks)
         {
             uint16_t raw_i;
             uint16_t raw_v;
-            g_sim.plant_pwm_accum_ticks -= HOSTSIM_PWM_PERIOD_TICKS;
+            g_sim.plant_pwm_accum_ticks -= g_sim.pwm_period_ticks;
             HostSim_TriggerPwm16kHzIsr();
             raw_i = MotorPlant_GetAdcRawCurrent(p_plant, p_cal);
             raw_v = MotorPlant_GetAdcRawVbus(p_plant, p_cal);
@@ -670,8 +674,10 @@ uint32_t HostSim_GetWdogRefreshCount(void)
  */
 Hal_Status_t BldcMtrDrv_Hal_Pwm_Init(void)
 {
-    g_sim.pwm_mode     = HAL_PWM_MODE_6PWM;
-    g_sim.dead_time_ns = 250U;
+    g_sim.pwm_mode         = HAL_PWM_MODE_6PWM;
+    g_sim.pwm_freq_hz      = MOTOR_CFG_PWM_FREQ_HZ;
+    g_sim.pwm_period_ticks = HOSTSIM_TICK_FREQ_HZ / MOTOR_CFG_PWM_FREQ_HZ;
+    g_sim.dead_time_ns     = 250U;
     BldcMtrDrv_Hal_Pwm_AllOff();
     return HAL_OK;
 }
@@ -694,6 +700,34 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_SetMode(Hal_PwmMode_t mode)
 Hal_PwmMode_t BldcMtrDrv_Hal_Pwm_GetMode(void)
 {
     return g_sim.pwm_mode;
+}
+
+/**
+ * @brief   Configure the simulated master PWM carrier frequency (16, 20, or 24 kHz).
+ * @param[in] freq_hz  Target PWM carrier frequency in Hz.
+ * @return  HAL_OK on success, or HAL_ERR_PARAM if freq_hz is not supported.
+ */
+Hal_Status_t BldcMtrDrv_Hal_Pwm_SetFreqHz(uint32_t freq_hz)
+{
+    if ((freq_hz != (uint32_t)HAL_PWM_FREQ_16KHZ) &&
+        (freq_hz != (uint32_t)HAL_PWM_FREQ_20KHZ) &&
+        (freq_hz != (uint32_t)HAL_PWM_FREQ_24KHZ))
+    {
+        return HAL_ERR_PARAM;
+    }
+
+    g_sim.pwm_freq_hz      = freq_hz;
+    g_sim.pwm_period_ticks = HOSTSIM_TICK_FREQ_HZ / freq_hz;
+    return HAL_OK;
+}
+
+/**
+ * @brief   Query the active simulated master PWM carrier frequency in Hz.
+ * @return  Active PWM frequency (16000, 20000, or 24000 Hz).
+ */
+uint32_t BldcMtrDrv_Hal_Pwm_GetFreqHz(void)
+{
+    return (g_sim.pwm_freq_hz > 0U) ? g_sim.pwm_freq_hz : MOTOR_CFG_PWM_FREQ_HZ;
 }
 
 /**

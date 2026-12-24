@@ -15,7 +15,30 @@
  * -------------------------------------------------------------------------- */
 #define MOTOR_CFG_POLE_PAIRS                (7U)     /**< EC-i 40: 7 pole pairs */
 #define MOTOR_CFG_RATED_RPM                 (8400U)  /**< Nominal speed @ 18 V  */
-#define MOTOR_CFG_PWM_FREQ_HZ               (16000U) /**< PWM / ADC rate (Hz)   */
+/* Supported PWM carrier frequency options (Hz) */
+#define MOTOR_CFG_PWM_FREQ_16KHZ_HZ         (16000U)
+#define MOTOR_CFG_PWM_FREQ_20KHZ_HZ         (20000U)
+#define MOTOR_CFG_PWM_FREQ_24KHZ_HZ         (24000U)
+
+#ifndef MOTOR_CFG_PWM_FREQ_HZ
+#define MOTOR_CFG_PWM_FREQ_HZ               MOTOR_CFG_PWM_FREQ_16KHZ_HZ /**< PWM / ADC rate (Hz) */
+#endif
+
+#if ((MOTOR_CFG_PWM_FREQ_HZ != MOTOR_CFG_PWM_FREQ_16KHZ_HZ) && \
+     (MOTOR_CFG_PWM_FREQ_HZ != MOTOR_CFG_PWM_FREQ_20KHZ_HZ) && \
+     (MOTOR_CFG_PWM_FREQ_HZ != MOTOR_CFG_PWM_FREQ_24KHZ_HZ))
+#error "MOTOR_CFG_PWM_FREQ_HZ must be 16000U, 20000U, or 24000U"
+#endif
+
+/* Adaptive low-RPM PWM frequency gear-shift (active when MOTOR_CFG_PWM_FREQ_HZ > 16 kHz):
+ *   - Startup / Standstill / speed <= SHIFT_DN_RPM -> 16 kHz (wide HS-ON pulse for CSA)
+ *   - RUNNING and speed >= SHIFT_UP_RPM            -> MOTOR_CFG_PWM_FREQ_HZ (20 or 24 kHz) */
+#ifndef MOTOR_CFG_PWM_SHIFT_UP_RPM
+#define MOTOR_CFG_PWM_SHIFT_UP_RPM          (800U)
+#endif
+#ifndef MOTOR_CFG_PWM_SHIFT_DN_RPM
+#define MOTOR_CFG_PWM_SHIFT_DN_RPM          (700U)
+#endif
 #define MOTOR_CFG_PWM_DEAD_TIME_NS          (250U)   /**< Complementary DT (ns) */
 #define MOTOR_CFG_DEFAULT_PWM_MODE          (HAL_PWM_MODE_6PWM)
 
@@ -82,6 +105,18 @@
  * -------------------------------------------------------------------------- */
 #ifndef MOTOR_CFG_RUN_CURRENT_LIMIT_MA
 #define MOTOR_CFG_RUN_CURRENT_LIMIT_MA      (12000)  /**< 12.0 A in RUNNING     */
+#endif
+/* Speed-scheduled low-RPM torque/current envelope (active in RUNNING):
+ *   - speed <= LOW_RPM_ILIM_START_RPM -> LOW_RPM_CURRENT_LIMIT_MA
+ *   - linearly interpolated up to RUN_CURRENT_LIMIT_MA at LOW_RPM_ILIM_END_RPM */
+#ifndef MOTOR_CFG_LOW_RPM_CURRENT_LIMIT_MA
+#define MOTOR_CFG_LOW_RPM_CURRENT_LIMIT_MA  MOTOR_CFG_RUN_CURRENT_LIMIT_MA
+#endif
+#ifndef MOTOR_CFG_LOW_RPM_ILIM_START_RPM
+#define MOTOR_CFG_LOW_RPM_ILIM_START_RPM    (1000U)
+#endif
+#ifndef MOTOR_CFG_LOW_RPM_ILIM_END_RPM
+#define MOTOR_CFG_LOW_RPM_ILIM_END_RPM      (2500U)
 #endif
 #ifndef MOTOR_CFG_ILIM_STEP_UP_PERMILLE
 #define MOTOR_CFG_ILIM_STEP_UP_PERMILLE     (1U)

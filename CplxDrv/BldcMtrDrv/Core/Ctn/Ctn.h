@@ -129,6 +129,7 @@ typedef struct
 
     /* BEMF virtual XOR source switch & Core/BemfObs observer instance. */
     volatile Ctn_BemfSource_t bemf_source;
+    BemfObs_ConfigType        bemf_obs_cfg;
     BemfObs_InstType          bemf_obs;
     BemfObs_OutType           bemf_obs_out;
     volatile uint8_t          obs_prev_scmp;      /**< Previous sCmp (0xFF = unseeded)  */
@@ -298,6 +299,16 @@ int32_t Ctn_IpdStopAndGetPeak_mA(Ctn_t *p_ctx);
  * @return        HAL_OK on success, or HAL_ERR_PARAM on NULL pointer or invalid source.
  */
 Hal_Status_t Ctn_SetBemfSource(Ctn_t *p_ctx, Ctn_BemfSource_t src);
+
+/**
+ * @brief         Bumplessly switch the master PWM carrier frequency (16 / 20 / 24 kHz)
+ *                at runtime, atomically rescaling active PWM compare registers and
+ *                updating Core/BemfObs coefficients without losing rotor lock.
+ * @param[in,out] p_ctx    Pointer to the commutation instance handle.
+ * @param[in]     freq_hz  Target PWM frequency (HAL_PWM_FREQ_16KHZ/20KHZ/24KHZ).
+ * @return        HAL_OK on success, or HAL_ERR_PARAM on invalid pointer/frequency.
+ */
+Hal_Status_t Ctn_SetPwmFreqHz(Ctn_t *p_ctx, uint32_t freq_hz);
 
 /**
  * @brief     Return the currently selected virtual XOR BEMF signal source.

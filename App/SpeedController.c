@@ -122,6 +122,11 @@ static inline int32_t SC_Q30ToQ15(int64_t val_q30)
 /** Singleton PI controller state owned by the App/SpeedController SW-C. */
 static SpeedController_State_t g_speed_ctrl;
 
+/* Live-watch tunable 2-DOF PI gains (editable in e2 studio Expressions without rebuild). */
+volatile int32_t g_cmd_pi_kp_q15    = SPEEDCTRL_KP_Q15_DEFAULT;
+volatile int32_t g_cmd_pi_ki_ts_q15 = SPEEDCTRL_KI_TS_Q15_DEFAULT;
+volatile int32_t g_cmd_pi_b_q15     = SPEEDCTRL_B_Q15_DEFAULT;
+
 /* --------------------------------------------------------------------------
  * Pure Q15 PI Step with Conditional-Integration Anti-Windup
  * -------------------------------------------------------------------------- */
@@ -179,8 +184,19 @@ uint16_t SpeedController_ComputePiStep(SpeedController_State_t *p_state,
     err_rpm = (int32_t)clamped_target - (int32_t)clamped_meas;
     err_q15 = SC_RpmErrToQ15(err_rpm);
 
-    /* 3. Proportional term in Q15 */
-    p_term_q15 = SC_Q15Mul(p_state->kp_q15, err_q15);
+    /* 3. Proportional term in Q15 (2-DOF: P acts on b*r - y when use_2dof != 0) */
+    if ((p_state->use_2dof != 0U) && (p_state->b_q15 < SC_Q15_SCALE))
+    {
+        int32_t b_clamped = (p_state->b_q15 < 0) ? 0 : p_state->b_q15;
+        int32_t ref_q15   = SC_RpmErrToQ15((int32_t)clamped_target);
+        int32_t meas_q15  = SC_RpmErrToQ15((int32_t)clamped_meas);
+        int32_t p_err_q15 = SC_Q15Mul(b_clamped, ref_q15) - meas_q15;
+        p_term_q15        = SC_Q15Mul(p_state->kp_q15, p_err_q15);
+    }
+    else
+    {
+        p_term_q15 = SC_Q15Mul(p_state->kp_q15, err_q15);
+    }
 
     /* 4. Candidate integral increment in Q30 (zero sub-LSB deadzone) */
     delta_i_q30 = (int64_t)p_state->ki_ts_q15 * (int64_t)err_q15;
@@ -219,9 +235,17 @@ uint16_t SpeedController_ComputePiStep(SpeedController_State_t *p_state,
         p_state->i_acc_q30 = i_cand_q30;
     }
 
-    /* Hard-clamp integrator accumulator to output bounds in Q30 so it cannot drift beyond [u_min, u_max] */
+    /* Hard-clamp integrator accumulator in Q30 (accounting for 2-DOF offset Kp*(1-b)*y
+     * so full 0..100% duty remains reachable at any speed when b < 1.0). */
     i_min_q30 = ((int64_t)u_min_q15) << SC_Q15_SHIFT;
     i_max_q30 = ((int64_t)u_max_q15) << SC_Q15_SHIFT;
+    if ((p_state->use_2dof != 0U) && (p_state->b_q15 < SC_Q15_SCALE))
+    {
+        int32_t b_clamped = (p_state->b_q15 < 0) ? 0 : p_state->b_q15;
+        int32_t meas_q15  = SC_RpmErrToQ15((int32_t)clamped_meas);
+        int32_t p_off_q15 = SC_Q15Mul(p_state->kp_q15, SC_Q15Mul(SC_Q15_SCALE - b_clamped, meas_q15));
+        i_max_q30 += ((int64_t)p_off_q15) << SC_Q15_SHIFT;
+    }
     if (p_state->i_acc_q30 > i_max_q30)
     {
         p_state->i_acc_q30 = i_max_q30;
@@ -252,8 +276,12 @@ uint16_t SpeedController_ComputePiStep(SpeedController_State_t *p_state,
  */
 void SpeedController_SetGains(int32_t kp_q15, int32_t ki_ts_q15)
 {
-    g_speed_ctrl.kp_q15    = (kp_q15    >= 0) ? kp_q15    : 0;
-    g_speed_ctrl.ki_ts_q15 = (ki_ts_q15 >= 0) ? ki_ts_q15 : 0;
+    int32_t kp = (kp_q15    >= 0) ? kp_q15    : 0;
+    int32_t ki = (ki_ts_q15 >= 0) ? ki_ts_q15 : 0;
+    g_speed_ctrl.kp_q15    = kp;
+    g_speed_ctrl.ki_ts_q15 = ki;
+    g_cmd_pi_kp_q15        = kp;
+    g_cmd_pi_ki_ts_q15     = ki;
 }
 
 /**
@@ -266,7 +294,9 @@ void SpeedController_Reset(void)
     g_speed_ctrl.last_error_q15    = 0;
     g_speed_ctrl.last_error_rpm    = 0;
     g_speed_ctrl.out_duty_permille = SPEEDCTRL_DUTY_MIN;
+    g_speed_ctrl.ramped_target_rpm = 0U;
     g_speed_ctrl.saturated         = 0U;
+    g_speed_ctrl.was_running       = 0U;
 }
 
 /**
@@ -294,6 +324,8 @@ FUNC(void, SpeedController_CODE) R_SpeedController_Init(void)
 {
     g_speed_ctrl.kp_q15      = SPEEDCTRL_KP_Q15_DEFAULT;
     g_speed_ctrl.ki_ts_q15   = SPEEDCTRL_KI_TS_Q15_DEFAULT;
+    g_speed_ctrl.b_q15       = SPEEDCTRL_B_Q15_DEFAULT;
+    g_speed_ctrl.use_2dof    = (SPEEDCTRL_B_Q15_DEFAULT < SC_Q15_SCALE) ? 1U : 0U;
     g_speed_ctrl.initialized = 1U;
     SpeedController_Reset();
 
@@ -321,6 +353,17 @@ FUNC(void, SpeedController_CODE) R_SpeedController_Cyclic_5ms(void)
     if (g_speed_ctrl.initialized == 0U)
     {
         R_SpeedController_Init();
+    }
+
+    /* Apply any live-watch gain edits (clamped >= 0; b clamped [0..32768]) */
+    g_speed_ctrl.kp_q15    = (g_cmd_pi_kp_q15    >= 0) ? g_cmd_pi_kp_q15    : 0;
+    g_speed_ctrl.ki_ts_q15 = (g_cmd_pi_ki_ts_q15 >= 0) ? g_cmd_pi_ki_ts_q15 : 0;
+    {
+        int32_t b_val = g_cmd_pi_b_q15;
+        if (b_val < 0)          { b_val = 0; }
+        if (b_val > SC_Q15_SCALE) { b_val = SC_Q15_SCALE; }
+        g_speed_ctrl.b_q15    = b_val;
+        g_speed_ctrl.use_2dof = (b_val < SC_Q15_SCALE) ? 1U : 0U;
     }
 
     /* 1. Read Sender-Receiver inputs exclusively from AUTOSAR RTE */
@@ -359,19 +402,75 @@ FUNC(void, SpeedController_CODE) R_SpeedController_Cyclic_5ms(void)
             ff_duty = SPEEDCTRL_START_DUTY_MAX;
         }
 
-        /* Preload Q30 integrator with ff_duty in Q15 shifted left by 15 for bumpless handoff */
-        g_speed_ctrl.i_acc_q30         = ((int64_t)SC_DutyToQ15(ff_duty)) << SC_Q15_SHIFT;
+        /* Preload Q30 integrator for bumpless handoff into RUNNING.
+         * When SPEEDCTRL_PRELOAD_DIVISOR is defined (bench motor Ke calibration),
+         * preload directly to the target's steady-state duty (clamped [90..250])
+         * to prevent startup overshoot at 500..700 RPM while keeping startup torque. */
+        {
+            uint16_t preload_duty = ff_duty;
+#ifdef SPEEDCTRL_PRELOAD_DIVISOR
+            preload_duty = (uint16_t)(target_rpm / SPEEDCTRL_PRELOAD_DIVISOR);
+            if (preload_duty < 90U)
+            {
+                preload_duty = 90U;
+            }
+            else if (preload_duty > SPEEDCTRL_START_DUTY_MAX)
+            {
+                preload_duty = SPEEDCTRL_START_DUTY_MAX;
+            }
+#endif
+            int32_t u_pre_q15 = SC_DutyToQ15(preload_duty);
+            if ((g_speed_ctrl.use_2dof != 0U) && (g_speed_ctrl.b_q15 < SC_Q15_SCALE))
+            {
+                /* Bumpless 2-DOF preload: I = u_pre + Kp*(1-b)*y */
+                int32_t y0_q15    = SC_RpmErrToQ15((int32_t)meas_rpm);
+                int32_t p_off_q15 = SC_Q15Mul(g_speed_ctrl.kp_q15,
+                                              SC_Q15Mul(SC_Q15_SCALE - g_speed_ctrl.b_q15, y0_q15));
+                u_pre_q15 += p_off_q15;
+            }
+            g_speed_ctrl.i_acc_q30 = ((int64_t)u_pre_q15) << SC_Q15_SHIFT;
+        }
         g_speed_ctrl.last_error_rpm    = (int16_t)((int32_t)target_rpm - (int32_t)meas_rpm);
         g_speed_ctrl.last_error_q15    = SC_RpmErrToQ15(g_speed_ctrl.last_error_rpm);
         g_speed_ctrl.out_duty_permille = ff_duty;
+        g_speed_ctrl.ramped_target_rpm = meas_rpm;
         g_speed_ctrl.saturated         = 0U;
+        g_speed_ctrl.was_running       = 0U;
         duty_cmd                       = ff_duty;
     }
     else
     {
-        /* Closed-loop RUNNING: execute Q15 PI with conditional anti-windup */
+        /* Closed-loop RUNNING: slew-limit target_rpm smoothly (especially gentle
+         * deceleration below 1500 RPM) so duty stays in valid motoring range and
+         * BemfObs never loses lock on abrupt downward steps (e.g. 1000 -> 600 -> 400). */
+        uint16_t ref_rpm;
+        if (g_speed_ctrl.was_running == 0U)
+        {
+            g_speed_ctrl.ramped_target_rpm = meas_rpm;
+            g_speed_ctrl.was_running       = 1U;
+        }
+        ref_rpm = g_speed_ctrl.ramped_target_rpm;
+        if (target_rpm > ref_rpm)
+        {
+            uint16_t diff = (uint16_t)(target_rpm - ref_rpm);
+            ref_rpm = (diff > SPEEDCTRL_RAMP_UP_RPM_PER_STEP)
+                    ? (uint16_t)(ref_rpm + SPEEDCTRL_RAMP_UP_RPM_PER_STEP)
+                    : target_rpm;
+        }
+        else if (target_rpm < ref_rpm)
+        {
+            uint16_t dn_step = (ref_rpm <= SPEEDCTRL_RAMP_LO_THRESH_RPM)
+                             ? (uint16_t)SPEEDCTRL_RAMP_DN_LO_RPM_PER_STEP
+                             : (uint16_t)SPEEDCTRL_RAMP_DN_HI_RPM_PER_STEP;
+            uint16_t diff = (uint16_t)(ref_rpm - target_rpm);
+            ref_rpm = (diff > dn_step)
+                    ? (uint16_t)(ref_rpm - dn_step)
+                    : target_rpm;
+        }
+        g_speed_ctrl.ramped_target_rpm = ref_rpm;
+
         duty_cmd = SpeedController_ComputePiStep(&g_speed_ctrl,
-                                                 target_rpm,
+                                                 ref_rpm,
                                                  meas_rpm,
                                                  SPEEDCTRL_RUN_DUTY_MIN,
                                                  SPEEDCTRL_DUTY_MAX);

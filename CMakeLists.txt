@@ -20,6 +20,12 @@ set_property(CACHE BLDCMTRDRV_BEMF_SAMPLE PROPERTY STRINGS ext_irq pwm_16khz)
 set(BLDCMTRDRV_BEMF_SRC "comparator" CACHE STRING "Default virtual XOR BEMF source: comparator | observer")
 set_property(CACHE BLDCMTRDRV_BEMF_SRC PROPERTY STRINGS comparator observer)
 
+set(BLDCMTRDRV_PWM_FREQ_HZ "16000" CACHE STRING "Master PWM carrier frequency in Hz: 16000 | 20000 | 24000")
+set_property(CACHE BLDCMTRDRV_PWM_FREQ_HZ PROPERTY STRINGS 16000 20000 24000)
+if(NOT (BLDCMTRDRV_PWM_FREQ_HZ STREQUAL "16000" OR BLDCMTRDRV_PWM_FREQ_HZ STREQUAL "20000" OR BLDCMTRDRV_PWM_FREQ_HZ STREQUAL "24000"))
+    message(FATAL_ERROR "Unsupported BLDCMTRDRV_PWM_FREQ_HZ='${BLDCMTRDRV_PWM_FREQ_HZ}'. Supported values: 16000, 20000, 24000.")
+endif()
+
 set(STRICT_C_FLAGS -Wall -Wextra -Werror -Wpedantic)
 
 # ----------------------------------------------------------------------------
@@ -52,6 +58,7 @@ target_include_directories(bldcmtrdrv_core PUBLIC
 if(BLDCMTRDRV_BEMF_SRC STREQUAL "observer")
     target_compile_definitions(bldcmtrdrv_core PUBLIC MOTOR_CFG_BEMF_SRC_DEFAULT=1U)
 endif()
+target_compile_definitions(bldcmtrdrv_core PUBLIC MOTOR_CFG_PWM_FREQ_HZ=${BLDCMTRDRV_PWM_FREQ_HZ}U)
 target_compile_options(bldcmtrdrv_core PRIVATE ${STRICT_C_FLAGS})
 
 # ----------------------------------------------------------------------------
@@ -197,10 +204,23 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
     if(BLDCMTRDRV_HAS_APP_RTE)
         target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_AUTOSAR_RTE=1)
         target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_app)
+        # Offline-optimized 2-DOF Q15 PI gains (Tools/Tuning/optimize_speed_pi.py):
+        # Kp=0.500 (16384), Ki=16.0/s (2621), setpoint weight b=0.334 (10957), smart Ke preload
+        # (target/4), and gentle decel ramp -> >2x faster convergence with <1.15% overshoot.
+        target_compile_definitions(bldcmtrdrv_app PRIVATE
+            SPEEDCTRL_RAMP_DN_HI_RPM_PER_STEP=5U
+            SPEEDCTRL_RAMP_DN_LO_RPM_PER_STEP=3U
+            SPEEDCTRL_KP_Q15_DEFAULT=16384
+            SPEEDCTRL_KI_TS_Q15_DEFAULT=2621
+            SPEEDCTRL_B_Q15_DEFAULT=10957
+            SPEEDCTRL_START_DUTY_MIN=160U
+            SPEEDCTRL_PRELOAD_DIVISOR=4U
+        )
     endif()
     target_compile_definitions(bldcmtrdrv_port PUBLIC
         _RA_CORE=CM4
         _RENESAS_RA_
+        BSP_PWM_FREQ_HZ=${BLDCMTRDRV_PWM_FREQ_HZ}U
     )
     target_include_directories(bldcmtrdrv_port PUBLIC
         ${CPLXDRV_DIR}/Bsp
@@ -258,15 +278,27 @@ elseif(BLDCMTRDRV_PORT STREQUAL "ra4m1_fsp")
         MOTOR_CFG_START_TIMEOUT_MS=2000U
         MOTOR_CFG_OC_THRESH_MA=10000
         MOTOR_CFG_RUN_CURRENT_LIMIT_MA=8000
+        MOTOR_CFG_LOW_RPM_CURRENT_LIMIT_MA=1500
         BEMFOBS_CFG_R_PH_MOHM=1100
         BEMFOBS_CFG_L_PH_UH=550
         BEMFOBS_CFG_FOBS_HZ=720
         BEMFOBS_CFG_BLANK_PERIODS=1U
         BEMFOBS_CFG_SPEED_SHIFT=2U
-        BEMFOBS_CFG_ADVANCE_DEG=14U
+        BEMFOBS_CFG_ADVANCE_DEG=5U
+        BEMFOBS_CFG_ZCCOMP_Q15=26214
     )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
     target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)
+
+    # Keep full -O2 speed on the 20/24 kHz ISR hot path even in Debug builds so the
+    # 48 MHz RA4M1 never starves Os_Run() (2000 cycles/period @ 24 kHz) while
+    # preserving -g3 symbols and -Og on all application/FSM/driver files.
+    set_source_files_properties(
+        CplxDrv/BldcMtrDrv/Core/BemfObs/BemfObs.c
+        CplxDrv/BldcMtrDrv/Core/Ctn/Ctn.c
+        Bsw/ra4m1_fsp/Ra4m1_BldcMtrDrv_Hal.c
+        PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>"
+    )
 
     # Standalone RA4M1 executable linked at flash 0x00000000 (no Arduino bootloader)
     add_executable(bldcmtrdrv_ra4m1.elf
@@ -317,10 +349,23 @@ elseif(BLDCMTRDRV_PORT STREQUAL "stm32g431rb")
     if(BLDCMTRDRV_HAS_APP_RTE)
         target_compile_definitions(bldcmtrdrv_port PUBLIC BLDCMTRDRV_AUTOSAR_RTE=1)
         target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_app)
+        # Offline-optimized 2-DOF Q15 PI gains (Tools/Tuning/optimize_speed_pi.py):
+        # Kp=0.500 (16384), Ki=16.0/s (2621), setpoint weight b=0.334 (10957), smart Ke preload
+        # (target/4), and gentle decel ramp -> >2x faster convergence with <1.15% overshoot.
+        target_compile_definitions(bldcmtrdrv_app PRIVATE
+            SPEEDCTRL_RAMP_DN_HI_RPM_PER_STEP=5U
+            SPEEDCTRL_RAMP_DN_LO_RPM_PER_STEP=3U
+            SPEEDCTRL_KP_Q15_DEFAULT=16384
+            SPEEDCTRL_KI_TS_Q15_DEFAULT=2621
+            SPEEDCTRL_B_Q15_DEFAULT=10957
+            SPEEDCTRL_START_DUTY_MIN=160U
+            SPEEDCTRL_PRELOAD_DIVISOR=4U
+        )
     endif()
     target_compile_definitions(bldcmtrdrv_port PUBLIC
         STM32G431xx
         USE_FULL_LL_DRIVER
+        BSP_PWM_FREQ_HZ=${BLDCMTRDRV_PWM_FREQ_HZ}U
     )
     target_include_directories(bldcmtrdrv_port PUBLIC
         ${CPLXDRV_DIR}/Bsp
@@ -370,6 +415,7 @@ elseif(BLDCMTRDRV_PORT STREQUAL "stm32g431rb")
         MOTOR_CFG_START_TIMEOUT_MS=2000U
         MOTOR_CFG_OC_THRESH_MA=7000
         MOTOR_CFG_RUN_CURRENT_LIMIT_MA=6000
+        BEMFOBS_CFG_ZCCOMP_Q15=26214
     )
     target_link_libraries(bldcmtrdrv_port PUBLIC bldcmtrdrv_core ${SELECTED_GATEDRV_TARGET})
     target_compile_options(bldcmtrdrv_port PRIVATE -Wall -Wextra)

@@ -38,11 +38,20 @@
 
 #include <stdint.h>
 
-/* Core & peripheral clock frequencies (STM32G431RB PLL from HSI16) */
+/* Core & peripheral clock frequencies (STM32G431RB PLL from HSI16).
+ * Supported PWM carrier frequencies (center-aligned TIM1 @ 170 MHz):
+ *   - 16 kHz -> 170 MHz / (2 * 16000) = 5312 counts (16001.5 Hz)
+ *   - 20 kHz -> 170 MHz / (2 * 20000) = 4250 counts (exact 20000.0 Hz)
+ *   - 24 kHz -> 170 MHz / (2 * 24000) = 3541 counts (24004.5 Hz) */
 #define BSP_SYSCLK_HZ               (170000000U)
+#ifndef BSP_PWM_FREQ_HZ
 #define BSP_PWM_FREQ_HZ             (16000U)
+#endif
+#if ((BSP_PWM_FREQ_HZ != 16000U) && (BSP_PWM_FREQ_HZ != 20000U) && (BSP_PWM_FREQ_HZ != 24000U))
+#error "BSP_PWM_FREQ_HZ must be 16000U, 20000U, or 24000U"
+#endif
 #define BSP_PWM_DEAD_TIME_NS        (250U)
-#define BSP_PWM_PERIOD_COUNTS       (5312U)    /**< 170 MHz / (2 * 5312) = 16001.5 Hz */
+#define BSP_PWM_PERIOD_COUNTS       (BSP_SYSCLK_HZ / (2U * BSP_PWM_FREQ_HZ))
 #define BSP_TMR_TICK_FREQ_HZ        (170000000U)
 
 /* Analog front-end & Gate Driver / TLE9563 parameters (NUCLEO-G431RB 3.3 V ADC):

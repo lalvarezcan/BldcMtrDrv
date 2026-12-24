@@ -15,6 +15,8 @@
 param(
     [ValidateSet("Debug", "Release", "RelWithDebInfo")]
     [string]$BuildType = "Release",
+    [ValidateSet(16000, 20000, 24000)]
+    [int]$PwmFreqHz = 16000,
     [switch]$Clean,
     [switch]$RunHostTests
 )
@@ -29,6 +31,7 @@ Write-Host "=== BldcMtrDrv Standalone RA4M1 Build (Arduino UNO R4 Minima) ===" -
 Write-Host "Repo Root : $RepoRoot"
 Write-Host "Build Dir : $BuildDir"
 Write-Host "Build Type: $BuildType"
+Write-Host "PWM Freq  : $PwmFreqHz Hz"
 
 if ($Clean -and (Test-Path $BuildDir)) {
     Write-Host "Cleaning $BuildDir ..."
@@ -69,7 +72,8 @@ foreach ($tool in @("cmake", "ninja", "arm-none-eabi-gcc")) {
     "-DBLDCMTRDRV_PORT=ra4m1_fsp" `
     "-DBLDCMTRDRV_GATEDRV=tle9563" `
     "-DBLDCMTRDRV_BEMF_MODE=sw_xor" `
-    "-DBLDCMTRDRV_BEMF_SAMPLE=pwm_16khz"
+    "-DBLDCMTRDRV_BEMF_SAMPLE=pwm_16khz" `
+    "-DBLDCMTRDRV_PWM_FREQ_HZ=$PwmFreqHz"
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)." }
 
 # Build ELF + .bin + .hex + .srec

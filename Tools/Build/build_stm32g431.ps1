@@ -20,6 +20,8 @@ param(
     [string]$BuildType = "Release",
     [ValidateSet("tle9563", "discrete")]
     [string]$GateDrv = "tle9563",
+    [ValidateSet(16000, 20000, 24000)]
+    [int]$PwmFreqHz = 16000,
     [switch]$Clean,
     [switch]$RunHostTests
 )
@@ -35,6 +37,7 @@ Write-Host "Repo Root : $RepoRoot"
 Write-Host "Build Dir : $BuildDir"
 Write-Host "Build Type: $BuildType"
 Write-Host "GateDrv   : $GateDrv"
+Write-Host "PWM Freq  : $PwmFreqHz Hz"
 
 if ($Clean -and (Test-Path $BuildDir)) {
     Write-Host "Cleaning $BuildDir ..."
@@ -73,7 +76,8 @@ foreach ($tool in @("cmake", "ninja", "arm-none-eabi-gcc")) {
     "-DBLDCMTRDRV_PORT=stm32g431rb" `
     "-DBLDCMTRDRV_GATEDRV=$GateDrv" `
     "-DBLDCMTRDRV_BEMF_MODE=sw_xor" `
-    "-DBLDCMTRDRV_BEMF_SAMPLE=ext_irq"
+    "-DBLDCMTRDRV_BEMF_SAMPLE=ext_irq" `
+    "-DBLDCMTRDRV_PWM_FREQ_HZ=$PwmFreqHz"
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)." }
 
 & cmake --build $BuildDir

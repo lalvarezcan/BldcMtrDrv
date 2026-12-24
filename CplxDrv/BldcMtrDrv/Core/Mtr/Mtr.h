@@ -54,6 +54,7 @@ typedef struct
     uint32_t          open_loop_start_us;
     uint32_t          stall_last_check_us;
     uint16_t          stall_miss_counter;
+    int32_t           low_rpm_ilim_mA;    /**< Low-RPM torque/current cap [mA] */
     volatile uint16_t isr_fault_pending;
 } Mtr_t;
 
@@ -130,6 +131,15 @@ Ctn_BemfSource_t Mtr_GetBemfSource(const Mtr_t *p_ctx);
  * @param[out] p_out  Pointer to the destination BemfObs_OutType structure.
  */
 void Mtr_GetBemfObsOut(const Mtr_t *p_ctx, BemfObs_OutType *p_out);
+
+/**
+ * @brief         Configure the low-RPM (<= 1000 RPM) cycle-by-cycle current/torque
+ *                limit in milliamps (linearly ramps up to MOTOR_CFG_RUN_CURRENT_LIMIT_MA
+ *                at 2500 RPM). Set <= 0 or >= RUN_CURRENT_LIMIT_MA to disable scheduling.
+ * @param[in,out] p_ctx     Pointer to the motor controller instance handle.
+ * @param[in]     limit_mA  Low-RPM current limit in milliamps.
+ */
+void Mtr_SetLowRpmCurrentLimit(Mtr_t *p_ctx, int32_t limit_mA);
 
 /**
  * @brief     Return the current motor controller FSM state.

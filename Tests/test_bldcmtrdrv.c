@@ -1846,7 +1846,152 @@ static void test_bemf_observer_module_and_source_switch(void)
 }
 
 /**
- * @brief   Host test runner entry point: executes all 17 unit, integration,
+ * @brief   Verify 16 kHz, 20 kHz, and 24 kHz master PWM frequency selection,
+ *          parameter validation, exact HostSim PWM ISR cadence, and closed-loop
+ *          sensorless operation at each supported frequency.
+ */
+static void test_pwm_frequency_options_16_20_24khz(void)
+{
+    static const uint32_t k_freqs[3] = {
+        HAL_PWM_FREQ_16KHZ,
+        HAL_PWM_FREQ_20KHZ,
+        HAL_PWM_FREQ_24KHZ
+    };
+    uint32_t idx;
+
+    HostSim_Reset();
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_Init() == HAL_OK);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetFreqHz() == MOTOR_CFG_PWM_FREQ_HZ);
+
+    /* Unsupported frequencies must be rejected without mutating active setting */
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_SetFreqHz(0U) == HAL_ERR_PARAM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_SetFreqHz(8000U) == HAL_ERR_PARAM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_SetFreqHz(18000U) == HAL_ERR_PARAM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_SetFreqHz(32000U) == HAL_ERR_PARAM);
+    ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetFreqHz() == MOTOR_CFG_PWM_FREQ_HZ);
+
+    for (idx = 0U; idx < 3U; idx++)
+    {
+        uint32_t             freq_hz = k_freqs[idx];
+        Mtr_t                mtr;
+        GateDrv_If_t         gatedrv;
+        Sense_Cal_t          cal;
+        MotorPlant_Params_t  params;
+        MotorPlant_t         plant;
+        Ctn_Measurements_t   meas;
+        uint32_t             isr_before;
+        uint32_t             isr_delta;
+        uint32_t             expected_10ms_isrs = freq_hz / 100U;
+        uint32_t             step;
+
+        HostSim_Reset();
+        ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
+        BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+        BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+
+        MotorPlant_GetDefaultParams(&params);
+        params.vbus_V               = 18.0;
+        params.comp_phase_shift_deg = 15.0;
+        params.pwm_freq_Hz          = (double)freq_hz;
+        MotorPlant_Init(&plant, &params, 240.0);
+
+        ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
+        ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_SetFreqHz(freq_hz) == HAL_OK);
+        ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetFreqHz() == freq_hz);
+
+        /* 1. Verify exact PWM ISR cadence over 10 ms (160 / 200 / 240 ISRs) */
+        isr_before = HostSim_GetPwm16kHzIsrCount();
+        HostSim_StepPlantClosedLoop(&plant, &cal, 0U, 10000U, 10U);
+        isr_delta = HostSim_GetPwm16kHzIsrCount() - isr_before;
+        ASSERT_TRUE(isr_delta == expected_10ms_isrs);
+
+        /* 2. Verify closed-loop sensorless startup & run at this PWM frequency */
+        Mtr_SetPhaseAdvanceDegX10(&mtr, 150U);
+        Mtr_SetCommand(&mtr, 250U, CTN_DIR_FORWARD);
+        for (step = 0U; step < 800U; step++)
+        {
+            Mtr_State_t st = Mtr_GetState(&mtr);
+            uint8_t stage_en = (st != MTR_STATE_STANDSTILL &&
+                                st != MTR_STATE_STALL &&
+                                st != MTR_STATE_FAULT) ? 1U : 0U;
+            Mtr_Step(&mtr);
+            HostSim_StepPlantClosedLoop(&plant, &cal, stage_en, 250U, 5U);
+        }
+
+        Mtr_GetMeasurements(&mtr, &meas);
+        ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_RUNNING);
+        ASSERT_TRUE(Mtr_GetFaultFlags(&mtr) == MTR_FAULT_NONE);
+        ASSERT_TRUE(meas.speed_rpm > 1200U);
+        printf("    [SIL PWM %u kHz] 10ms ISRs=%u (exp=%u), state=RUNNING, speed=%u RPM\n",
+               (unsigned)(freq_hz / 1000U), (unsigned)isr_delta,
+               (unsigned)expected_10ms_isrs, (unsigned)meas.speed_rpm);
+    }
+
+    /* 3. Verify bumpless runtime Ctn_SetPwmFreqHz (16 -> 24 -> 16 kHz) while RUNNING */
+    {
+        Mtr_t               mtr;
+        GateDrv_If_t        gatedrv;
+        Sense_Cal_t         cal;
+        MotorPlant_Params_t params;
+        MotorPlant_t        plant;
+        Ctn_Measurements_t  meas;
+        uint32_t            step;
+
+        HostSim_Reset();
+        ASSERT_TRUE(Bsp_Init(&gatedrv, &cal) == HAL_OK);
+        BldcMtrDrv_Hal_Gpio_SetBemfMode(HAL_BEMF_MODE_SW_XOR_3PIN);
+        BldcMtrDrv_Hal_Gpio_SetBemfSampleMode(HAL_BEMF_SAMPLE_PWM_16KHZ);
+
+        MotorPlant_GetDefaultParams(&params);
+        params.vbus_V               = 18.0;
+        params.comp_phase_shift_deg = 15.0;
+        params.pwm_freq_Hz          = 16000.0;
+        MotorPlant_Init(&plant, &params, 240.0);
+
+        ASSERT_TRUE(Mtr_Init(&mtr, &gatedrv, &cal) == HAL_OK);
+        Mtr_SetPhaseAdvanceDegX10(&mtr, 150U);
+        Mtr_SetCommand(&mtr, 250U, CTN_DIR_FORWARD);
+        for (step = 0U; step < 600U; step++)
+        {
+            Mtr_State_t st = Mtr_GetState(&mtr);
+            uint8_t stage_en = (st != MTR_STATE_STANDSTILL &&
+                                st != MTR_STATE_STALL &&
+                                st != MTR_STATE_FAULT) ? 1U : 0U;
+            Mtr_Step(&mtr);
+            HostSim_StepPlantClosedLoop(&plant, &cal, stage_en, 250U, 5U);
+        }
+        ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_RUNNING);
+
+        /* Bumpless shift up 16 -> 24 kHz while running */
+        ASSERT_TRUE(Ctn_SetPwmFreqHz(&mtr.ctn, HAL_PWM_FREQ_24KHZ) == HAL_OK);
+        plant.params.pwm_freq_Hz = 24000.0;
+        ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetFreqHz() == HAL_PWM_FREQ_24KHZ);
+        for (step = 0U; step < 300U; step++)
+        {
+            Mtr_Step(&mtr);
+            HostSim_StepPlantClosedLoop(&plant, &cal, 1U, 250U, 5U);
+        }
+        ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_RUNNING);
+        ASSERT_TRUE(Mtr_GetFaultFlags(&mtr) == MTR_FAULT_NONE);
+
+        /* Bumpless shift down 24 -> 16 kHz while running */
+        ASSERT_TRUE(Ctn_SetPwmFreqHz(&mtr.ctn, HAL_PWM_FREQ_16KHZ) == HAL_OK);
+        plant.params.pwm_freq_Hz = 16000.0;
+        ASSERT_TRUE(BldcMtrDrv_Hal_Pwm_GetFreqHz() == HAL_PWM_FREQ_16KHZ);
+        for (step = 0U; step < 300U; step++)
+        {
+            Mtr_Step(&mtr);
+            HostSim_StepPlantClosedLoop(&plant, &cal, 1U, 250U, 5U);
+        }
+        Mtr_GetMeasurements(&mtr, &meas);
+        ASSERT_TRUE(Mtr_GetState(&mtr) == MTR_STATE_RUNNING);
+        ASSERT_TRUE(Mtr_GetFaultFlags(&mtr) == MTR_FAULT_NONE);
+        ASSERT_TRUE(meas.speed_rpm > 1200U);
+    }
+}
+
+/**
+ * @brief   Host test runner entry point: executes all 18 unit, integration,
  *          and closed-loop SIL test suites sequentially.
  * @return  0 if all test suites pass (any failed assertion exits with status 1).
  */
@@ -1870,6 +2015,7 @@ int main(void)
     RUN_TEST(test_speed_controller_q15_pi_and_rte);
     RUN_TEST(test_tle956x_cleanroom_features_and_lin);
     RUN_TEST(test_bemf_observer_module_and_source_switch);
+    RUN_TEST(test_pwm_frequency_options_16_20_24khz);
     printf("ALL %d SENSORLESS & SIL TEST SUITES PASSED!\n", g_tests_run);
     return 0;
 }

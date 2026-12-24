@@ -20,8 +20,28 @@
 #define SPEEDCTRL_RUN_DUTY_MIN          (20U)    /**< 2.0% minimum active run duty  */
 
 /** Safe startup duty bounds applied during IPD / Align / Open-Loop before RUNNING. */
+#ifndef SPEEDCTRL_START_DUTY_MIN
 #define SPEEDCTRL_START_DUTY_MIN        (200U)   /**< 20.0% minimum startup duty    */
+#endif
+#ifndef SPEEDCTRL_START_DUTY_MAX
 #define SPEEDCTRL_START_DUTY_MAX        (250U)   /**< 25.0% maximum startup duty    */
+#endif
+
+/* Smooth speed reference ramp (per 5 ms PI step in RUNNING):
+ * Prevents sudden low-RPM deceleration steps (e.g., 1000 -> 600 -> 400 RPM) from
+ * slamming duty below BemfObs dutyMin (50) and causing loss of observer lock. */
+#ifndef SPEEDCTRL_RAMP_UP_RPM_PER_STEP
+#define SPEEDCTRL_RAMP_UP_RPM_PER_STEP      (25U)   /**< +5000 RPM/s upward slew    */
+#endif
+#ifndef SPEEDCTRL_RAMP_DN_HI_RPM_PER_STEP
+#define SPEEDCTRL_RAMP_DN_HI_RPM_PER_STEP   (20U)   /**< -4000 RPM/s above 1500 RPM */
+#endif
+#ifndef SPEEDCTRL_RAMP_DN_LO_RPM_PER_STEP
+#define SPEEDCTRL_RAMP_DN_LO_RPM_PER_STEP   (4U)    /**< -800 RPM/s at <= 1500 RPM  */
+#endif
+#ifndef SPEEDCTRL_RAMP_LO_THRESH_RPM
+#define SPEEDCTRL_RAMP_LO_THRESH_RPM        (1500U) /**< Low-RPM gentle-decel band  */
+#endif
 
 /* --------------------------------------------------------------------------
  * Periodic Execution Rate & Default Q15 PI Gains
@@ -47,6 +67,15 @@
  */
 #ifndef SPEEDCTRL_KI_TS_Q15_DEFAULT
 #define SPEEDCTRL_KI_TS_Q15_DEFAULT     (1573)
+#endif
+
+/**
+ * @brief  2-DOF PI proportional setpoint weight b in Q15 (0..32768 = 0.0..1.0).
+ *         P-term acts on (b * ref - meas); b = 32768 is classic 1-DOF PI,
+ *         b < 32768 suppresses reference-step overshoot without slowing convergence.
+ */
+#ifndef SPEEDCTRL_B_Q15_DEFAULT
+#define SPEEDCTRL_B_Q15_DEFAULT         (32768)
 #endif
 
 #endif /* APP_SPEEDCONTROLLER_CFG_H */

@@ -191,11 +191,19 @@
                   <button class="seg-btn" data-dir="1">REV</button>
                 </div>
               </div>
-              <div class="toggle-pair" title="BEMF zero-crossing pin sampling: External Pin IRQ (async) vs 16 kHz Master PWM Period ISR (sync)">
+              <div class="toggle-pair" title="Master PWM carrier frequency: 16 kHz, 20 kHz, or 24 kHz">
+                <span class="ctrl-lbl">PWM Freq</span>
+                <div class="seg-group seg-sm" id="pwmFreqGroup">
+                  <button class="seg-btn active" data-pwmfreq="16000">16k</button>
+                  <button class="seg-btn" data-pwmfreq="20000">20k</button>
+                  <button class="seg-btn" data-pwmfreq="24000">24k</button>
+                </div>
+              </div>
+              <div class="toggle-pair" title="BEMF zero-crossing pin sampling: External Pin IRQ (async) vs Master PWM Period ISR (sync)">
                 <span class="ctrl-lbl">BEMF ZC</span>
                 <div class="seg-group seg-sm" id="bemfSampleGroup">
                   <button class="seg-btn active" data-sample="0" title="Asynchronous external GPIO edge interrupt (sub-us tick capture)">IRQ</button>
-                  <button class="seg-btn" data-sample="1" title="Synchronous digital pin sampling in 16 kHz master PWM period ISR">16kHz</button>
+                  <button class="seg-btn" data-sample="1" id="btnBemfPwmSample" title="Synchronous digital pin sampling in master PWM period ISR">16kHz</button>
                 </div>
               </div>
               <label class="switch-row" title="Gentle upward duty slew prevents false overcurrent trips during rapid slider moves">
@@ -230,7 +238,7 @@
               <button class="seg-btn" data-win="18">18 ms</button>
               <button class="seg-btn" data-win="45">45 ms</button>
             </div>
-            <button class="chip-btn" id="btnZoomPwm" title="Zoom into ~3 crisp 16 kHz PWM cycles (~190 µs)">PWM</button>
+            <button class="chip-btn" id="btnZoomPwm" title="Zoom into ~3 crisp PWM carrier cycles">PWM</button>
             <button class="chip-btn" id="btnZoomEdge" title="Zoom into nanosecond NVMFWS2D9N04XM turn-off / 250 ns dead-time / LC ringing (~1.0 µs)">Edge</button>
             <button class="chip-btn hidden" id="btnScopeZoomReset" title="Reset oscilloscope zoom (or double-click chart)">1.0&times; &#8634;</button>
           </div>

@@ -9,6 +9,7 @@
 #include "Motor_Cfg.h"
 #include "Mtr.h"
 #include "Telemetry.h"
+#include "BldcMtrDrv_Hal_pwm.h"
 #include "BldcMtrDrv_Hal_wdog.h"
 
 #ifdef BLDCMTRDRV_AUTOSAR_RTE
@@ -26,7 +27,9 @@ volatile uint16_t g_cmd_duty_permille = 0U; /**< Commanded duty: 0..1000 (0.0..1
 volatile uint8_t  g_cmd_direction     = 0U; /**< 0 = Forward (CTN_DIR_FORWARD), 1 = Reverse         */
 volatile uint8_t  g_cmd_clear_fault   = 0U; /**< Write 1 to clear latched FAULT (requires duty <20) */
 volatile uint8_t  g_cmd_bemf_source   = MOTOR_CFG_BEMF_SRC_DEFAULT; /**< 0 = Comparators, 1 = BemfObs (applied at standstill) */
-volatile uint16_t g_cmd_obs_advance_deg = 0U; /**< 0 = Auto (8.0..13.5 deg vs RPM), 1..300 = Manual override (0.1 deg) */
+volatile uint16_t g_cmd_obs_advance_deg = 0U; /**< 0 = Auto eRPM residual LUT (3.9..5.3 deg + zcComp), 1..300 = Manual override (0.1 deg) */
+volatile int32_t  g_cmd_low_rpm_ilim_mA = MOTOR_CFG_LOW_RPM_CURRENT_LIMIT_MA; /**< Tunable low-RPM (<=1000 RPM) current/torque limit [mA] */
+volatile int32_t  g_mon_active_ilim_mA  = MOTOR_CFG_LOW_RPM_CURRENT_LIMIT_MA; /**< Active cycle-by-cycle current limit [mA]               */
 volatile uint8_t  g_mon_bemf_source   = MOTOR_CFG_BEMF_SRC_DEFAULT; /**< Active Ctn_BemfSource_t (0 = Comparators, 1 = BemfObs) */
 volatile uint8_t  g_mon_obs_scmp      = 0U; /**< Latest Core/BemfObs virtual comparator output sCmp */
 volatile uint16_t g_mon_obs_speed_rpm = 0U; /**< Latest Core/BemfObs mechanical speed [RPM]         */
@@ -41,6 +44,11 @@ volatile int32_t  g_mon_current_mA    = 0;  /**< Measured shunt current [mA]    
 volatile uint32_t g_mon_vbus_mV       = 0U; /**< Measured DC bus voltage [mV]                       */
 volatile uint8_t  g_mon_state         = 0U; /**< Active Mtr_State_t (0..6)                          */
 volatile uint16_t g_mon_fault_flags   = 0U; /**< Active fault bitmask                               */
+volatile uint16_t g_mon_fault_flags_latch = 0U; /**< Sticky OR-latched fault bitmask (clear manually)   */
+volatile uint16_t g_mon_last_fault_flags  = 0U; /**< Most recent non-zero fault bitmask                 */
+volatile uint32_t g_mon_stall_cnt         = 0U; /**< Count of transitions into MTR_STATE_STALL (5)      */
+volatile uint32_t g_mon_fault_cnt         = 0U; /**< Count of transitions into MTR_STATE_FAULT (6)      */
+volatile uint32_t g_mon_pwm_freq_hz       = MOTOR_CFG_PWM_FREQ_HZ; /**< Active PWM carrier frequency [Hz] */
 volatile uint32_t g_mon_heartbeat_1ms = 0U; /**< Increments every 1 ms when main loop is running    */
 volatile uint8_t  g_mon_init_status   = 0U; /**< 1 = Init OK, 0xE1 = BSP fail, 0xE2 = Mtr/SPI fail  */
 volatile int32_t  g_mon_peak_curr_mA  = 0;  /**< Latched peak |current_mA| for startup diagnostics  */
@@ -55,6 +63,36 @@ volatile uint16_t g_mon_diag_forced_steps     = 0U;   /**< Blind (timeout) commu
 volatile uint16_t g_mon_diag_zc_steps         = 0U;   /**< ZC-synchronized commutations          */
 volatile uint16_t g_mon_diag_floating_rejects = 0U;   /**< Post-blank codes at a wrong position  */
 volatile uint8_t  g_mon_diag_polarity         = 0U;   /**< Ctn_PolarityVerdict_t                 */
+
+/**
+ * @brief  Record pre-fault state and latch any transient STALL/FAULT transitions
+ *         and fault bitmasks before SpeedController auto-recovery clears them.
+ */
+static void BldcMtrDrv_LatchStateAndFaults(void)
+{
+    static uint8_t s_prev_state = (uint8_t)MTR_STATE_STANDSTILL;
+    uint8_t        st           = (uint8_t)Mtr_GetState(&g_motor);
+    uint16_t       ff           = Mtr_GetFaultFlags(&g_motor);
+
+    if ((st != (uint8_t)MTR_STATE_FAULT) && (st != (uint8_t)MTR_STATE_STANDSTILL))
+    {
+        g_mon_prev_state = st;
+    }
+    if (ff != 0U)
+    {
+        g_mon_fault_flags_latch = (uint16_t)(g_mon_fault_flags_latch | ff);
+        g_mon_last_fault_flags  = ff;
+    }
+    if ((st == (uint8_t)MTR_STATE_STALL) && (s_prev_state != (uint8_t)MTR_STATE_STALL))
+    {
+        g_mon_stall_cnt++;
+    }
+    if ((st == (uint8_t)MTR_STATE_FAULT) && (s_prev_state != (uint8_t)MTR_STATE_FAULT))
+    {
+        g_mon_fault_cnt++;
+    }
+    s_prev_state = st;
+}
 
 /**
  * @brief  AUTOSAR Init Runnable: initializes BSP, GateDrv, Motor FSM, and Telemetry.
@@ -104,14 +142,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_FastStep(void)
     (void)Mtr_ServiceGateDriver(&g_motor);
 
     Mtr_Step(&g_motor);
-    {
-        /* Record the last active non-STANDSTILL / non-FAULT state for post-mortem triage */
-        uint8_t st = (uint8_t)Mtr_GetState(&g_motor);
-        if ((st != (uint8_t)MTR_STATE_FAULT) && (st != (uint8_t)MTR_STATE_STANDSTILL))
-        {
-            g_mon_prev_state = st;
-        }
-    }
+    BldcMtrDrv_LatchStateAndFaults();
 
     /* Latch peak absolute shunt current observed during fast IPD / startup transients */
     Mtr_GetMeasurements(&g_motor, &meas);
@@ -174,6 +205,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
             (void)Mtr_SetBemfSource(&g_motor, req_src);
         }
         g_motor.ctn.obs_advance_deg_x10 = (g_cmd_obs_advance_deg > 300U) ? 300U : g_cmd_obs_advance_deg;
+        Mtr_SetLowRpmCurrentLimit(&g_motor, g_cmd_low_rpm_ilim_mA);
     }
 
     /* Clamp duty command to valid PWM permille range before passing to Mtr FSM */
@@ -190,6 +222,9 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
         (void)Mtr_ClearFault(&g_motor);
     }
 
+    /* Snapshot any ISR/fast-step fault before auto-recovery clears it */
+    BldcMtrDrv_LatchStateAndFaults();
+
     /* Auto-recover from FAULT/STALL when user returns duty command to 0 (<20) */
     if ((cmd_duty < 20U) && (Mtr_GetState(&g_motor) == MTR_STATE_FAULT))
     {
@@ -198,13 +233,7 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     }
 
     Mtr_Step(&g_motor);
-    {
-        uint8_t st = (uint8_t)Mtr_GetState(&g_motor);
-        if ((st != (uint8_t)MTR_STATE_FAULT) && (st != (uint8_t)MTR_STATE_STANDSTILL))
-        {
-            g_mon_prev_state = st;
-        }
-    }
+    BldcMtrDrv_LatchStateAndFaults();
 
     /* Update live-watch telemetry globals from latest motor measurements */
     Mtr_GetMeasurements(&g_motor, &meas);
@@ -221,6 +250,8 @@ FUNC(void, BldcMtrDrv_CODE) R_BldcMtrDrv_Cyclic_1ms(void)
     g_mon_sector      = meas.sector;
     g_mon_zc_count    = meas.valid_zc_count;
     g_mon_bemf_source = (uint8_t)Mtr_GetBemfSource(&g_motor);
+    g_mon_pwm_freq_hz = BldcMtrDrv_Hal_Pwm_GetFreqHz();
+    g_mon_active_ilim_mA = g_motor.ctn.ilim_mA;
     {
         BemfObs_OutType obs_out;
         Mtr_GetBemfObsOut(&g_motor, &obs_out);

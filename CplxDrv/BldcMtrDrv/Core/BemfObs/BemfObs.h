@@ -155,6 +155,17 @@ typedef struct
 uint8 BemfObs_Init(BemfObs_InstType *inst, const BemfObs_ConfigType *cfg);
 
 /**
+ * @brief         Bumplessly update observer timing/gain coefficients when the
+ *                master PWM carrier frequency changes at runtime (e.g., 16 <-> 20/24 kHz).
+ *                Preserves (iHat, eHat, fHat), sector, and speed lock while rescaling
+ *                PWM-period timers (tSinceZc_q15, zcPeriod_q15) proportionally.
+ * @param[in,out] inst  Pointer to the initialized observer instance handle.
+ * @param[in]     cfg   Pointer to the updated configuration (with new fPwm_Hz).
+ * @return        BEMFOBS_E_OK on success, or error code if parameters are out of range.
+ */
+uint8 BemfObs_UpdatePwmFreq(BemfObs_InstType *inst, const BemfObs_ConfigType *cfg);
+
+/**
  * @brief         Reset observer internal states and ZC/speed trackers to zero.
  * @param[in,out] inst  Pointer to the initialized observer instance handle.
  */

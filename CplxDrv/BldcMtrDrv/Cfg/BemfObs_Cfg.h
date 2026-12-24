@@ -22,12 +22,13 @@
 #define BEMFOBS_LUT_ND             (4)
 #define BEMFOBS_LUT_NI             (4)
 
-/* Monotone cubic Hermite (PCHIP) spline LUT for speed-scheduled observer
- * commutation advance (used when obs_advance_deg_x10 == 0):
- * 28 knots from 600..3300 RPM in 100 RPM steps (0.1 deg units), O(1) lookup
- * with linear sub-knot interpolation. */
-#define BEMFOBS_ADV_LUT_RPM_MIN    (600U)
-#define BEMFOBS_ADV_LUT_RPM_STEP   (100U)
-#define BEMFOBS_ADV_LUT_LEN        (28U)   /* 600 + 27*100 = 3300 RPM */
+/* Monotone cubic Hermite (PCHIP) residual advance LUT indexed by electrical speed
+ * (eRPM = mech_rpm * pole_pairs) so it is pole-pair agnostic across motors.
+ * Fixed pipeline latency (~81.25 us) is compensated in time via BEMFOBS_CFG_ZCCOMP_Q15;
+ * this LUT provides the small residual phase offset (3.9..5.3 deg) across 70..385 Hz_e
+ * when obs_advance_deg_x10 == 0 (28 knots, O(1) lookup + linear sub-knot interpolation). */
+#define BEMFOBS_ADV_LUT_ERPM_MIN   (4200U)  /*  70.0 Hz_e (600 RPM @ 7pp)  */
+#define BEMFOBS_ADV_LUT_ERPM_STEP  (700U)   /*  11.67 Hz_e per knot        */
+#define BEMFOBS_ADV_LUT_LEN        (28U)    /* 4200 + 27*700 = 23100 eRPM  */
 
 #endif /* CFG_BEMFOBS_CFG_H */

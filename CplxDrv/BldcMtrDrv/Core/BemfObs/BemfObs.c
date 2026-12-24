@@ -256,6 +256,53 @@ uint8 BemfObs_Init(BemfObs_InstType *inst, const BemfObs_ConfigType *cfg)
     return BEMFOBS_E_OK;
 }
 
+uint8 BemfObs_UpdatePwmFreq(BemfObs_InstType *inst, const BemfObs_ConfigType *cfg)
+{
+    sint32 old_f;
+    sint32 new_f;
+    sint32 prev_rpm;
+
+#if (BEMFOBS_DEV_ERROR_DETECT == 1)
+    if ((inst == NULL) || (cfg == NULL))
+    {
+        return BEMFOBS_E_PARAM_PTR;
+    }
+    if (CfgOk(cfg) == FALSE)
+    {
+        return BEMFOBS_E_PARAM_CFG;
+    }
+#endif
+    new_f    = cfg->fPwm_Hz;
+    old_f    = (inst->kSpd > 0) ? (inst->kSpd / 2560) : new_f;
+    prev_rpm = inst->rpmLast;
+
+    inst->cfg  = cfg;
+    inst->A    = (BO_TWO_PI_Q15 * cfg->fObs_Hz) / new_f;
+    inst->A2   = Shr(inst->A * inst->A, 15);
+    inst->A3   = Shr(inst->A2 * inst->A, 15);
+    inst->xMin = (BO_TWO_PI_Q15 * cfg->fMinE_Hz) / new_f;
+    inst->z    = (cfg->lPh_uH * new_f) / 1000;
+    inst->k1   = 3 * inst->A - DivS(cfg->rPh_mOhm * 32768, inst->z);
+    inst->kRpm = (BO_TWO_PI_Q15 * 2048) / ((60 * new_f) / 64);
+    inst->kSpd = 10 * new_f * 256;
+
+    if ((old_f > 0) && (old_f != new_f))
+    {
+        inst->tSinceZc_q15 = Sat(MulDivS(inst->tSinceZc_q15, new_f, old_f), 0, BO_T_SAT_Q15);
+        inst->zcPeriod_q15 = Sat(MulDivS(inst->zcPeriod_q15, new_f, old_f), 0, BO_T_SAT_Q15);
+        /* Blank the single fractional transition PWM period and resync iHat on
+         * the first full period at new_f so (eHat, fHat) never see a current spike. */
+        if (inst->blank < 1U)
+        {
+            inst->blank = 1U;
+        }
+        inst->resync = TRUE;
+    }
+
+    UpdateSpeed(inst, (prev_rpm > 0) ? prev_rpm : 0);
+    return BEMFOBS_E_OK;
+}
+
 void BemfObs_Reset(BemfObs_InstType *inst)
 {
 #if (BEMFOBS_DEV_ERROR_DETECT == 1)
@@ -434,7 +481,10 @@ void BemfObs_Step(BemfObs_InstType *inst, const BemfObs_InType *in, BemfObs_OutT
     {
         inst->tSinceZc_q15 += BO_ONE_Q15;
     }
-    if ((inst->fPrev <= 0) && (fPri > 0) && (sec == inst->secPrev))
+    /* Require at least one valid current-corrected sample in this sector (iCnt > 0)
+     * so open-loop prediction at duty < dutyMin (valid == FALSE) can never emit
+     * self-sustaining fake ZCs while the physical rotor is stopped. */
+    if ((inst->fPrev <= 0) && (fPri > 0) && (sec == inst->secPrev) && (inst->iCnt > 0))
     {
         sint32 num = -inst->fPrev;
         sint32 den = fPri - inst->fPrev;

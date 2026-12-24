@@ -116,6 +116,7 @@
     dir: 0,
     softRamp: 1,
     bemfSample: 0,
+    pwmFreq: 16000,
     timeScale: 1.0,
     paused: false,
     scopeMode: "triggered",
@@ -193,6 +194,7 @@
     btnZoomPwm: document.getElementById("btnZoomPwm"),
     btnZoomEdge: document.getElementById("btnZoomEdge"),
     btnScopeZoomReset: document.getElementById("btnScopeZoomReset"),
+    btnBemfPwmSample: document.getElementById("btnBemfPwmSample"),
     schematicCanvas: document.getElementById("schematicCanvas"),
     chartsGlCanvas: document.getElementById("chartsGlCanvas"),
     chartsCanvas: document.getElementById("chartsCanvas"),
@@ -216,6 +218,7 @@
         dir: ctrl.dir,
         softRamp: ctrl.softRamp,
         bemfSample: ctrl.bemfSample,
+        pwmFreq: ctrl.pwmFreq,
         timeScale: ctrl.timeScale,
         paused: ctrl.paused,
         scopeMode: ctrl.scopeMode,
@@ -290,7 +293,8 @@
 
   el.btnZoomPwm.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    charts.snapZoomToDurationMs(0.19, latestState, false);
+    const fPwm = (latestState && latestState.pwmFreq) || ctrl.pwmFreq || 16000.0;
+    charts.snapZoomToDurationMs(3000.0 / fPwm, latestState, false);
   });
 
   el.btnZoomEdge.addEventListener("click", (ev) => {
@@ -427,6 +431,14 @@
   bindSegGroup("dirGroup", (btn) => {
     ctrl.dir = parseInt(btn.dataset.dir, 10);
     wakeUi(900, true);
+  });
+
+  bindSegGroup("pwmFreqGroup", (btn) => {
+    ctrl.pwmFreq = parseInt(btn.dataset.pwmfreq, 10) || 16000;
+    if (el.btnBemfPwmSample) {
+      el.btnBemfPwmSample.textContent = `${Math.round(ctrl.pwmFreq / 1000)}kHz`;
+    }
+    wakeUi(800, true);
   });
 
   bindSegGroup("bemfSampleGroup", (btn) => {

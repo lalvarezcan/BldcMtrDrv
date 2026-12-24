@@ -5,6 +5,7 @@
  */
 
 #include "MotorPlant_Sim.h"
+#include "Motor_Cfg.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -94,7 +95,7 @@ void MotorPlant_GetDefaultParams(MotorPlant_Params_t *p_out)
     /* Bus & shunt */
     p_out->vbus_V               = 18.0;     /* Nominal 18 V (range 13.5..24 V) */
     p_out->r_shunt_Ohm          = 0.010;    /* 10 mOhm shunt                   */
-    p_out->pwm_freq_Hz          = 16000.0;  /* 16 kHz PWM carrier              */
+    p_out->pwm_freq_Hz          = (double)MOTOR_CFG_PWM_FREQ_HZ; /* 16 / 20 / 24 kHz PWM carrier */
 
     /* onsemi NVMFWS2D9N04XM MOSFET (40 V, 94 A, SO8FL) */
     p_out->mosfet_rds_on_Ohm    = 0.0027;   /* 2.7 mOhm typ @ Vgs = 10 V       */

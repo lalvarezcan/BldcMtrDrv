@@ -141,7 +141,14 @@ static uint8_t              g_spi_csn_stamp_ok   = 0U;
 static Hal_Spi_DoneCb_t     g_spi_async_cb       = NULL;
 static void                *g_spi_async_ctx      = NULL;
 static Hal_PwmMode_t        g_pwm_mode           = HAL_PWM_MODE_6PWM;
+static uint32_t             g_pwm_freq_hz        = BSP_PWM_FREQ_HZ;
+static uint32_t             g_pwm_period_counts  = BSP_PWM_PERIOD_COUNTS;
+static uint8_t              g_pwm_initialized    = 0U;
 static uint32_t             g_dead_time_ns       = BSP_PWM_DEAD_TIME_NS;
+static Hal_HalfBridgeMode_t g_phase_hb_mode[HAL_PWM_PHASE_COUNT] = {
+    HAL_HB_FLOAT, HAL_HB_FLOAT, HAL_HB_FLOAT
+};
+static uint16_t             g_phase_duty[HAL_PWM_PHASE_COUNT] = { 0U, 0U, 0U };
 
 static uint8_t              g_uart_ring[BSP_UART_TX_RING_SIZE];
 static volatile uint16_t    g_uart_head          = 0U;
@@ -194,10 +201,26 @@ static uint8_t Ra4m1_ReadRawPin(Hal_PinId_t pin)
  */
 static uint8_t Ra4m1_ComputeSwXor(void)
 {
+#if ((BSP_BEMF_COMP_A_PORT == 1U) && (BSP_BEMF_COMP_B_PORT == 1U) && (BSP_BEMF_COMP_C_PORT == 1U))
+    /* Fast single-register atomic read of all 3 BEMF comparators on Port 1
+     * (P102, P106, P107). Critical at 20/24 kHz (especially in -O0 Debug builds)
+     * so sampling completes well inside the narrow high-side ON pulse at crest. */
+    uint16_t pidr = R_PORT1->PIDR;
+    uint8_t  a    = (uint8_t)((pidr >> BSP_BEMF_COMP_A_PIN) & 0x01U);
+    uint8_t  b    = (uint8_t)((pidr >> BSP_BEMF_COMP_B_PIN) & 0x01U);
+    uint8_t  c    = (uint8_t)((pidr >> BSP_BEMF_COMP_C_PIN) & 0x01U);
+#if (BSP_BEMF_COMP_INVERTED != 0U)
+    a ^= 0x01U;
+    b ^= 0x01U;
+    c ^= 0x01U;
+#endif
+    return (uint8_t)((a ^ b ^ c) & 0x01U);
+#else
     uint8_t a = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_A);
     uint8_t b = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_B);
     uint8_t c = Ra4m1_ReadRawPin(HAL_PIN_BEMF_COMP_C);
     return (uint8_t)((a ^ b ^ c) & 0x01U);
+#endif
 }
 
 /**
@@ -391,7 +414,8 @@ static void Ra4m1_GptSetCompare(const Ra4m1_PwmPin_t *p_pin, uint32_t cmp_val)
  */
 static void Ra4m1_GptConfigurePwmTimer(R_GPT0_Type *p_gpt, uint32_t channel)
 {
-    const uint32_t mid = BSP_PWM_PERIOD_COUNTS / 2U;
+    const uint32_t period = g_pwm_period_counts;
+    const uint32_t mid    = period / 2U;
 
     /* Release module-stop state for this GPT channel in MSTPCRD. */
     R_BSP_MODULE_START(FSP_IP_GPT, channel);
@@ -399,12 +423,14 @@ static void Ra4m1_GptConfigurePwmTimer(R_GPT0_Type *p_gpt, uint32_t channel)
     p_gpt->GTWP     = 0xA500UL;            /* Disable write protection            */
     p_gpt->GTCR     = 0UL;                 /* Stop timer, TPCS = PCLKD/1 (48 MHz) */
     p_gpt->GTSSR    = (1UL << 31U);        /* CSTRT = 1: enable start via GTSTR   */
+    p_gpt->GTPSR    = (1UL << 31U);        /* CSTOP = 1: enable stop via GTSTP    */
     p_gpt->GTCR     = (4UL << 16U);        /* MD = 4: Triangle-wave PWM mode 1    */
-    p_gpt->GTPR     = BSP_PWM_PERIOD_COUNTS;
-    p_gpt->GTPBR    = BSP_PWM_PERIOD_COUNTS;
+    p_gpt->GTPR     = period;
+    p_gpt->GTPBR    = period;
     p_gpt->GTCNT    = 0UL;
-    /* Enable single buffer: BD=0, CCRA=01b (GTCCRC->GTCCRA), CCRB=01b (GTCCRE->GTCCRB) */
-    p_gpt->GTBER    = (1UL << 16U) | (1UL << 18U);
+    /* Enable single buffer: BD=0, CCRA=01b (GTCCRC->GTCCRA), CCRB=01b (GTCCRE->GTCCRB),
+     * PR=01b (GTPBR->GTPR) so period and compare updates latch synchronously at trough. */
+    p_gpt->GTBER    = (1UL << 16U) | (1UL << 18U) | (1UL << 20U);
     p_gpt->GTCCR[0] = mid;                 /* GTCCRA (0x4C) */
     p_gpt->GTCCR[1] = mid;                 /* GTCCRB (0x50) */
     p_gpt->GTCCR[2] = mid;                 /* GTCCRC (0x54) -> single buffer for GTCCRA */
@@ -441,8 +467,10 @@ void gpt1_pwm_crest_isr(void)
 
     if (g_adc_ready != 0U)
     {
-        /* Software-trigger ADC0 scan at PWM crest for quiet shunt current sampling. */
-        (void)R_ADC_ScanStart(&g_adc0_ctrl);
+        /* Direct 1-cycle ADC0 scan trigger at exact PWM crest (avoids FSP call
+         * latency so both ADC0 and BEMF pins sample inside the narrow HS-ON window
+         * at 20/24 kHz, including -O0 Debug builds). */
+        R_ADC0->ADCSR_b.ADST = 1U;
     }
 
     if ((g_bemf_sample_mode == HAL_BEMF_SAMPLE_PWM_16KHZ) &&
@@ -503,14 +531,15 @@ void adc_callback(adc_callback_args_t *p_args)
 
     if ((p_args != NULL) && (p_args->event == ADC_EVENT_SCAN_COMPLETE))
     {
-        (void)R_ADC_Read(&g_adc0_ctrl, (adc_channel_t)BSP_ADC_CH_CSA, &raw_i);
+        /* Direct 1-cycle ADC0 result register read (avoids FSP call overhead at 20/24 kHz). */
+        raw_i = R_ADC0->ADDR[BSP_ADC_CH_CSA];
         g_dbg_adc_last_raw_i = raw_i;
         if (raw_i > g_dbg_adc_max_raw_i)
         {
             g_dbg_adc_max_raw_i = raw_i;
         }
 #if (BSP_HAS_VBUS_ADC != 0U)
-        (void)R_ADC_Read(&g_adc0_ctrl, (adc_channel_t)BSP_ADC_CH_VBUS, &raw_vbus);
+        raw_vbus = R_ADC0->ADDR[BSP_ADC_CH_VBUS];
 #else
         /* Infineon BLDC Shield TLE9563-3QX has no analog VBUS divider routed
          * to the Arduino header (TLE9563 supervises VS UV/OV in hardware). */
@@ -653,8 +682,9 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_Init(void)
     R_GPT4->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
     R_GPT7->GTUDDTYC &= ~GPT_GTUDDTYC_FORCE_BITS;
 
-    /* Enable master 16 kHz PWM crest ISR (GPT1 overflow at GTCNT = 1500). */
+    /* Enable master PWM crest ISR (GPT1 overflow at GTCNT = g_pwm_period_counts). */
     R_BSP_IrqCfgEnable(GPT1_COUNTER_OVERFLOW_IRQn, 2U, NULL);
+    g_pwm_initialized = 1U;
     return HAL_OK;
 }
 
@@ -678,6 +708,111 @@ Hal_Status_t BldcMtrDrv_Hal_Pwm_SetMode(Hal_PwmMode_t mode)
 Hal_PwmMode_t BldcMtrDrv_Hal_Pwm_GetMode(void)
 {
     return g_pwm_mode;
+}
+
+/**
+ * @brief  Configure the master GPT triangle-wave PWM carrier frequency.
+ *
+ * Supports 16 kHz (1500 counts), 20 kHz (1200 counts), and 24 kHz (1000 counts)
+ * at PCLKD = 48 MHz. When the GPT timers are already running, stops all five
+ * channels synchronously via @c GTSTP, updates @c GTPR/@c GTPBR and resets
+ * @c GTCNT = 0, then restarts them in exact hardware lockstep via @c GTSTR.
+ *
+ * @param[in]  freq_hz  Target PWM carrier frequency in Hz (16000, 20000, or 24000).
+ * @return     HAL_OK on success, or HAL_ERR_PARAM if @p freq_hz is not supported.
+ */
+Hal_Status_t BldcMtrDrv_Hal_Pwm_SetFreqHz(uint32_t freq_hz)
+{
+    uint32_t new_period;
+    uint32_t irq_state;
+
+    if ((freq_hz != (uint32_t)HAL_PWM_FREQ_16KHZ) &&
+        (freq_hz != (uint32_t)HAL_PWM_FREQ_20KHZ) &&
+        (freq_hz != (uint32_t)HAL_PWM_FREQ_24KHZ))
+    {
+        return HAL_ERR_PARAM;
+    }
+
+    if (freq_hz == g_pwm_freq_hz)
+    {
+        return HAL_OK;
+    }
+
+    new_period = BSP_PWM_TIMER_CLOCK_HZ / (2U * freq_hz);
+
+    irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    g_pwm_freq_hz       = freq_hz;
+    g_pwm_period_counts = new_period;
+
+    if (g_pwm_initialized != 0U)
+    {
+        uint8_t  p;
+        uint32_t dt_counts = (uint32_t)(((uint64_t)g_dead_time_ns *
+                                         (uint64_t)BSP_PWM_TIMER_CLOCK_HZ) / 1000000000ULL);
+        uint8_t  upd_mask  = 0U;
+        uint32_t cmp_hs_arr[HAL_PWM_PHASE_COUNT];
+        uint32_t cmp_ls_arr[HAL_PWM_PHASE_COUNT];
+
+        /* Precompute rescaled compare thresholds BEFORE touching any GPT register
+         * so the critical hardware staging burst completes in < 0.3 us. */
+        for (p = 0U; p < (uint8_t)HAL_PWM_PHASE_COUNT; p++)
+        {
+            if ((g_phase_hb_mode[p] == HAL_HB_PWM) &&
+                (g_phase_duty[p] > 0U) &&
+                (g_phase_duty[p] < HAL_PWM_DUTY_MAX))
+            {
+                uint32_t duty_counts = ((uint32_t)g_phase_duty[p] * new_period) / HAL_PWM_DUTY_MAX;
+                uint32_t cmp_hs      = new_period - duty_counts;
+                uint32_t cmp_ls;
+                if (cmp_hs < (dt_counts + 1U)) { cmp_hs = dt_counts + 1U; }
+                if (cmp_hs >= new_period)      { cmp_hs = new_period - 1U; }
+                cmp_ls = (cmp_hs > dt_counts) ? (cmp_hs - dt_counts) : 1U;
+
+                cmp_hs_arr[p] = cmp_hs;
+                cmp_ls_arr[p] = cmp_ls;
+                upd_mask      = (uint8_t)(upd_mask | (uint8_t)(1U << p));
+            }
+        }
+
+        /* Wait until GPT1 is counting UP (TUCF == 1) and safely past trough
+         * (GTCNT >= 48) so the next trough is guaranteed > 20..30 us away.
+         * This prevents a trough from occurring mid-write and skewing GPT1..7! */
+        while ((R_GPT1->GTST_b.TUCF == 0U) || (R_GPT1->GTCNT < 48UL))
+        {
+            /* Bounded wait <= half PWM period (~20..30 us max). */
+        }
+
+        R_GPT1->GTPBR  = new_period;
+        R_GPT2->GTPBR  = new_period;
+        R_GPT3->GTPBR  = new_period;
+        R_GPT4->GTPBR  = new_period;
+        R_GPT7->GTPBR  = new_period;
+
+        for (p = 0U; p < (uint8_t)HAL_PWM_PHASE_COUNT; p++)
+        {
+            if ((upd_mask & (uint8_t)(1U << p)) != 0U)
+            {
+                Ra4m1_GptSetCompare(&k_phase_hw[p].hs, cmp_hs_arr[p]);
+                if (g_pwm_mode != HAL_PWM_MODE_3PWM)
+                {
+                    Ra4m1_GptSetCompare(&k_phase_hw[p].ls, cmp_ls_arr[p]);
+                }
+            }
+        }
+    }
+    BldcMtrDrv_Hal_Irq_ExitCritical(irq_state);
+
+    return HAL_OK;
+}
+
+/**
+ * @brief  Query the active master PWM carrier frequency in Hz.
+ *
+ * @return Active PWM carrier frequency (16000, 20000, or 24000 Hz).
+ */
+uint32_t BldcMtrDrv_Hal_Pwm_GetFreqHz(void)
+{
+    return g_pwm_freq_hz;
 }
 
 /**
@@ -725,6 +860,8 @@ void BldcMtrDrv_Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
     p_hw = &k_phase_hw[phase];
 
     irq_state = BldcMtrDrv_Hal_Irq_EnterCritical();
+    g_phase_hb_mode[phase] = hb_mode;
+    g_phase_duty[phase]    = duty_permille;
     switch (hb_mode)
     {
         case HAL_HB_FLOAT:
@@ -761,19 +898,19 @@ void BldcMtrDrv_Hal_Pwm_SetHalfBridge(Hal_PwmPhase_t phase,
                 break;
             }
 
-            duty_counts = ((uint32_t)duty_permille * BSP_PWM_PERIOD_COUNTS) / HAL_PWM_DUTY_MAX;
+            duty_counts = ((uint32_t)duty_permille * g_pwm_period_counts) / HAL_PWM_DUTY_MAX;
             dt_counts   = (uint32_t)(((uint64_t)g_dead_time_ns * (uint64_t)BSP_PWM_TIMER_CLOCK_HZ) / 1000000000ULL);
 
             /* HS is HIGH when GTCNT >= cmp_hs; LS is HIGH when GTCNT < cmp_ls.
              * Both GTCCR buffers and GTUDDTYC update synchronously at trough. */
-            cmp_hs = BSP_PWM_PERIOD_COUNTS - duty_counts;
+            cmp_hs = g_pwm_period_counts - duty_counts;
             if (cmp_hs < (dt_counts + 1U))
             {
                 cmp_hs = dt_counts + 1U;
             }
-            if (cmp_hs >= BSP_PWM_PERIOD_COUNTS)
+            if (cmp_hs >= g_pwm_period_counts)
             {
-                cmp_hs = BSP_PWM_PERIOD_COUNTS - 1U;
+                cmp_hs = g_pwm_period_counts - 1U;
             }
             cmp_ls = (cmp_hs > dt_counts) ? (cmp_hs - dt_counts) : 1U;
 
